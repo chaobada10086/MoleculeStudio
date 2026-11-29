@@ -56,7 +56,17 @@ static void checkProjectionTemplates(App& app,const std::string& dir){
     {auto source=stereo_projection::make(style,0,1);auto formula=studio::analyze(source->doc,source->all());auto edge=source->doc.bonds().records().front().id;require(projection_molecule::convert(source->doc,edge,2,0).ok(),"single-centre Fischer conversion");auto after=studio::analyze(source->doc,source->all());require(after.plain==formula.plain,"explicit-H conversion preserves formula");}
     Session sugarGallery;sugarGallery.doc=style;
     for(int mirror=0;mirror<2;++mirror)for(size_t i=0;i<stereo_projection::sugars().size();++i){auto source=stereo_projection::sugar(style,int(i),mirror);const auto& entry=stereo_projection::sugars()[i];int n=int(std::string(entry.hydroxyl).size())+(entry.ketose?3:2);auto formula=studio::analyze(source->doc,source->all());require(formula.valid&&formula.plain=="C"+std::to_string(n)+"H"+std::to_string(n*2)+"O"+std::to_string(n),"sugar real molecular formula: "+std::string(entry.title)+" "+formula.plain);roundtrip(source->doc,"sugar-"+std::to_string(i)+(mirror?"-L":"-D"));
-        if(i==9&&!mirror){reset(source->doc);app.s.selected=app.s.all();std::string answer;require(app.prepareStereoLabels(&answer)&&answer.find("\natom\t")!=std::string::npos,"sugar atom CIP annotation: "+answer);std::ofstream(dir+"/glucose-stereo.tsv")<<answer;auto axis=axisOf(app.s.doc);for(int j=0;j<5;++j){require(projection_molecule::convert(app.s.doc,axis,kinds[j],values[j]).ok(),"sugar projection conversion");roundtrip(app.s.doc,"glucose-converted-"+std::to_string(j));}}
+        if(i==9&&!mirror){reset(source->doc);app.s.selected=app.s.all();std::string answer;require(app.prepareStereoLabels(&answer)&&answer.find("\natom\t")!=std::string::npos,"sugar atom CIP annotation: "+answer);std::ofstream(dir+"/glucose-stereo.tsv")<<answer;
+            app.execute(Button("","","","@stereoLabels"));int closeLabels=0;
+            for(const auto& t:app.s.doc.texts().records())if(t.isAlive()){
+                auto refs=app.s.doc.extensions(ObjectRef(ObjectKind::Text,t.id)).findValue("studio.stereo.owner");
+                if(!refs)continue;
+                auto owners=namelink::decodeRefs(*refs);require(owners.size()==1&&owners.front().kind==ObjectKind::Atom,"Fischer caption has one chiral atom");
+                auto atom=app.s.doc.atoms().alive(owners.front().id);Vec2 center=t.position+Vec2(.9*t.size,.525*t.size);
+                require(atom&&length(center-atom->position)<=2.21*t.size,"Fischer caption stays beside its own crossing");++closeLabels;
+            }
+            require(closeLabels==4,"four compact glucose labels");app.s.undo();
+            auto axis=axisOf(app.s.doc);for(int j=0;j<5;++j){require(projection_molecule::convert(app.s.doc,axis,kinds[j],values[j]).ok(),"sugar projection conversion");roundtrip(app.s.doc,"glucose-converted-"+std::to_string(j));}}
     }
     gallery.refresh();roundtrip(gallery.doc,"stereochemical-projections");reset(gallery.doc);app.s.fit();app.invalidate();app.screenshot(dir+"/stereochemical-projections.png");
     checkProjectionSpacing(app,dir);

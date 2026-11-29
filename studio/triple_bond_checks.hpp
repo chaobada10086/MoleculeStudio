@@ -84,6 +84,33 @@ static void tripleBondCheck(App& app,const std::string& dir){
     double toolCosine=dot(toolIn,toolOut)/(core::length(toolIn)*core::length(toolOut));
     require(toolCosine<-0.999999,"tool bond from triple endpoint is 180 degrees");
 
+    // Convert a bent phenyl side chain, as in the reported drawing.
+    s.cancel();s.doc=Document();s.history.clear();std::vector<ObjectId> ring;
+    for(int i=0;i<6;++i){ObjectId id;s.doc.addAtom(direction(i*60.)*30.,6,&id);ring.push_back(id);}
+    for(int i=0;i<6;++i)s.doc.addBond(ring[i],ring[(i+1)%6],nullptr);
+    ObjectId center,tip,edge;s.doc.addAtom(Vec2(56,-15),6,&center);s.doc.addAtom(Vec2(56,-40),6,&tip);
+    s.doc.addBond(ring[0],center,nullptr);s.doc.addBond(center,tip,&edge);s.refresh();auto before=s.doc.digest();
+    require(s.submit(chemistry::setBondOrderWithRefreshCommand(edge,BondOrder::Triple),"化学键级").ok(),"convert phenyl side chain to triple");
+    auto axis=s.doc.atoms().alive(center)->position-s.doc.atoms().alive(ring[0])->position;
+    auto tailAxis=s.doc.atoms().alive(tip)->position-s.doc.atoms().alive(center)->position;
+    require(length(tailAxis-axis*(25./length(axis)))<1e-8,"phenyl alkyne straight and length preserved");
+    for(int i=0;i<6;++i)require(length(s.doc.atoms().alive(ring[i])->position-direction(i*60.)*30.)<1e-8,"benzene ring stays fixed");
+    require(s.undo().ok()&&s.doc.digest()==before,"undo restores bent chain");
+
+    for(bool click:{true,false}){
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());
+        ObjectId root,host;s.doc.addAtom(Vec2(),6,&root);s.doc.addAtom(Vec2(26,-15),6,&host);
+        s.doc.addBond(root,host,nullptr);s.refresh();
+        require(s.activateCommand("chooseMultipleBondsTool_TripleBond"),"activate toolbar triple");
+        Vec2 start(26,-15),end=click?start:start+Vec2(0,-35);
+        s.gesture(PointerPhase::Down,start,0);s.gesture(PointerPhase::Move,end,0);s.gesture(PointerPhase::Up,end,0);
+        bool straight=false;
+        for(auto bid:s.doc.incidentBonds(host)){auto b=s.doc.bonds().alive(bid);if(b->order!=BondOrder::Triple)continue;
+            auto v=s.doc.atoms().alive(b->beginAtom==host?b->endAtom:b->beginAtom)->position-start;
+            straight=length(v)>1e-8&&dot(start,v)/(length(start)*length(v))>.999999;
+        }
+        require(straight,"toolbar triple follows existing single bond for click and drag");
+    }
     r62::bonds::BondGeometryOptions options;
     r62::bonds::BondAxes axes;
     axes.order=BondOrder::Triple;axes.display=BondDisplay::Normal;axes.side=r62::bonds::DoubleSide::Centered;

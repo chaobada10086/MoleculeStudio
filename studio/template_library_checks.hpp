@@ -1,8 +1,19 @@
 #pragma once
+static bool bioScrollVerified=false;
 static int bioCheckDialogMode=0;static bool bioCheckDialogSeen=false;
 static void CALLBACK exerciseBioDialog(HWND owner,UINT,UINT_PTR timer,DWORD){
     auto dialog=FindWindowW(L"MoleculeStudioBioLibrary",nullptr);DWORD pid=0;if(dialog)GetWindowThreadProcessId(dialog,&pid);if(pid!=GetCurrentProcessId())return;
     KillTimer(owner,timer);bioCheckDialogSeen=true;
+    if(bioCheckDialogMode==0){
+        auto picker=reinterpret_cast<RingLibraryPicker*>(GetWindowLongPtrW(dialog,GWLP_USERDATA));
+        for(int tick=0;tick<12;++tick)SendMessageW(dialog,WM_MOUSEWHEEL,MAKEWPARAM(0,SHORT(-30)),0);
+        UpdateWindow(dialog);bool forward=picker->page==3&&picker->frameBitmap;
+        auto frame=picker->frameBitmap;
+        SendMessageW(dialog,WM_MOUSEWHEEL,MAKEWPARAM(0,SHORT(WHEEL_DELTA*5)),0);UpdateWindow(dialog);
+        auto dc=GetDC(dialog);POINT childPoint={1,1};MapWindowPoints(picker->category,dialog,&childPoint,1);
+        bool childProtected=!PtVisible(dc,childPoint.x,childPoint.y);ReleaseDC(dialog,dc);
+        bioScrollVerified=forward&&picker->page==0&&frame==picker->frameBitmap&&childProtected;
+    }
     if(bioCheckDialogMode==1){SetWindowTextW(GetDlgItem(dialog,101),L"ATP");PostMessageW(dialog,WM_COMMAND,IDOK,0);}else PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);
 }
 void App::templateLibraryCheck(const std::string& dir){
@@ -37,7 +48,7 @@ void App::templateLibraryCheck(const std::string& dir){
         auto actual=studio::analyze(s.doc,s.selected);require(s.doc.stats().aliveAtoms==original.aliveAtoms&&s.doc.stats().aliveBonds==original.aliveBonds,"biomolecule graph copied completely");require(actual.valid==expected.valid&&actual.plain==expected.plain,"biomolecule formula preserved");if(i>=132){auto formula=bioComponents()[i].formula;if(!formula.empty()&&formula.back()=='+')formula=formula.substr(0,formula.size()-1)+" (1+)";require(actual.valid&&actual.plain==formula,"new biomolecule formula is computable: "+bioComponents()[i].title+" "+actual.plain+" != "+formula);}auto after=s.doc.digest();require(s.undo().ok()&&s.doc.digest()==before,"one undo removes whole biomolecule");require(s.undo(true).ok()&&s.doc.digest()==after,"redo preserves graph and stereochemistry");std::ostringstream file;file<<dir<<"/bio_"<<std::setw(3)<<std::setfill('0')<<i<<".cdxml";require(s.save(file.str(),true).ok(),"save biomolecule");Session reopened;require(reopened.open(file.str()).ok()&&reopened.doc.stats().aliveAtoms==original.aliveAtoms&&reopened.doc.stats().aliveBonds==original.aliveBonds,"reopen biomolecule");report<<i<<'\t'<<bioComponents()[i].title<<'\t'<<actual.plain<<'\t'<<original.aliveAtoms<<'\t'<<original.aliveBonds<<'\n';
     }
     s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();auto before=s.doc.digest();
-    bioPreferencesLoaded=true;bioRecent.clear();bioIndex=0;bioCheckDialogSeen=false;bioCheckDialogMode=0;SetTimer(h,8,50,exerciseBioDialog);execute(Button("","生物分子","","@bioComponents"));KillTimer(h,8);require(bioCheckDialogSeen&&!bioPlacing&&s.doc.digest()==before&&IsWindowEnabled(GetAncestor(h,GA_ROOT)),"real biomolecule modal cancel restores owner and document");
+    bioPreferencesLoaded=true;bioRecent.clear();bioIndex=0;bioCheckDialogSeen=false;bioCheckDialogMode=0;SetTimer(h,8,50,exerciseBioDialog);execute(Button("","生物分子","","@bioComponents"));KillTimer(h,8);require(bioScrollVerified,"wheel paging reuses the frame and protects child windows");require(bioCheckDialogSeen&&!bioPlacing&&s.doc.digest()==before&&IsWindowEnabled(GetAncestor(h,GA_ROOT)),"real biomolecule modal cancel restores owner and document");
     bioCheckDialogSeen=false;bioCheckDialogMode=1;SetTimer(h,8,50,exerciseBioDialog);execute(Button("","生物分子","","@bioComponents"));KillTimer(h,8);require(bioCheckDialogSeen&&bioPlacing&&bioIndex==27&&s.doc.digest()==before,"search ATP and Enter arms placement only");SendMessageW(canvas,WM_KEYDOWN,VK_ESCAPE,0);require(!bioPlacing&&s.doc.digest()==before&&bioRecent.empty(),"cancel placement does not mutate document or recent list");
     bioCheckDialogMode=1;SetTimer(h,8,50,exerciseBioDialog);bioMenu();KillTimer(h,8);auto point=s.view().toDevice(Vec2(120,100));SendMessageW(canvas,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(int(point.x),int(point.y)));SendMessageW(canvas,WM_LBUTTONUP,0,MAKELPARAM(int(point.x),int(point.y)));require(!bioPlacing&&bioRecent.size()==1&&bioRecent[0]==27&&s.doc.stats().aliveAtoms==readBioTemplate(27)->doc.stats().aliveAtoms,"real canvas click inserts ATP and updates recent");require(s.undo().ok()&&s.doc.digest()==before,"real canvas placement is one undo");
     std::ofstream(dir+"/template-library-checks.json")<<"{\"native_ring_previews\":131,\"native_bio_previews\":"<<bio.variants.size()<<",\"biomolecules\":"<<bio.parents.size()<<",\"bio_categories\":"<<bio.categories.size()<<",\"continuous_ring_doubles\":true,\"all_bio_graphs\":true,\"save_reopen\":true,\"undo_redo\":true,\"search\":true,\"modal_cancel\":true,\"ATP_canvas_placement\":true,\"placement_cancel\":true,\"recent\":true}";

@@ -62,6 +62,20 @@ void App::elementPaletteCheck(const std::string& dir){
     elements.action(1);require(!elementpalette::settings().pinned(16),"unpin element");elementpalette::settings()=saved;require(elementpalette::settings().save(),"restore palette settings");
     elements.active=0;elements.selected=8;elements.refresh();s.doc=Document();s.selected.clear();s.refresh();
     screenshot(dir+"/element-bar.png");elements.show();UpdateWindow(elements.table);
+    RECT window;GetWindowRect(elements.table,&window);
+    unsigned beforeMove=elements.tableRedraws;
+    double moveStart=now();
+    for(int i=0;i<60;++i){
+        SetWindowPos(elements.table,nullptr,window.left+(i%12)*3,window.top+(i%8)*2,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        InvalidateRect(elements.table,nullptr,FALSE);UpdateWindow(elements.table);
+    }
+    double moveMs=now()-moveStart;
+    require(elements.tableRedraws==beforeMove,"moving an exposed table reuses the painted cells");
+    SetWindowPos(elements.table,nullptr,window.left,window.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    SendMessageW(elements.table,WM_KEYDOWN,VK_RIGHT,0);UpdateWindow(elements.table);
+    require(elements.tableRedraws==beforeMove+1,"element selection refreshes the cached frame");
+    SendMessageW(elements.table,WM_KEYDOWN,VK_LEFT,0);UpdateWindow(elements.table);
+    std::ofstream(dir+"/periodic-table-move.json")<<"{\"moves\":60,\"cell_redraws\":0,\"total_ms\":"<<moveMs<<"}";
     RECT rc;GetClientRect(elements.table,&rc);HDC dc=GetDC(elements.table);Bitmap shot(rc.right,rc.bottom,PixelFormat32bppARGB);Graphics g(&shot);HDC target=g.GetHDC();elements.paint(elements.table,target,true);g.ReleaseHDC(target);ReleaseDC(elements.table,dc);CLSID png;CLSIDFromString(L"{557CF406-1A04-11D3-9A73-0000F81EF32E}",&png);shot.Save(W(dir+"/periodic-table.png").c_str(),&png,nullptr);ShowWindow(elements.table,SW_HIDE);
     std::ofstream(dir+"/element-palette-checks.json")<<"{\"passed\":true,\"elements\":118,\"layout\":true,\"placement\":true,\"replacement_undo\":true,\"colors\":true,\"pin_persistence\":true}";
 }

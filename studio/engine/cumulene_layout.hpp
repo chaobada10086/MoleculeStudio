@@ -9,8 +9,11 @@ using namespace r62::core;
 inline std::vector<ObjectId> pair(const Document& d,const AtomRecord& a){
     if((a.element!=6&&a.element!=7)||a.semantics.nodeType!=uint8_t(NodeType::Element)||a.semantics.aromatic)return {};
     auto ids=d.incidentBonds(a.id);if(ids.size()!=2)return {};
-    for(auto id:ids){auto b=d.bonds().alive(id);if(!b||b->order!=BondOrder::Double||b->semantics!=BondSemantics::Normal||b->display!=BondDisplay::Normal||b->stereo!=BondStereo::None)return {};}
-    return ids;
+    for(auto id:ids){auto b=d.bonds().alive(id);if(!b||b->semantics!=BondSemantics::Normal||b->display!=BondDisplay::Normal||b->stereo!=BondStereo::None)return {};}
+    const auto first=d.bonds().alive(ids[0])->order,second=d.bonds().alive(ids[1])->order;
+    if(first==BondOrder::Double&&second==BondOrder::Double)return ids;
+    if((first==BondOrder::Triple&&second==BondOrder::Single)||(first==BondOrder::Single&&second==BondOrder::Triple))return ids;
+    return {};
 }
 inline std::set<ObjectId> branch(const Document& d,ObjectId start,ObjectId excluded){
     std::set<ObjectId> found{start};std::vector<ObjectId> pending{start};
@@ -33,13 +36,15 @@ struct Before {
             if(l.size()<r.size()){std::swap(left,right);std::swap(l,r);}
             auto origin=a.position,u=d.atoms().alive(left)->position-origin,v=d.atoms().alive(right)->position-origin;
             const double lu=length(u),lv=length(v);if(lu<1e-8||lv<1e-8)continue;
-            const Vec2 destination=origin-u;
+            const bool triple=d.bonds().alive(ids[0])->order==BondOrder::Triple||d.bonds().alive(ids[1])->order==BondOrder::Triple;
+            if(triple&&length(u*(1/lu)+v*(1/lv))<1e-9)continue;
+            const Vec2 destination=origin-u*(triple?lv/lu:1.);
             const double angle=std::atan2(-u.y,-u.x)-std::atan2(v.y,v.x),cs=std::cos(angle),sn=std::sin(angle);
             const Vec2 previous=d.atoms().alive(right)->position;
             for(auto id:r){auto q=d.atoms().alive(id)->position-previous;
                 auto e=d.setAtomPosition(id,destination+Vec2(q.x*cs-q.y*sn,q.x*sn+q.y*cs));if(!e.ok())return e;
             }
-            for(auto id:ids)d.extensions(ObjectRef(ObjectKind::Bond,id)).erase("user.bonds.doubleSide");
+            if(!triple)for(auto id:ids)d.extensions(ObjectRef(ObjectKind::Bond,id)).erase("user.bonds.doubleSide");
         }return Error::success();
     }
 };

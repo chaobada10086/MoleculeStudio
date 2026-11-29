@@ -1,6 +1,20 @@
 #pragma once
 void App::chromeCheck(const std::string& dir){
     auto require=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
+    {
+        Bitmap icons(310,102,PixelFormat32bppARGB);Graphics graphics(&icons);auto dc=graphics.GetHDC();
+        const int ids[]={58,49,57};
+        for(int i=0;i<3;++i){
+            DRAWITEMSTRUCT item={};item.CtlType=ODT_MENU;item.hDC=dc;item.itemData=1000+ids[i];item.rcItem={0,i*34,310,(i+1)*34};
+            require(drawArrowMenuItem(&item),"render arc and electron-flow menu icons");
+        }
+        graphics.ReleaseHDC(dc);
+        UINT count=0,bytes=0;GetImageEncodersSize(&count,&bytes);std::vector<uint8_t> storage(bytes);
+        auto encoders=(ImageCodecInfo*)storage.data();GetImageEncoders(count,bytes,encoders);
+        for(UINT i=0;i<count;++i)if(wcscmp(encoders[i].MimeType,L"image/png")==0)
+            icons.Save(W(dir+"/mechanism-menu-icons.png").c_str(),&encoders[i].Clsid,0);
+    }
+    if(std::getenv("MOLECULE_STUDIO_ARROW_ICONS_ONLY")){s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;}
     if(std::getenv("MOLECULE_STUDIO_OCSR_MODELESS_CHECK")){
         demo();s.activateCommand("chooseSelectionTool_Marquee");s.selected.clear();s.refresh();
         auto findDialog=[&](){struct Search{HWND owner,result;};Search search={h,nullptr};EnumThreadWindows(GetCurrentThreadId(),[](HWND window,LPARAM value)->BOOL{auto* search=reinterpret_cast<Search*>(value);wchar_t name[128]={};GetClassNameW(window,name,128);if(wcscmp(name,L"MoleculeStudioOcsrDialog")==0&&GetWindow(window,GW_OWNER)==search->owner){search->result=window;return FALSE;}return TRUE;},reinterpret_cast<LPARAM>(&search));return search.result;};

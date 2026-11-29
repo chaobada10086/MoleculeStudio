@@ -45,7 +45,11 @@ void App::tableCheck(const std::string& dir){
                 else require(shown.version==base.version&&shown.bounds.min==base.bounds.min&&shown.bounds.max==base.bounds.max,"unrelated drawing remains stationary");
             }require(pieces>0,"preview identifies actual table primitives");return preview;
         };
-        SendMessageW(canvas,WM_MOUSEMOVE,MK_LBUTTON,to);require(tableDragActive&&s.doc.digest()==before,"drag preview does not mutate document");auto firstPreview=assertPreview(expected);render();
+        SendMessageW(canvas,WM_MOUSEMOVE,MK_LBUTTON,to);require(tableDragActive&&s.doc.digest()==before,"drag preview does not mutate document");TableControls movingControls;require(tableControlLayout(&movingControls),"drag controls available");
+        auto corner=s.view().toDevice(original.grid.frame.max+expected);
+        require(std::abs(movingControls.delRow.Y-corner.y-5)<.01&&std::abs(movingControls.delCol.X-corner.x-5)<.01,"controls follow the preview corner");
+        render::OverlayScene buttons;appendTableDragControls(buttons);require(buttons.scene().size()==12,"four buttons and captions in the preview frame");
+        auto firstPreview=assertPreview(expected);render();
         std::vector<uint8_t> firstPixels,secondPixels;require(gl->readPixels(0,0,s.renderView.widthPx,s.renderView.heightPx,&firstPixels).ok(),"read first live drag frame");
         if(std::string(mode)=="three"&&tab==4)screenshot(dir+"/drag-frame-1.png");
         LPARAM finer=MAKELPARAM(x+65,y+37);SendMessageW(canvas,WM_MOUSEMOVE,MK_LBUTTON,finer);auto fineDelta=s.view().toDocument(Vec2(x+65,y+37))-s.view().toDocument(Vec2(x,y));auto secondPreview=assertPreview(fineDelta);render();

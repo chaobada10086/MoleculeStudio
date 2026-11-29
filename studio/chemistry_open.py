@@ -797,6 +797,35 @@ def _place_label(direction, centre, reach, atoms, segments, boxes, own_atom=None
     return best[1]
 
 
+def _near_atom_label(direction, centre, font_size, atoms, segments, boxes, owner, ring):
+    # Try the nearest legible radius first. A diagonal of a Fischer cross
+    # leaves room for the caption without leaving its own row.
+    base = math.atan2(direction[1], direction[0])
+    best_score, best_point = -math.inf, centre
+    for radius in (1.25, 1.45, 1.65, 1.9, 2.2):
+        candidates = []
+        for step in range(-12, 12):
+            angle = step * math.pi / 12
+            if ring and abs(angle) > math.pi / 2:
+                continue
+            x = centre[0] + radius * font_size * math.cos(base + angle)
+            y = centre[1] + radius * font_size * math.sin(base + angle)
+            gap = min((math.hypot(x-a, y-b) - 1.02*font_size
+                       for key,(a,b) in atoms.items() if key != owner), default=math.inf)
+            for a,b in segments:
+                gap = min(gap, _segment_distance((x,y), a, b) - .72*font_size)
+            for a,b in boxes:
+                gap = min(gap, max(abs(x-a)-1.85*font_size, abs(y-b)-1.12*font_size))
+            score = gap + .08*font_size*math.cos(angle)
+            if gap >= 0:
+                candidates.append((score, (x,y)))
+            if score > best_score:
+                best_score, best_point = score, (x,y)
+        if candidates:
+            return max(candidates)[1]
+    return best_point
+
+
 def stereo_labels(source):
     """CIP labels computed by RDKit and placed beside each centre in document units."""
     root = ET.fromstring(source)
@@ -851,7 +880,7 @@ def stereo_labels(source):
             if neighbours:
                 direction = (origin[0] - sum(p[0] for p in neighbours) / len(neighbours), origin[1] - sum(p[1] for p in neighbours) / len(neighbours))
             else: direction = (1.0, 0.0)
-        point = _place_label(direction, points[node_id], bond_length * .9, atoms, segments, boxes, node_id, outward_only=bool(own_rings))
+        point = _near_atom_label(direction, origin, float(root.get("CaptionSize", "10")), atoms, segments, boxes, node_id, bool(own_rings))
         boxes.append(point)
         records.append('atom\t%d\t%s\t%.4f\t%.4f' % (node_id, label, point[0], point[1]) + ('\t%d' % original[node_id] if node_id in original else ''))
     for info in Chem.FindPotentialStereo(mol):

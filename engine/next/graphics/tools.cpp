@@ -111,6 +111,15 @@ bool PlaceShapeTool::activatePreset(uint32_t presetId) {
     return true;
 }
 
+ShapeParams PlaceShapeTool::resolvePlacement(const core::Vec2& end, double width) const {
+    auto shape = resolveShapePreset(presetId_, origin_, end, width);
+    if (fillChosen_ && shape.form != ShapeForm::Line && shape.form != ShapeForm::Arc) {
+        shape.fillRGBA = fillRGBA_;
+        shape.appearance = fillEnabled_ && (fillRGBA_ & 255u) ? ShapeAppearance::Solid : ShapeAppearance::Hollow;
+    }
+    return shape;
+}
+
 core::CommandResult PlaceShapeTool::beginGesture(core::ToolHost& host,
                                                  const core::PointerState& pointer,
                                                  core::HitContext& hits) {
@@ -121,7 +130,7 @@ core::CommandResult PlaceShapeTool::beginGesture(core::ToolHost& host,
     current_ = pointer.position;
     dragging_ = true;
     constrain_ = (pointer.modifiers & core::kModShift) != 0u;
-    preview_ = resolveShapePreset(presetId_, origin_, current_, host.document().defaultLineWidth());
+    preview_ = resolvePlacement(current_, host.document().defaultLineWidth());
     host.setStatus(std::string("place ") + shapePresetById(presetId_)->displayName);
     return core::CommandResult::noChange();
 }
@@ -140,7 +149,7 @@ core::CommandResult PlaceShapeTool::updateGesture(core::ToolHost& host,
         const double s = std::max(std::fabs(dx), std::fabs(dy));
         end = core::Vec2(origin_.x + (dx < 0 ? -s : s), origin_.y + (dy < 0 ? -s : s));
     }
-    preview_ = resolveShapePreset(presetId_, origin_, end, host.document().defaultLineWidth());
+    preview_ = resolvePlacement(end, host.document().defaultLineWidth());
     // The preview scene is rebuilt from the SAME resolved parameters the commit
     // will use. No document write happens here.
     host.preview().clear();
@@ -163,7 +172,7 @@ core::CommandResult PlaceShapeTool::endGesture(core::ToolHost& host,
         end = core::Vec2(origin_.x + (dx < 0 ? -s : s), origin_.y + (dy < 0 ? -s : s));
     }
     const ShapeParams resolved =
-        resolveShapePreset(presetId_, origin_, end, host.document().defaultLineWidth());
+        resolvePlacement(end, host.document().defaultLineWidth());
     preview_ = resolved;
     host.preview().clear();
 

@@ -69,6 +69,7 @@ bool App::prepareStereoLabels(std::string* output){
     if(refs.empty()){*output="请先选择包含完整取代基的投影或分子结构";return false;}
     Session subset;std::map<ObjectRef,ObjectRef> mapping;
     auto e=studioio::append(s.doc,subset.doc,refs,Vec2(),nullptr,&mapping);if(!e.ok()){*output=e.message;return false;}
+    subset.doc.setDefaultTextSize(s.doc.defaultTextSize());
     for(const auto& pair:mapping)if(pair.first.kind==ObjectKind::Atom||pair.first.kind==ObjectKind::Bond)
         subset.doc.extensions(pair.second).set("pst.attr.MoleculeStudioStereoOriginal",std::to_string(pair.first.id));
     std::ostringstream xml;e=persistence::writeCdxml(subset.doc,xml);if(!e.ok()){*output=e.message;return false;}

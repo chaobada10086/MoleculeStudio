@@ -897,9 +897,16 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
     if(const bonds::BondPreset* preset=bonds::presetForCommand(e.command)){
         if(phase==PointerPhase::Down){
             press=p;bondDrawing=true;bondHysteresis.clear();bondOrigin=bonds::BondEndpoint();bondOrigin.point=p;
-            auto id=nearestAtom(p,snapRadiusDevice());
+            const double radius=16.*view().dpiScale;
+            auto id=nearestAtom(p,radius);
+            const auto bond=nearestBond(p,radius);
+            if(auto b=doc.bonds().alive(bond)){
+                auto a=doc.atoms().alive(b->beginAtom)->position,v=doc.atoms().alive(b->endAtom)->position-a;
+                double t=dot(p-a,v)/std::max(1e-12,dot(v,v));
+                if((id==b->beginAtom||id==b->endAtom)&&t>.28&&t<.72)id=kInvalidObjectId;
+            }
             if(id!=kInvalidObjectId){bondOrigin.joined=true;bondOrigin.target=ObjectRef(ObjectKind::Atom,id);bondOrigin.point=doc.atoms().get(id)->position;}
-            clickBond=bondOrigin.joined?kInvalidObjectId:nearestBond(p,7);
+            clickBond=bondOrigin.joined?kInvalidObjectId:bond;
         }
         if(!bondDrawing)return Error();
         bool click=dist(p,press)<view().deviceRadiusToDocument(4);
@@ -917,10 +924,10 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
         if(click){double angle=-30;
             if(bondOrigin.joined){auto direction=sprout_layout::resolve(doc,bondOrigin.target.id,angle);if(!direction.ok){ghost.clear();status=direction.rejectReason;if(phase==PointerPhase::Up)bondDrawing=false;return unavailable(status);}angle=direction.directionDeg;
                 const auto& links=doc.incidentBonds(bondOrigin.target.id);
-                if(preset->axes.order==BondOrder::Double&&links.size()==1){
+                if((preset->axes.order==BondOrder::Double||preset->axes.order==BondOrder::Triple)&&links.size()==1){
                     const auto* old=doc.bonds().alive(links.front());
                     const auto* center=doc.atoms().alive(bondOrigin.target.id);
-                    if(old&&old->order==BondOrder::Double&&center&&
+                    if(old&&((old->order==BondOrder::Double&&preset->axes.order==BondOrder::Double)||(old->order==BondOrder::Single&&preset->axes.order==BondOrder::Triple))&&center&&
                        (center->element==6||center->element==7)){
                         const auto other=old->beginAtom==bondOrigin.target.id?old->endAtom:old->beginAtom;
                         angle=core::angleOf(bondOrigin.point-doc.atoms().alive(other)->position);
@@ -956,13 +963,29 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
         auto profile=input.profile();profile.fixedLength=fixedLen;profile.fixedAngles=fixedAngle;
         // Try the mouse first, then the actual end of a constrained preview.
         // A deliberate drag can close a ring at either of these positions.
-        profile.captureRadiusDevice=std::max(12.0,profile.captureRadiusDevice);
+        profile.captureRadiusDevice=std::max(16.*view().dpiScale,profile.captureRadiusDevice);
         profile.releaseRadiusDevice=std::max(profile.captureRadiusDevice+3.0,profile.releaseRadiusDevice);
         profile.snapConstrainedEndpoint=!click&&!(mods&kModAlt)&&(fixedLen||fixedAngle);
         // Automatic growth must not be rounded into an obstacle or snapped to
         // an unintended atom after the placement algorithm has checked it.
         if((click||linearDouble||chairExact)&&bondOrigin.joined){bondSnap=interaction::SnapResult();bondSnap.endpoint=target;}
         else bondSnap=interaction::SnapResolver::resolveBond(profile,bondOrigin.point,target,doc.defaultBondLength(),1/view().docPerDevice(),*this,mods,bondOrigin.target,bondHysteresis,0);
+        if(bondOrigin.joined&&!click&&!bondSnap.joined){
+            const auto origin=bondOrigin.target.id;
+            const auto links=doc.incidentBonds(origin);
+            const auto* center=doc.atoms().alive(origin);
+            if(center&&center->element==6&&links.size()==1){
+                const auto* previous=doc.bonds().alive(links.front());
+                const auto order=preset->axes.order;
+                if(previous&&previous->semantics==BondSemantics::Normal&&
+                   ((previous->order==BondOrder::Triple&&order==BondOrder::Single)||
+                    (previous->order==BondOrder::Single&&order==BondOrder::Triple))){
+                    auto neighbor=previous->beginAtom==origin?previous->endAtom:previous->beginAtom;
+                    auto axis=bondOrigin.point-doc.atoms().alive(neighbor)->position;
+                    if(length(axis)>1e-8)bondSnap.endpoint=bondOrigin.point+axis*(length(bondSnap.endpoint-bondOrigin.point)/length(axis));
+                }
+            }
+        }
         bondHysteresis.previous=bondSnap.target;bondHysteresis.previousKind=bondSnap.joined?interaction::HotspotKind::Atom:interaction::HotspotKind::None;
         bondHysteresis.documentId=doc.id();bondHysteresis.geometrySerial=serial;
         ghost.clear();
@@ -1071,12 +1094,37 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
             return submit(Command("调整箭头弧度",kInvalidateGeometry|kInvalidateAppearance,[id,arrow](CommandContext& context){auto result=arrows::writeArrow(context.document,id,arrow,context.document.defaultLineWidth());if(result.ok()){auto ref=ObjectRef(ObjectKind::Arrow,id);context.document.noteTouchedExtensions(ref,false);context.document.extensions(ref).erase("studio.cdxml.graphic");}return result.ok()?CommandResult::success():CommandResult::fail(result.code,result.message);}),"调整箭头弧度");
         }
     }
+    if(e.command=="chooseEdittingTool_Eraser"){
+        if(phase==PointerPhase::Down){press=p;lasso.assign(1,p);selecting=true;moving=false;ghost.clear();return Error();}
+        if(!selecting)return Error();
+        ghost.clear();
+        if(phase==PointerPhase::Move){lasso.resize(2);lasso.back()=p;PreviewItem rect;rect.primitive=PreviewPrimitive::Rect;rect.points={press,p};ghost.add(rect);return Error();}
+        selecting=false;
+        std::vector<ObjectRef> targets;
+        if(dist(p,press)<view().deviceRadiusToDocument(4*view().dpiScale)){
+            auto hit=pick(press);if(hit.valid())targets.push_back(hit);
+        }else{
+            auto area=box(press,p);
+            for(auto ref:objectsInBox(area)){
+                if(ref.kind==ObjectKind::Atom&&!studioio::inside(area,doc.atoms().alive(ref.id)->position))continue;
+                if(ref.kind==ObjectKind::Bond){
+                    auto b=doc.bonds().alive(ref.id);
+                    if(!studioio::inside(area,doc.atoms().alive(b->beginAtom)->position)&&
+                       !studioio::inside(area,doc.atoms().alive(b->endAtom)->position)&&
+                       !studioio::inside(area,(doc.atoms().alive(b->beginAtom)->position+doc.atoms().alive(b->endAtom)->position)*.5))continue;
+                }
+                targets.push_back(ref);
+            }
+        }
+        targets=topLevelSelection(targets);
+        if(targets.empty())return Error();
+        auto result=submit(commands::deleteObjects(targets),"erase");if(result.ok())selected.clear();return result;
+    }
     if(phase==PointerPhase::Down){press=p;lasso.clear();lasso.push_back(p);ObjectRef hit=pick(p);
         if(hit.kind==ObjectKind::Arrow){arrows::ArrowParams arrow;bool valid=false;if(arrows::readArrow(doc,hit.id,&arrow,&valid).ok()&&valid&&!arrows::isMechanismArrow(arrow)&&!arrow.virtualBond){
             Vec2 middle=arrows::arcMidpoint(arrow.begin,arrow.end,arrow.arcSagitta);
             if(dist(p,middle)<=view().deviceRadiusToDocument(8)){arrowMiddleDragging=true;arrowMiddleId=hit.id;selected={hit};moving=selecting=false;ghost.clear();return Error();}
         }}
-        if(e.command.find("Eraser")!=std::string::npos){if(!hit.valid())return Error();return submit(commands::deleteObjects(std::vector<ObjectRef>(1,hit)),"erase");}
         // The interior of the visible selection frame is draggable, including
         // empty space between atoms. An outside hit still starts a new selection.
         Box selectedBox=studioio::selectionBounds(*this);bool within=!selected.empty()&&studioio::inside(selectedBox,p,view().deviceRadiusToDocument(3));
@@ -1338,7 +1386,7 @@ render::OverlayScene Session::overlay(){
     builder.buildPreview(drawingPreview,view(),&o);
     const auto& command=entries[activeIndex].command;
     bool graphic=command.find("chooseArrowTool_")==0||command.find("chooseDrawingTool_")==0||command.find("choosePenTool_")==0||command.find("chooseBracketTool_")==0||command=="chooseTableTool"||command=="chooseTLCPlateTool"||(!bondDrawing&&entries[activeIndex].owner!="T05"&&entries[activeIndex].owner!="T09");
-    if(graphic)for(size_t i=previewBegin;i<o.scene().size();++i){auto& p=o.scene().mutablePrimitives()[i];if(p.style.stroke.rgba==virtual_bonds::color)continue;p.style.stroke.rgba=graphicsColor;if(command!="chooseTLCPlateTool")p.style.fill.rgba=graphicsColor;if(graphicsWidth>0&&entries[activeIndex].owner!="T07"&&entries[activeIndex].owner!="T08")p.style.strokeWidth=graphicsWidth;p.bounds=render::geom::computeBounds(p,.6);}
+    if(graphic)for(size_t i=previewBegin;i<o.scene().size();++i){auto& p=o.scene().mutablePrimitives()[i];if(p.style.stroke.rgba==virtual_bonds::color)continue;p.style.stroke.rgba=graphicsColor;if(command!="chooseTLCPlateTool"&&command.find("chooseDrawingTool_")!=0)p.style.fill.rgba=graphicsColor;if(graphicsWidth>0&&entries[activeIndex].owner!="T07"&&entries[activeIndex].owner!="T08")p.style.strokeWidth=graphicsWidth;p.bounds=render::geom::computeBounds(p,.6);}
     if(bondDrawing||command.find("chooseArrowTool_")==0)for(auto& p:o.scene().mutablePrimitives())if(p.kind==render::PrimKind::Polygon&&p.style.fill.enabled)p.style.stroke.enabled=false;
     const size_t captureBegin=o.scene().size();
     builder.buildPreview(capturePreview,view(),&o);

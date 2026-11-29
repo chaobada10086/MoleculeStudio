@@ -52,13 +52,16 @@ void RingTool::setHotspotsFrom(core::ToolHost& host, core::HitContext& hits,
     // benzene edge was unreachable at normal zoom.  Keep a generous bond
     // radius, but reserve atom capture for the immediate neighbourhood of an
     // atom; the original ChemDraw ring tool uses the same distinction.
-    const double atomRadius = std::max(2.5, radiusDevice * 0.45);
-    const core::ObjectId atom = hits.nearestAtom(documentPoint, atomRadius);
-    if (atom != core::kInvalidObjectId) {
-        policy_.anchorAtom = atom;
-        return;
+    const double radius=std::max(radiusDevice,16.*host.view().dpiScale);
+    auto atom=hits.nearestAtom(documentPoint,radius);
+    const auto bond=hits.nearestBond(documentPoint,radius);
+    if(auto edge=host.document().bonds().alive(bond)){
+        auto a=host.document().atoms().alive(edge->beginAtom)->position;
+        auto axis=host.document().atoms().alive(edge->endAtom)->position-a;
+        double t=core::dot(documentPoint-a,axis)/std::max(1e-12,core::dot(axis,axis));
+        if((atom==edge->beginAtom||atom==edge->endAtom)&&t>.28&&t<.72)atom=core::kInvalidObjectId;
     }
-    const core::ObjectId bond = hits.nearestBond(documentPoint, std::max(2.5, radiusDevice * 0.70));
+    if(atom!=core::kInvalidObjectId){policy_.anchorAtom=atom;return;}
     if (bond != core::kInvalidObjectId) policy_.anchorBond = bond;
     if (preset_ != RingPresetId::Benzene) return;
 
@@ -343,7 +346,7 @@ core::Error ChainTool::resolve(core::ToolHost& host, const core::PointerState& p
     // the user drags a long way; one atom per bond length is the natural
     // mapping and is OUR choice (the guide does not state the mapping).
     double span = core::length(pointer.position - origin_);
-    if (!policy_.anchorAtom && !policy_.fixedLength) span = 0.0;
+    
     const double bondLength = detail::resolvedBondLength(doc, policy_.bondLength);
     int count = 1;
     if (bondLength > 0.0 && std::isfinite(bondLength) && span > 0.0) {
@@ -370,7 +373,7 @@ core::CommandResult ChainTool::beginGesture(core::ToolHost& host,
     origin_ = pointer.position;
     policy_.anchorAtom = core::kInvalidObjectId;
     policy_.anchorBond = core::kInvalidObjectId;
-    const core::ObjectId atom = hits.nearestAtom(pointer.position, host.snapRadiusDevice());
+    const core::ObjectId atom = hits.nearestAtom(pointer.position, std::max(host.snapRadiusDevice(),16.*host.view().dpiScale));
     if (atom != core::kInvalidObjectId) {
         policy_.anchorAtom = atom;
         const core::AtomRecord* a = host.document().atoms().alive(atom);

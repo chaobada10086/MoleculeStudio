@@ -245,12 +245,40 @@ struct InlineTextEditor {
     // per pump cycle, however many input messages produced the change. The
     // heavy work — preview sync, re-wrap, scroll reset — runs in WM_APP+51.
     void noteContentChange(){if(active&&!loading&&!refreshPending){refreshPending=true;PostMessageW(hwnd,WM_APP+51,0,0);}}
+    struct CaptionToken {size_t start,end;std::string spelling;};
+    static std::vector<CaptionToken> captionTokens(const std::wstring& input){
+        std::vector<CaptionToken> matches;
+        auto match=[&](size_t start,size_t end){
+            if(start==end||end-start>64)return false;
+            auto spelling=chemcompletion::chemicalToken(U(input.substr(start,end-start)));
+            if(spelling.empty())return false;
+            matches.push_back({start,end,chemcompletion::hyphenatedGroup(spelling)});return true;
+        };
+        for(size_t line=0;line<input.size();){
+            auto limit=input.find_first_of(L"\r\n",line);
+            if(limit==std::wstring::npos)limit=input.size();
+            // A complete library name may itself contain spaces or a locant comma.
+            if(!match(line,limit))for(size_t at=line;at<limit;){
+                if(iswspace(input[at])){++at;continue;}
+                size_t end=at+1;while(end<limit&&!iswspace(input[end]))++end;
+                if(!match(at,end)){
+                    for(size_t part=at;part<end;){
+                        auto next=part;while(next<end&&input[next]!=L','&&input[next]!=L'，')++next;
+                        match(part,next);part=next+1;
+                    }
+                }
+                at=end;
+            }
+            line=limit+1;
+        }
+        return matches;
+    }
     std::vector<uint8_t> automaticItalics(const std::wstring& value){
         if(!chemcompletion::formulaLayout())return {};
         auto mask=chemitalic::maskUtf16(value);
         for(size_t at=0;at<value.size();){
-            if(iswspace(value[at])||value[at]==L';'||value[at]==L','){++at;continue;}
-            size_t end=at;while(end<value.size()&&!iswspace(value[end])&&value[end]!=L';'&&value[end]!=L',')++end;
+            if(iswspace(value[at])||value[at]==L';'||value[at]==L','||value[at]==L'，'){++at;continue;}
+            size_t end=at;while(end<value.size()&&!iswspace(value[end])&&value[end]!=L';'&&value[end]!=L','&&value[end]!=L'，')++end;
             if(chemcompletion::knownSpelling(U(value.substr(at,end-at))).empty())
                 for(size_t i=at;i<end&&i<mask.size();++i)mask[i]=0;
             at=end;
@@ -313,25 +341,26 @@ struct InlineTextEditor {
             if(choice[0]=='#'){choice.erase(0,1);typedElement=elementNumber(choice);}
             }
         if(accept&&!autoLayout&&!choice.empty()){select(0,LONG(value().size()));auto replacement=W(choice);studio_i18n::sendMessage(hwnd,EM_REPLACESEL,TRUE,(LPARAM)replacement.c_str());}
+        bool matchedCaption=false;
         if(accept&&autoLayout){
-            // Process whole caption lines individually, keeping ordinary prose
+            // Process matched ranges individually, keeping ordinary prose
             // and its formatting. Work backwards to keep earlier offsets valid.
             QuietEdit quiet(*this);
             CHARRANGE saved;studio_i18n::sendMessage(hwnd,EM_EXGETSEL,0,(LPARAM)&saved);
             studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);
             const auto input=value();
             const bool atomLabel=atom!=kInvalidObjectId;
-            for(size_t end=input.size();;){
-                size_t start=0;
-                if(!atomLabel&&end>0){
-                    auto separator=input.find_last_of(L"\r\n",end-1);
-                    if(separator!=std::wstring::npos)start=separator+1;
-                }
+            std::vector<CaptionToken> tokens;
+            if(!choice.empty())tokens.push_back({0,input.size(),choice});
+            else if(atomLabel){
+                if(!chemcompletion::knownSpelling(typedLabel).empty())
+                    tokens.push_back({0,input.size(),chemcompletion::hyphenatedGroup(chemcompletion::normalize(typedLabel))});
+            }else tokens=captionTokens(input);
+            matchedCaption=!atomLabel&&!tokens.empty();
+            for(auto it=tokens.rbegin();it!=tokens.rend();++it){
+                auto start=it->start,end=it->end;
                 auto typed=U(input.substr(start,end-start));
-                // Only catalogue entries receive automatic chemistry typography.
-                // An unknown atom label remains exactly as the author typed it.
-                auto canonical=atomLabel&&chemcompletion::knownSpelling(typed).empty()?std::string():chemcompletion::hyphenatedGroup(atomLabel?chemcompletion::normalize(typed):chemcompletion::chemicalToken(typed));
-                if(!choice.empty())canonical=choice;
+                const auto& canonical=it->spelling;
                 if(!canonical.empty()){
                     if(canonical!=typed){
                         select(LONG(start),LONG(end));
@@ -356,14 +385,12 @@ struct InlineTextEditor {
                         at+=length;
                     }
                 }
-                if(start==0)break;
-                end=start-1;
             }
             studio_i18n::sendMessage(hwnd,EM_EXSETSEL,0,(LPARAM)&saved);
             studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);
             applyCanvasLineSpacing();resize();
         }
-        auto r=runs();std::ostringstream colorsOut;for(auto color:runColors)colorsOut<<color<<' ';auto colors=colorsOut.str();std::string plain;for(auto& part:r)plain+=part.utf8;const bool automaticChanged=autoLayout&&!chemcompletion::knownSpelling(plain).empty()&&(plain!=originalPlain||!textbackup::sameRuns(originalRuns,r));auto t=text,a=atom;auto p=anchor;auto f=format;double sz=size,wrap=widthLimit;Error e;
+        auto r=runs();std::ostringstream colorsOut;for(auto color:runColors)colorsOut<<color<<' ';auto colors=colorsOut.str();std::string plain;for(auto& part:r)plain+=part.utf8;const bool automaticChanged=autoLayout&&(matchedCaption||!chemcompletion::knownSpelling(plain).empty())&&(plain!=originalPlain||!textbackup::sameRuns(originalRuns,r));auto t=text,a=atom;auto p=anchor;auto f=format;double sz=size,wrap=widthLimit;Error e;
         if(accept&&!typedElement&&a!=kInvalidObjectId&&!choice.empty()&&groupchoice::standaloneChoice(choice)&&!session->doc.incidentBonds(a).empty()){
             p=session->doc.atoms().alive(a)->position+Vec2(0,2*session->doc.defaultBondLength());a=kInvalidObjectId;
         }

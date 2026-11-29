@@ -50,22 +50,25 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
             if(edges[b.endAtom].size()==2&&edges[b.beginAtom].size()==1)junction=b.endAtom;
             if(junction!=kInvalidObjectId)for(auto e:edges[junction])if(e.second!=b.id){double side=dot(pos(e.first)-pos(junction),n);if(std::abs(side)>1e-6)axes.side=side>0?bonds::DoubleSide::Right:bonds::DoubleSide::Left;}
         }
-        // An automatic unbranched alkene keeps one stroke on the skeleton.
+        // An acyclic alkene keeps one stroke on the skeleton, including at branch points.
         // Centering both strokes leaves the adjoining single bonds dangling.
         // Preserve explicit placement and let the ring projection below handle
         // cycles; carbonyls and cumulenes have different connection rules.
         if(!explicitSide&&!ext.findValue(bonds::kSideExtensionKey)&&axes.side==bonds::DoubleSide::Symmetric&&
-           edges[b.beginAtom].size()==2&&edges[b.endAtom].size()==2&&
+           (edges[b.beginAtom].size()>1||edges[b.endAtom].size()>1)&&
            doc.atoms().get(b.beginAtom)->element==6&&doc.atoms().get(b.endAtom)->element==6){
             std::set<ObjectId> seen;std::deque<ObjectId> queue;queue.push_back(b.beginAtom);seen.insert(b.beginAtom);
             while(!queue.empty()&&seen.size()<256&&!seen.count(b.endAtom)){
                 auto id=queue.front();queue.pop_front();
                 for(auto edge:edges[id])if(edge.second!=b.id&&seen.insert(edge.first).second)queue.push_back(edge.first);
             }
-            bool singles=true;double side=0;
+            bool singles=true;double side=0;size_t bestDegree=4;
             for(auto id:{b.beginAtom,b.endAtom})for(auto edge:edges[id])if(edge.second!=b.id){
                 if(doc.bonds().get(edge.second)->order!=BondOrder::Single)singles=false;
-                double d=dot(pos(edge.first)-pos(id),n);if(std::abs(d)>1e-6)side=d;
+                double d=dot(pos(edge.first)-pos(id),n);
+                // Prefer the unbranched end; a branch on the other side must not
+                // push the companion stroke away from this adjoining bond.
+                if(std::abs(d)>1e-6 && edges[id].size()<bestDegree){side=d;bestDegree=edges[id].size();}
             }
             if(queue.empty()&&!seen.count(b.endAtom)&&singles&&std::abs(side)>1e-6)
                 axes.side=side>0?bonds::DoubleSide::Right:bonds::DoubleSide::Left;

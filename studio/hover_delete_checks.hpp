@@ -54,6 +54,37 @@ static void checkHoverDelete(App& app,const std::string& dir){
     reset(chain);hover(chain.atoms().alive(c)->position);app.openText(kInvalidObjectId,c);require(app.textEditor.active,"open native atom label editor");app.textEditor.select(0,-1);SendMessageW(app.edit,EM_REPLACESEL,TRUE,LPARAM(L"NH2"));app.textEditor.select(1,2);del();require(app.textEditor.active&&s.doc.digest()==chain.digest(),"Delete in text editor leaves geometry intact");auto length=GetWindowTextLengthW(app.edit);std::wstring text(size_t(length)+1,L'\0');GetWindowTextW(app.edit,&text[0],length+1);require(text.substr(0,size_t(length))==L"N2","native editor receives Delete");require(app.finishText(false),"cancel test text editor");++cases;
     reset(chain);require(s.submit(mechanism::setLonePairCommand({c}),"test lone pair").ok(),"create lone pair");const auto withPair=s.doc;const auto pairBox=arrows::mechanismVisualBoxes(s.doc).at(c).lonePairs.at(0);hover((pairBox.min+pairBox.max)*.5);require(app.electronMarkerAt(s.view().toDocument(app.pointerPixel),3,false,true).atom==c,"real printed lone-pair capture");del();require(s.doc.atoms().alive(c)&&mechanism::lonePairCount(s.doc,c)==0,"hovered electron marker deletes marker, not its atom");undoRedo(withPair);++cases;
     reset(chain);hover(Vec2());del();const auto digest=s.doc.digest();require(s.save(dir+"/hover-delete-result.r62doc",false).ok(),"save deletion");Session reopened;require(reopened.open(dir+"/hover-delete-result.r62doc").ok()&&reopened.doc.digest()==digest,"native deletion round trip");++cases;
+    reset(chain);app.execute(Button("erase","橡皮","erase","chooseEdittingTool_Eraser"));
+    auto mouse=[&](UINT message,Vec2 at){auto q=s.view().toDevice(at);SendMessageW(app.canvas,message,message==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(int(q.x),int(q.y)));};
+    mouse(WM_LBUTTONDOWN,Vec2(-42,-10));mouse(WM_MOUSEMOVE,Vec2(8,10));mouse(WM_LBUTTONUP,Vec2(8,10));
+    require(!s.doc.atoms().alive(a)&&!s.doc.atoms().alive(b)&&s.doc.atoms().alive(c),"eraser marquee deletes enclosed atoms");
+    undoRedo(chain);++cases;
+    reset(chain);s.selected={ObjectRef(ObjectKind::Atom,c)};
+    app.execute(Button("erase","橡皮","erase","chooseEdittingTool_Eraser"));
+    require(!s.doc.atoms().alive(c)&&s.doc.atoms().alive(a)&&s.doc.atoms().alive(b),"eraser ribbon deletes selection");undoRedo(chain);++cases;
+    reset(Document());s.activateCommand("chooseAlkaneTool_Snaking_Chain");
+    s.gesture(PointerPhase::Down,Vec2());s.gesture(PointerPhase::Move,Vec2(80,0));
+    auto chainTool=dynamic_cast<rings_chains::ChainTool*>(s.entries[s.activeIndex].tool.get());
+    require(chainTool&&chainTool->pendingPlan().valid,"chain preview valid");
+    auto total=1+chainTool->pendingPlan().atoms.size();s.gesture(PointerPhase::Up,Vec2(80,0));
+    require(total>2&&s.doc.stats().aliveAtoms==total,"chain count equals committed carbons");++cases;
+    reset(chain);auto snapView=s.view();snapView.scale=4;s.setView(snapView);
+    s.activateCommand("chooseBondTool_Solid");auto offset=s.view().deviceRadiusToDocument(14*s.view().dpiScale);
+    auto start=chain.atoms().alive(a)->position+Vec2(0,offset);
+    s.gesture(PointerPhase::Down,start);s.gesture(PointerPhase::Up,start);
+    require(s.doc.incidentBonds(a).size()==2,"bond starts within text-tool endpoint tolerance");++cases;
+    reset(chain);s.activateCommand("chooseMultipleBondsTool_TripleBond");Vec2 middle(-16,offset);
+    s.gesture(PointerPhase::Down,middle);s.gesture(PointerPhase::Up,middle);
+    require(s.doc.bonds().alive(ab)->order==BondOrder::Triple,"offset bond midpoint still picks bond");++cases;
+    reset(Document());static bool pasteVisible;pasteVisible=false;
+    SetTimer(app.canvas,7751,150,[](HWND hwnd,UINT,UINT_PTR id,DWORD){
+        auto popup=FindWindowW(L"#32768",nullptr);
+        auto menu=popup?reinterpret_cast<HMENU>(SendMessageW(popup,0x01E1,0,0)):nullptr;
+        pasteVisible=menu&&GetMenuItemID(menu,0)==1&&GetMenuItemCount(menu)==1;
+        EndMenu();KillTimer(hwnd,id);
+    });
+    POINT at={180,150};ClientToScreen(app.canvas,&at);SendMessageW(app.canvas,WM_CONTEXTMENU,WPARAM(app.canvas),MAKELPARAM(at.x,at.y));
+    KillTimer(app.canvas,7751);require(pasteVisible,"blank canvas opens paste menu");++cases;
     reset(Document());app.pointerOverCanvas=false;
     std::ofstream(dir+"/hover-delete-checks.json")<<"{\"cases\":"<<cases<<",\"native_Delete_key\":true,\"atoms_and_bonds\":true,\"incident_bonds_only\":true,\"ring_opening\":true,\"selection_priority\":true,\"stale_capture_safe\":true,\"text_editing\":true,\"electron_marker_priority\":true,\"undo_redo\":true,\"native_round_trip\":true}";
 }

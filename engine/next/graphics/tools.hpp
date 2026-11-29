@@ -74,6 +74,11 @@ public:
 
     // The resolved previewed parameters, exposed so a test can assert that the
     // preview and the committed object are the same geometry.
+    void setPlacementFill(uint32_t rgba, bool enabled) {
+        fillChosen_ = true;
+        fillEnabled_ = enabled;
+        fillRGBA_ = rgba;
+    }
     const ShapeParams& previewParams() const { return preview_; }
     bool dragging() const { return dragging_; }
     void buildPreview(core::PreviewScene* scene, const core::ObjectRef& subject) const;
@@ -85,6 +90,10 @@ private:
     core::Vec2   origin_;
     core::Vec2   current_;
     ShapeParams  preview_;
+    bool fillChosen_ = false;
+    bool fillEnabled_ = false;
+    uint32_t fillRGBA_ = 0;
+    ShapeParams resolvePlacement(const core::Vec2& end, double width) const;
     bool         constrain_;   // Shift: force a perfect square / circle box
 };
 

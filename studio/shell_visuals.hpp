@@ -57,6 +57,41 @@ bool utilityGlyph(Graphics& g,const std::string& id,Color color){
 }
 
 void arrowPreview(Graphics& g,uint32_t presetId,RectF rect,Color color,double width=0,double baseWidth=.6){
+    if(presetId==58||presetId==49||presetId==57){
+        const bool paired=presetId==49;
+        auto saved=g.Save();
+        // Use the same visual weight as the neighbouring reaction arrows.
+        const float scale=std::min({1.f,rect.Width/38.f,rect.Height/18.f});
+        if(scale<=0){g.Restore(saved);return;}
+        g.TranslateTransform(rect.X+(rect.Width-38*scale)*.5f,rect.Y+(rect.Height-18*scale)*.5f);
+        g.ScaleTransform(scale,scale);g.SetSmoothingMode(SmoothingModeAntiAlias);
+        Pen stroke(color,(rect.Width>100?1.25f:.9f)/scale);
+        stroke.SetLineJoin(LineJoinRound);
+        SolidBrush fill(color);
+        if(presetId==58){
+            // A shallow sweep with its tip aligned to the tangent of the curve.
+            stroke.SetStartCap(LineCapRound);
+            g.DrawBezier(&stroke,2.5f,7.f,11.f,16.f,24.f,16.f,32.f,7.5f);
+            PointF head[]={PointF(35.f,4.3f),PointF(32.6f,11.f),PointF(31.5f,8.f),PointF(28.5f,7.1f)};
+            g.FillPolygon(&fill,head,4);
+            g.Restore(saved);return;
+        }
+        const float dot=std::max(2.2f,1.5f/scale);
+        const auto electron=[&](float y){g.FillEllipse(&fill,3.f-dot*.5f,y-dot*.5f,dot,dot);};
+        electron(paired?10.f:12.3f);
+        if(paired)electron(14.6f);
+        g.DrawBezier(&stroke,6.5f,12.3f,13.5f,1.5f,26.f,.5f,34.f,14.f);
+        // The half-head retains only the outside wing of the complete head.
+        PointF tip(34.4f,14.7f),outer(33.4f,8.3f);
+        if(paired){
+            PointF head[]={tip,outer,PointF(31.9f,10.5f),PointF(28.9f,11.f)};
+            g.FillPolygon(&fill,head,4);
+        }else{
+            g.DrawLine(&stroke,34.f,14.f,tip.X,tip.Y);
+            g.DrawLine(&stroke,tip,outer);
+        }
+        g.Restore(saved);return;
+    }
     auto params=arrows::resolvePreset(presetId,Vec2(0,0),Vec2(72,0),baseWidth);params.strokeWidth=width;
     arrows::ArrowGeometry geometry;arrows::Tessellation tess;tess.tolerance=.15;
     if(!arrows::buildArrowGeometry(params,baseWidth,tess,&geometry).ok()||!geometry.valid)return;

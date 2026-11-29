@@ -11,6 +11,31 @@ void App::arrowShortcutCheck(const std::string& dir){
     s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();
     auto homeCommand=[&](){std::string command;for(const auto& group:groups)for(const auto& b:group.items)if(b.id=="chooseArrowTool_Large_Solid")command=b.cmd;return command;};
     auto graphicsCard=[&]()->const Button*{for(const auto& group:graphicsGroups)for(const auto& b:group.items)if(b.id=="graphics.arrowStyle")return &b;return nullptr;};
+    if(std::getenv("MOLECULE_STUDIO_ARROW_CLICK_CHECK")){
+        for(int tab:{0,1}){
+            switchTab(tab);layout();RectF target=arrowToolPreview;
+            if(tab==0)for(const auto& group:groups)for(const auto& b:group.items)
+                if(b.id=="chooseArrowTool_Large_Solid")target=b.r;
+            require(target.Width>0&&target.X>=0,"arrow tool button visible");
+            auto point=MAKELPARAM(int((target.X+target.Width*.4f)*scale),int((target.Y+target.Height*.5f)*scale));
+            auto click=[&](){SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(h,WM_LBUTTONUP,0,point);};
+            s.activateCommand("chooseSelectionTool_Marquee");click();
+            require(s.entries[s.activeIndex].command==arrowCommand(),"first click activates arrow");
+            static bool sawStyles=false;sawStyles=false;
+            SetTimer(h,7786,120,[](HWND window,UINT,UINT_PTR id,DWORD){
+                KillTimer(window,id);auto popup=FindWindowW(L"#32768",nullptr);
+                if(popup&&GetWindowThreadProcessId(popup,nullptr)==GetCurrentThreadId()){
+                    auto menu=reinterpret_cast<HMENU>(SendMessageW(popup,0x01E1,0,0));
+                    sawStyles=menu&&GetMenuItemCount(menu)>2&&GetSubMenu(menu,0);
+                }
+                EndMenu();
+            });
+            click();KillTimer(h,7786);require(sawStyles,"second click opens arrow styles");
+            require(s.entries[s.activeIndex].command==arrowCommand(),"dismiss keeps active arrow");
+        }
+        std::ofstream(dir+"/arrow-click.txt")<<"Home and Graphics: first click activates, second opens styles";
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
     // Start from a non-arrow tool so only the shortcut can select the preset.
     auto fire=[&](){s.activateCommand("chooseSelectionTool_Marquee");invalidate(false);require(shortcut('E',0),"the arrow shortcut is bound");return s.entries[s.activeIndex].command;};
     int presses=0;

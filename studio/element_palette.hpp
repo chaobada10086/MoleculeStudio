@@ -10,6 +10,35 @@ namespace elementpalette {
 inline Gdiplus::Color rgba(uint32_t color){return Gdiplus::Color(BYTE(color),BYTE(color>>24),BYTE(color>>16),BYTE(color>>8));}
 struct Palette {
     HWND bar=nullptr,table=nullptr,owner=nullptr;float scale=1,tableScale=1;int active=0,selected=6,hover=-1,offset=0;
+    HDC frameDC=nullptr;HBITMAP frameBitmap=nullptr;HGDIOBJ previousBitmap=nullptr;
+    int frameWidth=0,frameHeight=0,frameLanguage=-1,frameSelection=-1;
+    unsigned frameSkin=0,tableRedraws=0;
+    float frameScale=0;
+    bool frameDirty=true;
+    void releaseFrame(){
+        if(frameDC&&previousBitmap)SelectObject(frameDC,previousBitmap);
+        if(frameBitmap)DeleteObject(frameBitmap);
+        if(frameDC)DeleteDC(frameDC);
+        frameDC=nullptr;frameBitmap=nullptr;previousBitmap=nullptr;frameDirty=true;
+    }
+    void presentTable(HWND hwnd,HDC target,const RECT& damaged){
+        RECT rc;GetClientRect(hwnd,&rc);
+        if(rc.right<=0||rc.bottom<=0||IsRectEmpty(&damaged))return;
+        if(!frameDC||frameWidth!=rc.right||frameHeight!=rc.bottom){
+            releaseFrame();
+            frameDC=CreateCompatibleDC(target);frameBitmap=CreateCompatibleBitmap(target,rc.right,rc.bottom);
+            if(!frameDC||!frameBitmap){releaseFrame();paint(hwnd,target,true);return;}
+            previousBitmap=SelectObject(frameDC,frameBitmap);frameWidth=rc.right;frameHeight=rc.bottom;
+        }
+        if(frameDirty||frameSelection!=selected||frameScale!=tableScale||
+           frameLanguage!=studio_i18n::current()||frameSkin!=studio_ui::skinRevision()){
+            paint(hwnd,frameDC,true);++tableRedraws;
+            frameSelection=selected;frameScale=tableScale;frameLanguage=studio_i18n::current();
+            frameSkin=studio_ui::skinRevision();frameDirty=false;
+        }
+        BitBlt(target,damaged.left,damaged.top,damaged.right-damaged.left,damaged.bottom-damaged.top,
+               frameDC,damaged.left,damaged.top,SRCCOPY);
+    }
     std::function<void(int)> choose;
     std::function<void(int)> recolor;
     static constexpr int width=36;
@@ -28,7 +57,7 @@ struct Palette {
         Gdiplus::Font font(L"Microsoft YaHei UI",size,bold?Gdiplus::FontStyleBold:Gdiplus::FontStyleRegular,Gdiplus::UnitPixel);Gdiplus::SolidBrush brush(color);Gdiplus::StringFormat fmt;fmt.SetAlignment(Gdiplus::StringAlignmentCenter);fmt.SetLineAlignment(Gdiplus::StringAlignmentCenter);int n=MultiByteToWideChar(CP_UTF8,0,value.c_str(),-1,nullptr,0);std::wstring wide(n,L'\0');MultiByteToWideChar(CP_UTF8,0,value.c_str(),-1,&wide[0],n);wide.resize(n-1);auto text=translate?studio_i18n::tr(wide):wide;if(translate&&studio_i18n::rtl())fmt.SetFormatFlags(Gdiplus::StringFormatFlagsDirectionRightToLeft);Gdiplus::RectF measured;g.MeasureString(text.c_str(),int(text.size()),&font,Gdiplus::PointF(0,0),&measured);if(measured.Width>box.Width-6){float fit=std::max(7.5f,size*(box.Width-6)/measured.Width);Gdiplus::Font fitted(L"Microsoft YaHei UI",fit,bold?Gdiplus::FontStyleBold:Gdiplus::FontStyleRegular,Gdiplus::UnitPixel);g.DrawString(text.c_str(),int(text.size()),&fitted,box,&fmt,&brush);return;}g.DrawString(text.c_str(),int(text.size()),&font,box,&fmt,&brush);
     }
     static void box(Gdiplus::Graphics& g,Gdiplus::RectF r,Gdiplus::Color color){Gdiplus::SolidBrush b(color);g.FillRectangle(&b,r);}
-    void refresh(){if(bar)InvalidateRect(bar,nullptr,FALSE);if(table)InvalidateRect(table,nullptr,FALSE);}
+    void refresh(){frameDirty=true;if(bar)InvalidateRect(bar,nullptr,FALSE);if(table)InvalidateRect(table,nullptr,FALSE);}
     void save(){if(!settings().save())studio_i18n::messageBox(table?table:owner,L"无法保存元素栏设置，请检查设置文件是否可写。",L"MoleculeStudio",MB_OK|MB_ICONWARNING);refresh();}
     int capacity()const{RECT rc;GetClientRect(bar,&rc);return std::max(1,int((rc.bottom/scale-66)/30));}
     void paint(HWND hwnd,HDC dc,bool full){
@@ -74,12 +103,13 @@ struct Palette {
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         Palette* self=(Palette*)GetWindowLongPtrW(h,GWLP_USERDATA);if(m==WM_NCCREATE){self=(Palette*)((CREATESTRUCTW*)l)->lpCreateParams;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)self);}if(!self)return DefWindowProcW(h,m,w,l);bool full=h==self->table;float dpi=full?self->tableScale:self->scale;
         switch(m){
-        case WM_ERASEBKGND:{RECT rc;GetClientRect(h,&rc);FillRect((HDC)w,&rc,GetSysColorBrush(COLOR_WINDOW));return 1;}
-        case WM_PAINT:{PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);self->paint(h,dc,full);EndPaint(h,&ps);return 0;}
+        case WM_ERASEBKGND:return 1;
+        case WM_NCDESTROY:if(full){self->releaseFrame();self->table=nullptr;}break;
+        case WM_PAINT:{PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);if(full)self->presentTable(h,dc,ps.rcPaint);else self->paint(h,dc,false);EndPaint(h,&ps);return 0;}
         case WM_CLOSE:ShowWindow(h,SW_HIDE);return 0;
-        case WM_MOUSEMOVE:if(!full){int y=int(GET_Y_LPARAM(l)/dpi);self->hover=y<36?0:y>=40?(y-40)/30+1:-1;TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);self->refresh();}return 0;
-        case WM_MOUSELEAVE:self->hover=-1;self->refresh();return 0;
-        case WM_MOUSEWHEEL:if(!full){self->offset+=GET_WHEEL_DELTA_WPARAM(w)>0?-3:3;self->refresh();}return 0;
+        case WM_MOUSEMOVE:if(!full){int y=int(GET_Y_LPARAM(l)/dpi);int next=y<36?0:y>=40?(y-40)/30+1:-1;if(next==self->hover)return 0;self->hover=next;TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);InvalidateRect(h,nullptr,FALSE);}return 0;
+        case WM_MOUSELEAVE:if(!full&&self->hover!=-1){self->hover=-1;InvalidateRect(h,nullptr,FALSE);}return 0;
+        case WM_MOUSEWHEEL:if(!full){self->offset+=GET_WHEEL_DELTA_WPARAM(w)>0?-3:3;InvalidateRect(h,nullptr,FALSE);}return 0;
         case WM_LBUTTONDOWN:{float x=GET_X_LPARAM(l)/dpi,y=GET_Y_LPARAM(l)/dpi;
             if(full){if(int z=self->hit(x,y)){self->selected=z;self->refresh();}else if(y>=510&&y<=542&&x>=148&&x<780)self->action(int((x-148)/158));}
             else if(y<36)self->show();else {RECT rc;GetClientRect(h,&rc);if(y>rc.bottom/dpi-25&&int(settings().pins.size())>self->capacity()){self->offset+=x<18?-self->capacity():self->capacity();self->refresh();}else if(y>=40){int index=self->offset+int((y-40)/30);if(index<int(settings().pins.size())&&int((y-40)/30)<self->capacity()){self->selected=self->active=settings().pins[index];if(self->choose)self->choose(self->active);self->refresh();}}}return 0;}

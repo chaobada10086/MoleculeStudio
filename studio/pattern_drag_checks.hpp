@@ -14,16 +14,19 @@ static void patternDragCheck(App& app,const std::string& dir){
     auto pathAt=[&](size_t index)->const PathRecord*{size_t n=0;for(const auto& path:s.doc.paths().records())if(path.isAlive()){if(n++==index)return &path;}return nullptr;};
 
     // Drag from (10,20) to (106,84): the pattern fills that 96 x 64 box.
+    app.applyShapeFill(0x983bc080u,true);
     app.insertAutoShape(0);
     require(app.patternPlacing,"choosing a pattern enters placement mode");
     app.patternStart=Vec2(10,20);app.patternEnd=Vec2(106,84);
     app.updatePatternPreview();
     require(s.ghost.items().size()==1,"drag shows a live pattern preview");
+    require(s.ghost.items()[0].fillEnabled&&s.ghost.items()[0].fillRGBA==0x983bc080u,"preview preserves fill alpha");
     app.finishPatternPlacement(Vec2(106,84));
     require(!app.patternPlacing&&s.ghost.items().empty(),"release leaves placement mode and clears preview");
     require(pathCount()==1,"drag inserts one pattern");
     const PathRecord* first=pathAt(0);
     require(first&&first->points.size()==4,"rectangle pattern has four corners");
+    require(first->fillEnabled&&first->fillRGBA==0x983bc080u,"placed pattern preserves fill alpha");
     auto firstBox=bounds(*first);
     require(std::abs(firstBox.width()-96)<1e-6&&std::abs(firstBox.height()-64)<1e-6,"pattern follows the drag box");
     require(std::abs(firstBox.min.x-10)<1e-6&&std::abs(firstBox.min.y-20)<1e-6,"pattern starts at the drag corner");
@@ -39,6 +42,31 @@ static void patternDragCheck(App& app,const std::string& dir){
     require(std::abs(secondBox.width()-96)<1e-6&&std::abs(secondBox.height()-64)<1e-6,"default click keeps the default size");
     require(std::abs(secondBox.min.x+48)<1e-6&&std::abs(secondBox.min.y+32)<1e-6,"default click centres on the click");
 
+    s.selected.clear();
+    s.activateCommand("chooseDrawingTool_Rectangle_Hollow");
+    s.gesture(PointerPhase::Down,Vec2(150,20));s.gesture(PointerPhase::Move,Vec2(230,80));
+    bool previewFill=false;for(const auto& item:s.ghost.items())previewFill|=item.fillEnabled&&item.fillRGBA==0x983bc080u;
+    require(previewFill,"basic rectangle previews chosen fill");s.gesture(PointerPhase::Up,Vec2(230,80));
+    auto record=s.doc.arrows().records().back();graphics::ShapeParams rectangle;bool valid=false;
+    require(graphics::readShape(s.doc,record.id,&rectangle,&valid).ok()&&valid&&rectangle.hasInterior()&&rectangle.fillRGBA==0x983bc080u,"basic rectangle uses chosen fill");
+
+    s.selected={ObjectRef(ObjectKind::Path,pathAt(0)->id),ObjectRef(ObjectKind::Arrow,record.id)};
+    app.applyShapeFill(0x01020300u,true,true);
+    require(!pathAt(0)->fillEnabled&&pathAt(0)->fillRGBA==0x983bc000u,"fully transparent pattern keeps RGB");
+    app.applyShapeFill(0x010203ffu,true,true);
+    require(pathAt(0)->fillEnabled&&pathAt(0)->fillRGBA==0x983bc0ffu,"opacity change restores original RGB");
+    require(graphics::readShape(s.doc,record.id,&rectangle,&valid).ok()&&rectangle.hasInterior()&&rectangle.fillRGBA==0x983bc0ffu,"selected basic shape retains RGB");
+
+    Document opened;ObjectId carbons[6],links[6];
+    for(int i=0;i<6;++i)opened.addAtom(direction(i*60)*30,6,&carbons[i]);
+    for(int i=0;i<6;++i){opened.addBond(carbons[i],carbons[(i+1)%6],&links[i]);if(i%2==0)opened.setBondOrder(links[i],BondOrder::Double);}
+    for(int i:{1,2}){ObjectId branch;opened.addAtom(direction(i*60)*60,6,&branch);opened.addBond(carbons[i],branch,nullptr);}
+    opened.removeAtom(carbons[5]);integration::RingGeometry openGeometry(opened);
+    for(int i:{0,2}){
+        auto b=opened.bonds().alive(links[i]);auto data=openGeometry.build(*b);bool continuous=false;
+        for(const auto& line:data.shapes)if(line.points.size()==2)continuous|=length(line.points[0]-opened.atoms().alive(b->beginAtom)->position)<1e-6&&length(line.points[1]-opened.atoms().alive(b->endAtom)->position)<1e-6;
+        require(continuous,"opened substituted benzene keeps a continuous skeleton at double bonds");
+    }
     std::ofstream(dir+"/pattern_drag_checks.json")<<"{\"placement_mode\":true,\"live_preview\":true,\"drag_size\":true,\"drag_origin\":true,\"click_default_size\":true,\"click_centred\":true}";
 }
 

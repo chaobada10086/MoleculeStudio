@@ -24,7 +24,7 @@ void App::updateTableDrag(Vec2 pixel,uint32_t modifiers){
     auto delta=s.view().toDocument(pixel)-tableDragPress;
     if(!tableDragActive&&core::length(delta)<s.view().deviceRadiusToDocument(3))return;
     tableDragActive=true;if(modifiers&kModShift){if(std::abs(delta.x)>=std::abs(delta.y))delta.y=0;else delta.x=0;}
-    tableDragDelta=delta;status="移动整表 · 松开鼠标放置，Shift 限定方向，Esc 取消";updateCanvasCursor();invalidate();
+    tableDragDelta=delta;status="移动整表 · 松开鼠标放置，Shift 限定方向，Esc 取消";updateCanvasCursor();InvalidateRect(canvas,nullptr,FALSE);
 }
 void App::finishTableDrag(Vec2 pixel,uint32_t modifiers){
     updateTableDrag(pixel,modifiers);if(!tableDragPending)return;
@@ -97,7 +97,8 @@ bool App::tableControlLayout(TableControls* out)const{
     for(auto ref:s.selected)if(ref.kind==ObjectKind::Table&&s.doc.tables().alive(ref.id)){id=ref.id;break;}
     if(id==kInvalidObjectId)return false;
     r62::graphics::TableData data;bool used=false;if(!r62::graphics::readTable(s.doc,id,&data,&used).ok())return false;
-    Vec2 a=s.view().toDevice(data.grid.frame.min),b=s.view().toDevice(data.grid.frame.max);
+    const Vec2 delta=tableDragActive&&draggedTable==id?tableDragDelta:Vec2();
+    Vec2 a=s.view().toDevice(data.grid.frame.min+delta),b=s.view().toDevice(data.grid.frame.max+delta);
     float left=float(std::min(a.x,b.x)),top=float(std::min(a.y,b.y)),right=float(std::max(a.x,b.x)),bottom=float(std::max(a.y,b.y));
     const float size=18.f,gap=3.f;if(right-left<8||bottom-top<8)return false;
     out->table=id;out->rows=data.grid.rows();out->cols=data.grid.columns();

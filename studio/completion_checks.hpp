@@ -7,6 +7,27 @@ void App::completionCheck(const std::string& dir){
     App& app=*this;
     auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};
     auto pump=[](){MSG message;int count=0;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);if(++count>20000)throw std::runtime_error("completion notification loop");}};
+    if(std::getenv("MOLECULE_STUDIO_CAPTION_TOKENS_CHECK")){
+        chemcompletion::enabled()=true;chemcompletion::formulaLayout()=true;
+        app.s.doc=Document();app.s.refresh();
+        app.textEditor.begin(kInvalidObjectId,kInvalidObjectId,Vec2());
+        SendMessageW(app.edit,EM_REPLACESEL,TRUE,(LPARAM)L"dmso,  h2o dmf，tbu,so42-  preDMFpost");
+        require(app.finishText(true),"commit caption with separated library entries");
+        const auto id=app.s.doc.texts().records().back().id;
+        auto plain=app.s.doc.plainText(id);
+        require(plain=="DMSO,  H2O DMF，t-Bu,SO42-  preDMFpost","mixed caption spelling: "+plain);
+        auto verify=[&](const Document& doc,ObjectId text){
+            std::vector<unsigned> flags;
+            for(const auto& run:doc.runs(text))flags.insert(flags.end(),run.utf8.size(),run.flags);
+            require(flags.size()==plain.size(),"caption formatting covers text");
+            require((flags[plain.find("H2O")+1]&kSubscript)&&(flags[plain.find("t-Bu")]&kItalic)&&
+                    (flags[plain.find("SO42-")+3]&kSuperscript),"subscript, italic and charge formatting");
+        };
+        verify(app.s.doc,id);std::string path=dir+"/mixed-caption.r62doc";
+        require(app.s.save(path,false).ok(),"save formatted caption");Session reopened;
+        require(reopened.open(path).ok()&&reopened.doc.plainText(id)==plain,"reopen formatted caption");verify(reopened.doc,id);
+        std::ofstream(dir+"/caption-tokens.txt")<<plain;app.s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
     const bool originalEnabled=chemcompletion::enabled();
     const bool originalFormula=chemcompletion::formulaLayout();
     chemcompletion::enabled()=true;chemcompletion::formulaLayout()=true;

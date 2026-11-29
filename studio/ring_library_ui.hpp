@@ -15,6 +15,23 @@ static void paintRingThumbnail(Graphics& g,int index,RectF rect){
 struct RingLibraryPicker{
     TemplateLibraryModel model=ringLibraryModel();const wchar_t* actionLabel=L"选择并放置";
     HWND hwnd=0,owner=0,search=0,category=0,variant=0,place=0,prev=0,next=0;HFONT font=0;
+    HDC frameDC=nullptr;HBITMAP frameBitmap=nullptr;HGDIOBJ originalBitmap=nullptr;
+    int frameWidth=0,frameHeight=0,wheelRemainder=0;
+    void releaseFrame(){
+        if(frameDC&&originalBitmap)SelectObject(frameDC,originalBitmap);
+        if(frameBitmap)DeleteObject(frameBitmap);
+        if(frameDC)DeleteDC(frameDC);
+        frameDC=nullptr;frameBitmap=nullptr;originalBitmap=nullptr;
+    }
+    ~RingLibraryPicker(){releaseFrame();}
+    bool prepareFrame(HDC dc,int width,int height){
+        if(frameDC&&width==frameWidth&&height==frameHeight)return true;
+        releaseFrame();
+        frameDC=CreateCompatibleDC(dc);frameBitmap=CreateCompatibleBitmap(dc,width,height);
+        if(!frameDC||!frameBitmap){releaseFrame();return false;}
+        originalBitmap=SelectObject(frameDC,frameBitmap);frameWidth=width;frameHeight=height;
+        return true;
+    }
     float dpi=1;int page=0,selected=10,result=-1,columns=4,rows=3;std::vector<int> filtered,recent;
     std::wstring query;std::vector<std::pair<int,RectF>> cards;
     int localParents=-1;bool sharedExpanded=false;
@@ -37,6 +54,17 @@ struct RingLibraryPicker{
         position(search,214,16,w-232,31);position(category,16,58,180,h-122);position(variant,214,h-80,210,180);position(place,w-137,h-45,119,29);position(prev,w-220,h-81,89,27);position(next,w-117,h-81,99,27);InvalidateRect(hwnd,0,FALSE);
     }
     RectF cardRect(int slot)const{RECT rc;GetClientRect(hwnd,&rc);float width=(rc.right/dpi-232)/columns;return RectF(214+(slot%columns)*width,58+(slot/columns)*model.cardHeight,width-8,float(model.cardHeight-8));}
+    void turnPage(int delta){
+        const int last=filtered.empty()?0:int((filtered.size()-1)/(rows*columns));
+        int target=std::max(0,std::min(last,page+delta));
+        if(target==page)return;
+        page=target;
+        RECT rc;GetClientRect(hwnd,&rc);
+        RECT grid={LONG(212*dpi),LONG(56*dpi),rc.right,LONG((58+rows*model.cardHeight)*dpi+1)};
+        RECT count={0,rc.bottom-LONG(58*dpi),LONG(205*dpi),rc.bottom};
+        InvalidateRect(hwnd,&grid,FALSE);InvalidateRect(hwnd,&count,FALSE);
+        EnableWindow(prev,page>0);EnableWindow(next,page<last);
+    }
     void paint(Graphics& g){RECT rc;GetClientRect(hwnd,&rc);float w=rc.right/dpi,h=rc.bottom/dpi;g.SetPageUnit(UnitPixel);g.Clear(Color(255,247,249,248));g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         txt(g,model.title,RectF(18,15,175,27),18,ink,true);cards.clear();int perPage=rows*columns,total=std::max(1,int((filtered.size()+perPage-1)/perPage));page=std::max(0,std::min(page,total-1));
         for(int slot=0;slot<perPage&&page*perPage+slot<int(filtered.size());++slot){int id=filtered[page*perPage+slot];const auto& p=model.parents[id];auto box=cardRect(slot);cards.push_back({id,box});roundbox(g,box,6,white);Pen border(id==selectedParent()?teal:line,id==selectedParent()?1.6f:1.f);g.DrawRectangle(&border,box);
@@ -58,19 +86,26 @@ struct RingLibraryPicker{
             self->variant=child(L"COMBOBOX",L"",CBS_DROPDOWNLIST|WS_VSCROLL,103);self->place=child(L"BUTTON",self->actionLabel,BS_DEFPUSHBUTTON,104);self->prev=child(L"BUTTON",L"上一页",BS_PUSHBUTTON,105);self->next=child(L"BUTTON",L"下一页",BS_PUSHBUTTON,106);self->layout();self->filter();return 0;
         }
         if(m==WM_SIZE){if(self->search)self->layout();return 0;}
-        if(m==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT rc;GetClientRect(h,&rc);Bitmap buffer(rc.right,rc.bottom,PixelFormat32bppARGB);{Graphics g(&buffer);self->paint(g);}Graphics dest(dc);dest.SetPageUnit(UnitPixel);dest.DrawImage(&buffer,Rect(0,0,rc.right,rc.bottom),0,0,rc.right,rc.bottom,UnitPixel);EndPaint(h,&ps);return 0;}
+        if(m==WM_PAINT){
+            PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT rc;GetClientRect(h,&rc);
+            if(rc.right>0&&rc.bottom>0&&self->prepareFrame(dc,rc.right,rc.bottom)){
+                {Graphics g(self->frameDC);self->paint(g);}
+                auto r=ps.rcPaint;BitBlt(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,self->frameDC,r.left,r.top,SRCCOPY);
+            }else if(rc.right>0&&rc.bottom>0){Graphics g(dc);self->paint(g);}
+            EndPaint(h,&ps);return 0;
+        }
         if(m==WM_ERASEBKGND)return 1;
-        if(m==WM_COMMAND){int id=LOWORD(w),code=HIWORD(w);if(id==IDCANCEL){DestroyWindow(h);return 0;}if(id==IDOK){self->accept();return 0;}if(id==101&&code==EN_CHANGE)self->filter();else if(id==102&&code==LBN_SELCHANGE)self->filter();else if(id==103&&code==CBN_SELCHANGE){self->selected=self->model.parents[self->selectedParent()].firstVariant+int(studio_i18n::sendMessage(self->variant,CB_GETCURSEL,0,0));InvalidateRect(h,0,FALSE);}else if(id==104)self->accept();else if(id==105||id==106){self->page+=id==105?-1:1;InvalidateRect(h,0,FALSE);}return 0;}
+        if(m==WM_COMMAND){int id=LOWORD(w),code=HIWORD(w);if(id==IDCANCEL){DestroyWindow(h);return 0;}if(id==IDOK){self->accept();return 0;}if(id==101&&code==EN_CHANGE)self->filter();else if(id==102&&code==LBN_SELCHANGE)self->filter();else if(id==103&&code==CBN_SELCHANGE){self->selected=self->model.parents[self->selectedParent()].firstVariant+int(studio_i18n::sendMessage(self->variant,CB_GETCURSEL,0,0));InvalidateRect(h,0,FALSE);}else if(id==104)self->accept();else if(id==105||id==106){self->turnPage(id==105?-1:1);}return 0;}
         if(m==WM_LBUTTONUP||m==WM_LBUTTONDBLCLK){float x=GET_X_LPARAM(l)/self->dpi,y=GET_Y_LPARAM(l)/self->dpi;for(auto card:self->cards)if(card.second.Contains(x,y)){self->selectParent(card.first);if(m==WM_LBUTTONDBLCLK)self->accept();break;}return 0;}
-        if(m==WM_MOUSEWHEEL){self->page+=GET_WHEEL_DELTA_WPARAM(w)>0?-1:1;InvalidateRect(h,0,FALSE);return 0;}
-        if(m==WM_KEYDOWN){if(w==VK_ESCAPE)DestroyWindow(h);else if(w==VK_RETURN)self->accept();else if(w==VK_NEXT||w==VK_PRIOR){self->page+=w==VK_NEXT?1:-1;InvalidateRect(h,0,FALSE);}return 0;}
+        if(m==WM_MOUSEWHEEL){self->wheelRemainder+=GET_WHEEL_DELTA_WPARAM(w);self->turnPage(-self->wheelRemainder/WHEEL_DELTA);self->wheelRemainder%=WHEEL_DELTA;return 0;}
+        if(m==WM_KEYDOWN){if(w==VK_ESCAPE)DestroyWindow(h);else if(w==VK_RETURN)self->accept();else if(w==VK_NEXT||w==VK_PRIOR){self->turnPage(w==VK_NEXT?1:-1);}return 0;}
         if(m==WM_CLOSE){DestroyWindow(h);return 0;}return DefWindowProcW(h,m,w,l);
     }
     int show(HWND parent,int initial,const std::vector<int>& history){owner=GetAncestor(parent,GA_ROOT);selected=std::max(0,std::min(initial,int(model.variants.size())-1));recent=history;dpi=GetDpiForWindow(owner)/96.f;
         WNDCLASSW wc={};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(0);wc.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));wc.style=CS_DBLCLKS;wc.lpszClassName=model.windowClass;RegisterClassW(&wc);
         MONITORINFO monitor={sizeof(monitor)};GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&monitor);dpi=std::min(dpi,std::min((monitor.rcWork.right-monitor.rcWork.left-30)/970.f,(monitor.rcWork.bottom-monitor.rcWork.top-35)/700.f));dpi=std::max(.6f,dpi);
         RECT windowRect={0,0,int(950*dpi),int(650*dpi)};AdjustWindowRectEx(&windowRect,WS_CAPTION|WS_SYSMENU,0,WS_EX_DLGMODALFRAME);int width=windowRect.right-windowRect.left,height=windowRect.bottom-windowRect.top;RECT host;GetWindowRect(owner,&host);int x=std::max(int(monitor.rcWork.left),std::min(int((host.left+host.right-width)/2),int(monitor.rcWork.right)-width)),y=std::max(int(monitor.rcWork.top),std::min(int((host.top+host.bottom-height)/2),int(monitor.rcWork.bottom)-height));
-        studio_i18n::createWindowEx(WS_EX_DLGMODALFRAME,wc.lpszClassName,W(model.title+" · 结构库").c_str(),WS_POPUP|WS_CAPTION|WS_SYSMENU,x,y,width,height,owner,0,wc.hInstance,this);if(!hwnd){if(font)DeleteObject(font);return -1;}EnableWindow(owner,FALSE);ShowWindow(hwnd,SW_SHOW);SetFocus(search);MSG msg={};
+        studio_i18n::createWindowEx(WS_EX_DLGMODALFRAME,wc.lpszClassName,W(model.title+" · 结构库").c_str(),WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN,x,y,width,height,owner,0,wc.hInstance,this);if(!hwnd){if(font)DeleteObject(font);return -1;}EnableWindow(owner,FALSE);ShowWindow(hwnd,SW_SHOW);SetFocus(search);MSG msg={};
         while(IsWindow(hwnd)&&GetMessageW(&msg,0,0,0)>0){if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}
         if(msg.message==WM_QUIT)PostQuitMessage(int(msg.wParam));EnableWindow(owner,TRUE);SetForegroundWindow(owner);if(font)DeleteObject(font);if(result>=0&&chooseSharedResult&&chooseSharedResult(result))return -1;return result;
     }
