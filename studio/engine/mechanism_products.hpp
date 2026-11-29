@@ -264,7 +264,27 @@ inline Error finish(Document& doc,const Document& source,std::vector<ObjectRef>&
             }
         }
         if(capturedProton){aboveFragments.push_back(part);continue;}
-        if(keepLossStructures||!detached||parts.size()<2)continue;
+        bool formedWater=false;
+        for(auto id:part){
+            const auto* oxygen=doc.atoms().alive(id);
+            if(oxygen->element!=8||oxygen->semantics.charge||oxygen->semantics.isotope||oxygen->semantics.radical)continue;
+            const auto* old=source.atoms().alive(sourceAtom(doc,id));
+            const bool hydroxide=old&&old->element==8&&old->semantics.charge==-1;
+            if(!detached&&!hydroxide)continue;
+            auto label=doc.atomLabel(id);
+            if(!(label.empty()||label=="O"||label=="OH"||label=="HO"||label=="H2O"||label=="OH2"))continue;
+            int count=oxygen->semantics.implicitHydrogens;
+            if(count<0)count=hydrogenCount(doc,id);
+            bool onlyH=true;
+            for(auto other:part)if(other!=id){
+                auto h=doc.atoms().alive(other);auto b=doc.bonds().alive(doc.bondBetween(id,other));
+                if(h->element!=1||h->semantics.isotope||h->semantics.charge||h->semantics.radical||!b||b->order!=BondOrder::Single){onlyH=false;break;}
+                ++count;
+            }
+            formedWater=onlyH&&count==2;
+            if(formedWater)break;
+        }
+        if(keepLossStructures||(!detached&&!formedWater)||parts.size()<2)continue;
         // Only a newly detached halide belongs over the reaction arrow. Keep
         // its atom (including charge/source identity) editable, and leave free
         // spectator ions and radical fragments in the product area.
@@ -275,7 +295,7 @@ inline Error finish(Document& doc,const Document& source,std::vector<ObjectRef>&
                 aboveFragments.push_back(part);continue;
             }
         }
-        std::string loss;
+        std::string loss=formedWater?"H2O":"";
         if(part.size()==1){
             const auto* a=doc.atoms().alive(part.front());
             if(studioions::compact(doc,a->id)&&!a->semantics.charge&&!a->semantics.radical&&!a->semantics.isotope&&a->semantics.implicitHydrogens==1){

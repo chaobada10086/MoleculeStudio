@@ -116,7 +116,7 @@ inline Error place(Document& doc,const std::vector<ObjectRef>& made,const std::v
         auto arrowBounds=ink.bounds(arrowSide);
         auto structureBounds=ink.bounds(structures);
         rightEdge=page.x;bottomEdge=page.y;
-        if(arrowBounds.empty()||structureBounds.empty()){
+        if(arrowBounds.empty()||structureBounds.empty()||availableX(arrowBounds)+arrowBounds.width()>page.x+page.width*page.across){
             structures=made;structureBounds=block;
         }else{
             const Vec2 delta(availableX(arrowBounds)-arrowBounds.min.x,0);
@@ -142,7 +142,7 @@ inline Error place(Document& doc,const std::vector<ObjectRef>& made,const std::v
         rightEdge=std::max(rightEdge,x+structureBounds.width());
         bottomEdge=std::max(bottomEdge,y+structureBounds.height());
     }
-    page.across=std::max(page.across,int(std::ceil((rightEdge+margin-page.x)/page.width)));
+    // Reaction steps continue vertically within the existing canvas width.
     page.down=std::max(page.down,int(std::ceil((bottomEdge+margin-page.y)/page.height)));
     if(!page.valid())return Error(ErrorCode::InvalidGeometry,"页面空间不足，请整理画布后再生成。");
     page.store(doc);return Error();

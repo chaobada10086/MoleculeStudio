@@ -7,6 +7,44 @@ static void checkHoverDelete(App& app,const std::string& dir){
     auto del=[&](){SendMessageW(app.canvas,WM_KEYDOWN,VK_DELETE,0);SendMessageW(app.canvas,WM_KEYUP,VK_DELETE,0);};
     auto undoRedo=[&](const Document& before){auto after=s.doc.digest();require(app.shortcut('Z',kModControl,false)&&s.doc.digest()==before.digest(),"Ctrl+Z restores exact document");require(app.shortcut('Y',kModControl,false)&&s.doc.digest()==after,"Ctrl+Y restores exact deletion");};
     Document chain;ObjectId a,b,c,ab,bc;chain.addAtom(Vec2(-32,0),6,&a);chain.addAtom(Vec2(),6,&b);chain.addAtom(Vec2(32,0),8,&c);chain.addBond(a,b,&ab);chain.addBond(b,c,&bc);
+    for(int element:{7,8}){
+        Document hydride;ObjectId host,carbon,h;
+        hydride.addAtom(Vec2(),element,&host);hydride.addAtom(Vec2(-32,0),6,&carbon);hydride.addAtom(Vec2(32,0),1,&h);
+        hydride.addBond(carbon,host,nullptr);hydride.addBond(host,h,nullptr);
+        reset(hydride);hover(Vec2(32,0));del();
+        require(!s.doc.atoms().alive(h)&&s.doc.atoms().alive(host)->semantics.charge==-1,"deleting bonded hydrogen deprotonates host");
+        undoRedo(hydride);hover(Vec2());
+        SendMessageW(app.canvas,WM_KEYDOWN,element==8?'O':'N',0);SendMessageW(app.canvas,WM_KEYUP,element==8?'O':'N',0);
+        require(s.doc.atoms().alive(host)->semantics.charge==0&&s.doc.atoms().alive(host)->semantics.implicitHydrogens==(element==8?1:2),"element shortcut restores hydrogen and neutral charge");
+        ++cases;
+    }
+    for(int element:{8,7}){
+        Document d;ObjectId host,aryl;d.addAtom(Vec2(),element,&host);d.addAtom(Vec2(-32,0),6,&aryl);d.addBond(host,aryl,nullptr);
+        auto sem=d.atoms().alive(host)->semantics;sem.implicitHydrogens=0;sem.charge=element==8?-1:-2;d.setAtomSemantics(host,sem);reset(d);
+        for(int i=0;i<(element==8?1:2);++i){
+            Document before=s.doc;
+            auto e=s.submit(Command("添加结构片段",kInvalidateStructure,[host,i](CommandContext& c){
+                ObjectId methyl;auto e=c.document.addAtom(Vec2(30,i*30),6,&methyl);
+                if(e.ok())e=c.document.addBond(host,methyl,nullptr);
+                return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
+            }),"添加结构片段");
+            require(e.ok()&&s.doc.atoms().alive(host)->semantics.charge==sem.charge+i+1&&s.doc.atoms().alive(host)->semantics.implicitHydrogens==0,"substituent attachment restores host charge");
+            undoRedo(before);++cases;
+        }
+    }
+    {
+        Document source;ObjectId hydroxide,donor,h,c,b;
+        source.addAtom(Vec2(0,-35),8,&hydroxide);studioions::apply(source,hydroxide,*studioions::find("OH"),-1);
+        source.addAtom(Vec2(20,30),8,&donor);source.addAtom(Vec2(0,0),1,&h);source.addAtom(Vec2(50,30),6,&c);
+        source.addBond(donor,h,&b);source.addBond(c,donor,nullptr);
+        Document doc=source;std::vector<ObjectRef> made;
+        auto atom=[](ObjectId id){return ObjectRef(ObjectKind::Atom,id);};
+        auto step=mechanism::generateNextStep(doc,{{atom(hydroxide),atom(h)},{ObjectRef(ObjectKind::Bond,b),atom(donor)}},&made);
+        require(step.ok(),"hydroxide abstracts explicit hydrogen: "+step.message);
+        require(studio_mechanism_products::finish(doc,source,made,0).ok(),"finish hydroxide product");
+        bool caption=false;for(auto ref:made)if(ref.kind==ObjectKind::Text)caption|=doc.plainText(ref.id)=="− H2O";
+        require(caption,"new water appears over reaction arrow");++cases;
+    }
     for(auto target:{a,b,c}){reset(chain);hover(chain.atoms().alive(target)->position);require(s.input.hotspot().kind==interaction::HotspotKind::Atom&&s.input.hotspot().object.id==target,"real atom capture");del();require(!s.doc.atoms().alive(target)&&s.doc.stats().aliveAtoms==2,"delete atom, not its label or entire structure");for(auto id:{ab,bc}){auto bond=chain.bonds().alive(id);require(bool(s.doc.bonds().alive(id))==(bond->beginAtom!=target&&bond->endAtom!=target),"only incident bonds cascade");}undoRedo(chain);++cases;}
     reset(chain);hover(Vec2(-16,0));require(s.input.hotspot().kind==interaction::HotspotKind::Bond,"real bond capture");del();require(!s.doc.bonds().alive(ab)&&s.doc.bonds().alive(bc)&&s.doc.stats().aliveAtoms==3,"bond deletion preserves endpoint atoms");undoRedo(chain);++cases;
     {Document ring;std::vector<ObjectId> atoms;ObjectId first;for(int i=0;i<6;++i){ObjectId id;ring.addAtom(direction(i*60)*32,6,&id);atoms.push_back(id);}for(int i=0;i<6;++i){ObjectId id;ring.addBond(atoms[i],atoms[(i+1)%6],&id);if(!i)first=id;}reset(ring);hover((ring.atoms().alive(atoms[0])->position+ring.atoms().alive(atoms[1])->position)*.5);del();require(s.doc.stats().aliveAtoms==6&&s.doc.stats().aliveBonds==5&&!s.doc.bonds().alive(first),"ring bond opens ring without deleting atoms");undoRedo(ring);++cases;}

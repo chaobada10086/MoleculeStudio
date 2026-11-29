@@ -222,18 +222,6 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         else if(r.kind==ObjectKind::Table){auto a=src.tables().alive(r.id);if(!a)continue;auto c=*a;c.sourceId=0;c.frame.min=c.frame.min+delta;c.frame.max=c.frame.max+delta;for(auto& cell:c.cells){auto it=map.find(ObjectRef(ObjectKind::Text,cell));cell=it==map.end()?kInvalidObjectId:it->second.id;}e=dst.addTable(c,&id);}
         else {const ObjectSlab<AnnotationRecord>* slab=r.kind==ObjectKind::Arrow?&src.arrows():r.kind==ObjectKind::Bracket?&src.brackets():r.kind==ObjectKind::Orbital?&src.orbitals():r.kind==ObjectKind::Symbol?&src.symbols():r.kind==ObjectKind::BioShape?&src.bioShapes():nullptr;if(!slab)continue;auto a=slab->alive(r.id);if(!a)continue;auto c=*a;c.sourceId=0;for(auto& pt:c.geometry)pt=pt+delta;for(auto& anchor:c.anchors){auto it=map.find(ObjectRef(ObjectKind::Atom,anchor));anchor=it==map.end()?kInvalidObjectId:it->second.id;}e=dst.addAnnotation(r.kind,c,&id);}
         add(r,id,e);
-        if(e.ok()&&r.kind==ObjectKind::Arrow){
-            arrows::ArrowParams params;bool native=false;
-            e=arrows::readArrow(src,r.id,&params,&native);if(!e.ok())return e;
-            if(native){
-                params.begin=params.begin+delta;params.end=params.end+delta;
-                auto remapElectron=[&](ObjectRef ref){auto found=map.find(ref);return found==map.end()?ObjectRef():found->second;};
-                params.electronSource=remapElectron(params.electronSource);
-                params.electronTarget=remapElectron(params.electronTarget);
-                if(!params.electronSource.valid())params.sourceVisualAnchor=0;if(!params.electronTarget.valid())params.targetVisualAnchor=0;
-                e=arrows::writeArrow(dst,id,params,dst.defaultLineWidth());if(!e.ok())return e;
-            }
-        }
         if(e.ok()&&r.kind==ObjectKind::Table){graphics::TableData data;bool used=false;e=graphics::readTable(src,r.id,&data,&used);if(!e.ok())return e;
             data.grid.frame.min=data.grid.frame.min+delta;data.grid.frame.max=data.grid.frame.max+delta;
             for(auto& cell:data.cells)if(cell.kind==graphics::CellKind::Text){auto found=map.find(ObjectRef(ObjectKind::Text,cell.text));if(found==map.end())return Error(ErrorCode::NotFound,"Table cell copy is missing");cell.text=found->second.id;}
@@ -241,14 +229,14 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         }
     }
     for(const auto& entry:map)if(entry.first.kind==ObjectKind::Arrow){
-        arrows::ArrowParams original,current;bool valid=false;
-        arrows::readArrow(src,entry.first.id,&original,&valid);
-        if(!valid||(!original.mechanism&&!original.virtualBond))continue;
-        arrows::readArrow(dst,entry.second.id,&current,&valid);
+        arrows::ArrowParams current;bool valid=false;
+        auto read=arrows::readArrow(src,entry.first.id,&current,&valid);if(!read.ok())return read;
+        if(!valid)continue;
+        current.begin=current.begin+delta;current.end=current.end+delta;
         auto remap=[&](ObjectRef ref){auto found=map.find(ref);return found==map.end()?ObjectRef():found->second;};
-        current.electronSource=remap(original.electronSource);current.electronTarget=remap(original.electronTarget);
-        current.sourceVisualAnchor=current.electronSource.valid()?original.sourceVisualAnchor:0;
-        current.targetVisualAnchor=current.electronTarget.valid()?original.targetVisualAnchor:0;
+        current.electronSource=remap(current.electronSource);current.electronTarget=remap(current.electronTarget);
+        if(!current.electronSource.valid())current.sourceVisualAnchor=0;
+        if(!current.electronTarget.valid())current.targetVisualAnchor=0;
         auto e=arrows::writeArrow(dst,entry.second.id,current,dst.defaultLineWidth());if(!e.ok())return e;
     }
     for(auto r:chosen)if(r.kind==ObjectKind::Group){auto a=src.groups().alive(r.id);if(!a)continue;auto c=*a;c.sourceId=0;c.members.clear();for(auto m:a->members){auto it=map.find(m);if(it!=map.end())c.members.push_back(it->second);}ObjectId id;auto e=dst.addGroup(c,&id);add(r,id,e);}

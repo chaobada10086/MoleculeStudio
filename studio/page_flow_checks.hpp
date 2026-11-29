@@ -11,6 +11,13 @@ static void checkMechanismPageFlow(App& app,const std::string& dir){
     std::vector<ObjectRef> made{{ObjectKind::Atom,product},{ObjectKind::Arrow,arrow},captionRef},existing{{ObjectKind::Atom,source},{ObjectKind::Atom,blocker}};
     std::vector<ObjectRef> row{{ObjectKind::Atom,source}};bool wrapped=false;
     require(studio_mechanism_page_flow::alignStep(d,d,made).ok(),"center the connector before placing the row");
+    {
+        Document edge=d;edge.setAtomPosition(source,Vec2(492,80));bool lower=false;
+        require(studio_mechanism_page_flow::place(edge,made,existing,row,&lower).ok()&&lower,"wrap connector when even the arrow cannot fit");
+        studio_mechanism_page_flow::InkBounds wrappedInk(edge);
+        auto lowerBlock=wrappedInk.bounds(made);
+        require(studioio::Page::get(edge).across==1&&lowerBlock.min.y>80&&lowerBlock.min.x>=23.99&&lowerBlock.max.x<=500,"entire step stays within the lower row");
+    }
     require(studio_mechanism_page_flow::place(d,made,existing,row,&wrapped).ok()&&wrapped,"overflow creates a lower row");
     studio_mechanism_page_flow::InkBounds ink(d);
     auto bounds=ink.bounds({{ObjectKind::Atom,product}});auto occupied=ink.bounds({{ObjectKind::Atom,blocker}});
@@ -24,5 +31,13 @@ static void checkMechanismPageFlow(App& app,const std::string& dir){
     require(length(d.texts().alive(caption)->position-captionBefore-arrowDelta)<1e-8,"caption follows arrow on the previous row");
     auto once=d.digest();wrapped=true;require(studio_mechanism_page_flow::place(d,made,existing,row,&wrapped).ok()&&!wrapped&&d.digest()==once,"placing a fitting row again is stable");
     app.s.cancel();app.s.doc=d;app.s.history.clear();app.s.selected.clear();app.s.refresh();app.s.fit();app.invalidate();app.screenshot(dir+"/page-flow.png");require(app.s.save(dir+"/page-flow.cdxml",true).ok(),"save vertical page layout");Session reopened;require(reopened.open(dir+"/page-flow.cdxml").ok()&&studioio::Page::get(reopened.doc).across==1&&studioio::Page::get(reopened.doc).down==actual.down,"vertical layout persists");
+    auto home=makeTools();auto original=studioio::Page::get(app.s.doc);
+    int actions=0;
+    for(auto& group:home)for(auto& button:group.items)if(button.cmd=="@canvasColumns"||button.cmd=="@canvasRows"){
+        auto before=studioio::Page::get(app.s.doc);app.execute(button);auto after=studioio::Page::get(app.s.doc);
+        require(after.across==before.across+(button.cmd=="@canvasColumns"?button.arg:0)&&after.down==before.down+(button.cmd=="@canvasRows"?button.arg:0),"Home canvas button updates one dimension");
+        ++actions;
+    }
+    require(actions==4&&studioio::Page::get(app.s.doc).across==original.across,"four canvas actions round trip");
     std::ofstream(dir+"/page-flow-checks.json")<<"{\"wrap_left\":true,\"skip_occupied_row\":true,\"grow_down\":true,\"existing_fixed\":true,\"arrow_on_previous_row\":true,\"caption_follows_arrow\":true,\"roundtrip\":true}";
 }

@@ -6,10 +6,10 @@ namespace studio { namespace mechanism_follow {
 using namespace r62::core;
 struct Item {ObjectId id;r62::arrows::ArrowParams arrow;Vec2 source,target;bool hasSource=false,hasTarget=false,hadOverlap=false;};
 struct Before {
-    std::vector<Item> items;std::set<ObjectId> originalArrows;std::map<ObjectId,std::string> originalParams;
+    std::vector<Item> items;std::map<ObjectId,std::string> originalParams;
     explicit Before(const Document& doc){for(const auto& record:doc.arrows().records())if(record.isAlive()){
-        originalArrows.insert(record.id);Item item;item.id=record.id;bool ok=false;r62::arrows::readArrow(doc,record.id,&item.arrow,&ok);
-        if(ok)originalParams[record.id]=r62::arrows::encodeArrowParams(item.arrow);if(!ok||!item.arrow.mechanism)continue;
+        Item item;item.id=record.id;bool ok=false;r62::arrows::readArrow(doc,record.id,&item.arrow,&ok);
+        if(ok&&!item.arrow.mechanism&&!item.arrow.virtualBond&&item.arrow.family==r62::arrows::ArrowFamily::Arc)originalParams[record.id]=r62::arrows::encodeArrowParams(item.arrow);if(!ok||!item.arrow.mechanism)continue;
         item.hasSource=r62::arrows::mechanismAnchorPoint(doc,item.arrow.electronSource,&item.source);
         item.hasTarget=r62::arrows::mechanismAnchorPoint(doc,item.arrow.electronTarget,&item.target);
         item.hadOverlap=r62::arrows::mechanismOverlapsGlyphs(doc,item.arrow);
@@ -33,6 +33,6 @@ struct Before {
             r62::arrows::routeMechanism(routing,p);r62::arrows::clearMechanismLabels(routing,p);
         }
         auto e=r62::arrows::writeArrow(doc,item.id,p,doc.defaultLineWidth());if(!e.ok())return e;
-    }auto e=studio::catalytic::update(doc);std::set<ObjectId> created;for(const auto& a:doc.arrows().records())if(a.isAlive()){r62::arrows::ArrowParams p;bool ok=false;r62::arrows::readArrow(doc,a.id,&p,&ok);if(ok&&(!originalArrows.count(a.id)||(originalParams.count(a.id)&&originalParams.at(a.id)!=r62::arrows::encodeArrowParams(p))))created.insert(a.id);}return e.ok()?studio::arrow_crossings::update(doc,&created):e;}
+    }auto e=studio::catalytic::update(doc);std::set<ObjectId> created;for(const auto& a:doc.arrows().records())if(a.isAlive()){r62::arrows::ArrowParams p;bool ok=false;r62::arrows::readArrow(doc,a.id,&p,&ok);if(ok&&!p.mechanism&&!p.virtualBond&&p.family==r62::arrows::ArrowFamily::Arc&&(!originalParams.count(a.id)||originalParams.at(a.id)!=r62::arrows::encodeArrowParams(p)))created.insert(a.id);}return e.ok()?studio::arrow_crossings::update(doc,&created):e;}
 };
 } }

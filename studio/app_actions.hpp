@@ -23,7 +23,7 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
             const bool atom=spot.kind==interaction::HotspotKind::Atom&&s.doc.atoms().alive(spot.object.id);
             const bool bond=spot.kind==interaction::HotspotKind::Bond&&s.doc.bonds().alive(spot.object.id);
             if(atom||bond){
-                s.cancel();const auto e=s.submit(commands::deleteObjects({spot.object}),"删除");
+                s.cancel();const auto e=s.submit(deleteCanvasObjects({spot.object}),"删除");
                 error(e);if(e.ok())status=atom?"已删除捕捉的原子 · 可撤销":"已删除捕捉的化学键 · 可撤销";
                 s.input.refreshHotspot(&s);invalidate();
             }

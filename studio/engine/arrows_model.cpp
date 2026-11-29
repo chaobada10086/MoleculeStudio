@@ -5,6 +5,7 @@
 #include <cstring>
 #include <map>
 #include <sstream>
+#include <unordered_map>
 
 namespace r62 {
 namespace arrows {
@@ -326,7 +327,22 @@ ArrowParams fromAnnotationRecord(const core::AnnotationRecord& record,
     if (ok) *ok = false;
     if (const std::string* encoded = bag.findValue(kArrowParamsKey)) {
         bool parsed = false;
-        ArrowParams p = decodeArrowParams(*encoded, &parsed);
+        // Rendering, cursor hit testing and selection all read the same routed
+        // arrow. Cache only the serialized portion. Live endpoints below still
+        // come from the document on every read, including after undo and paste.
+        static thread_local std::unordered_map<std::string,ArrowParams> cache;
+        static thread_local size_t bytes=0;
+        auto hit=cache.find(*encoded);
+        ArrowParams p;
+        if(hit!=cache.end()){p=hit->second;parsed=true;}
+        else{
+            p=decodeArrowParams(*encoded,&parsed);
+            const size_t cost=encoded->size()+p.route.size()*sizeof(core::Vec2)+sizeof(ArrowParams);
+            if(parsed&&cost<=4*1024*1024){
+                if(cache.size()>=2048||bytes+cost>8*1024*1024){cache.clear();bytes=0;}
+                cache.emplace(*encoded,p);bytes+=cost;
+            }
+        }
         if (parsed) {
             // The FROZEN record is authoritative for the two endpoints: a stale
             // bag must not be able to move an arrow that a non-T10 tool moved

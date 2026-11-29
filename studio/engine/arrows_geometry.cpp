@@ -141,12 +141,24 @@ std::vector<core::Vec2> routedPoints(const ArrowParams& p) {
                 Tessellation tess;tess.tolerance=.005;
                 std::vector<core::Vec2> smooth;
                 flattenArc(p.begin,p.end,sagitta,tess,&smooth);
-                bool samePath=true;
-                for(const auto& q:points){double nearest=1e30;
-                    for(size_t i=1;i<smooth.size();++i){auto delta=sub(smooth[i],smooth[i-1]);double dd=dotp(delta,delta);
-                        double t=dd>1e-12?std::max(0.,std::min(1.,dotp(sub(q,smooth[i-1]),delta)/dd)):0.;
-                        nearest=std::min(nearest,len(sub(q,add(smooth[i-1],mul(delta,t)))));}
-                    if(nearest>.06){samePath=false;break;}}
+                // Samples normally follow the arc in order. Resume at the
+                // previous match, but still accept legacy out-of-order samples.
+                size_t segment=1;
+                bool samePath=smooth.size()>=2;
+                for(const auto& q:points){
+                    if(!samePath)break;
+                    size_t start=segment;
+                    do{
+                        const auto delta=sub(smooth[segment],smooth[segment-1]);
+                        const auto offset=sub(q,smooth[segment-1]);
+                        double dd=dotp(delta,delta);
+                        double t=dd>1e-12?std::max(0.,std::min(1.,dotp(offset,delta)/dd)):0.;
+                        auto gap=sub(offset,mul(delta,t));
+                        if(dotp(gap,gap)<=.06*.06)break;
+                        if(++segment==smooth.size())segment=1;
+                        if(segment==start)samePath=false;
+                    }while(samePath);
+                }
                 if(samePath)points.swap(smooth);
             }
         }
@@ -753,8 +765,9 @@ std::vector<Handle> arrowHandles(const ArrowParams& params,
                                  double documentLineWidth,
                                  const Tessellation& tess) {
     std::vector<Handle> handles;
+    const auto route=params.route.size()>1?routedPoints(params):std::vector<core::Vec2>();
     const core::Vec2 mid = (params.family == ArrowFamily::Arc)
-        ? (params.route.size()>1?routedPoints(params)[routedPoints(params).size()/2]:arcMidpoint(params.begin, params.end, params.arcSagitta))
+        ? (!route.empty()?route[route.size()/2]:arcMidpoint(params.begin, params.end, params.arcSagitta))
         : core::Vec2((params.begin.x + params.end.x) * 0.5,
                      (params.begin.y + params.end.y) * 0.5);
 
@@ -792,7 +805,7 @@ std::vector<Handle> arrowHandles(const ArrowParams& params,
         const ArcParam arc = makeArcParam(params.begin, params.end, params.arcSagitta);
         core::Vec2 dir = arc.valid && arc.radius>1e-9
             ? arc.tangentAt(params.head.atEnd?1.0:0.0) : chordDir(params.begin, params.end);
-        if(params.route.size()>1){auto pts=routedPoints(params);dir=normalize(params.head.atEnd?sub(pts.back(),pts[pts.size()-2]):sub(pts[1],pts[0]));}
+        if(!route.empty())dir=normalize(params.head.atEnd?sub(route.back(),route[route.size()-2]):sub(route[1],route[0]));
         const core::Vec2 ln = clockwiseNormal(dir);
         const core::Vec2 tip = params.head.atEnd ? params.end : params.begin;
         Handle h; h.kind = HandleKind::HeadSize;

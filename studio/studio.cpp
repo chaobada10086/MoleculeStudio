@@ -147,6 +147,12 @@ void icon(Graphics& g,const std::string& id,RectF r,Color c){if(!g.IsVisible(r))
     else if(id=="ionLibrary"){g.DrawEllipse(&p,2,8,13,13);L(5,14.5f,12,14.5f);L(8.5f,11,8.5f,18);g.DrawEllipse(&p,15,2,11,11);L(18,7.5f,23,7.5f);}
     else if(id=="templateImport"||id=="templateExport"){g.DrawRectangle(&p,4,3,15,22);L(8,7,15,7);L(8,11,15,11);if(id=="templateImport"){L(27,18,12,18);L(12,18,17,13);L(12,18,17,23);}else{L(12,18,27,18);L(27,18,22,13);L(27,18,22,23);}}
     else if(id=="aiChat"){PointF outline[]={{4,4},{24,4},{24,19},{12,19},{6,24},{6,19},{4,19}};g.DrawPolygon(&p,outline,7);L(8,9,20,9);L(8,14,16,14);}
+    else if(id=="canvasColAdd"||id=="canvasColRemove"||id=="canvasRowAdd"||id=="canvasRowRemove"){
+        bool column=id.find("Col")!=std::string::npos;
+        g.DrawRectangle(&p,2,3,23,22);
+        if(column){L(13,3,13,25);L(16,14,23,14);if(id=="canvasColAdd")L(19.5f,10.5f,19.5f,17.5f);}
+        else{L(2,13,25,13);L(10,19,17,19);if(id=="canvasRowAdd")L(13.5f,15.5f,13.5f,22.5f);}
+    }
     else if(id=="apiKey"){g.DrawEllipse(&p,3,3,10,10);L(12,12,24,24);L(18,18,21,15);L(22,22,25,19);}
     else if(id=="select"){PointF a[]={{6,3},{7,23},{12,17},{17,25},{20,23},{15,15},{23,14}};g.DrawPolygon(&p,a,7);}
     else if(id=="doubleEither"){L(3,20,25,8);L(6,24,22,4);}
@@ -211,6 +217,9 @@ std::vector<Group> makeTools(){std::vector<Group> v;
     G("图形与标注");T("箭头","arrow","chooseArrowTool_Large_Solid");T("曲线","curve","choosePenTool_DrawCurve");T("圆形","oval","chooseDrawingTool_Circle_Hollow");T("矩形","rect","chooseDrawingTool_Rectangle_Hollow");T("圆角矩形","roundRect","chooseDrawingTool_RoundRect_Hollow");T("方括号","bracket","chooseBracketTool_SquareBrackets");T("圆括号","paren","chooseBracketTool_Parenthesis");T("负电荷","minus","chooseSymbolTool_CircleMinus");T("正电荷","plus","chooseSymbolTool_CirclePlus");T("自由基","radical","chooseSymbolTool_Radical");T("编辑曲线","pen","choosePenTool_EditCurve");T("直线","bond","chooseDrawingTool_Line");T("虚线框","dottedRect","chooseDrawingTool_Rectangle_Dashed");T("圆角虚线框","roundDashed","chooseDrawingTool_RoundRect_Dashed");
     G("文字与格式");T("文字","text","chooseEdittingTool_Text");A("字体","font","font");A("颜色","color","color");A("加粗","boldText","flag",kBold);A("斜体","italic","flag",kItalic);A("下划线","under","flag",kUnderline);A("化学式","formula","flag",kFormula);A("下标","sub","flag",kSubscript);A("上标","super","flag",kSuperscript);A("左对齐","textalign0","textalign",0);A("居中","textalign1","textalign",1);A("右对齐","textalign2","textalign",2);A("字号 +","sizeUp","size",1);A("字号 −","sizeDown","size",-1);A("两端对齐","textalign3","textalign",3);
     G("排列与变换");A("编组","group","group");A("解组","ungroup","ungroup");A("合并","merge","merge");A("左对齐","align0","align",0);A("水平居中","align1","align",1);A("右对齐","align2","align",2);A("顶部对齐","align3","align",3);A("垂直居中","align4","align",4);A("底部对齐","align5","align",5);A("水平分布","distH","distribute",0);A("垂直分布","distV","distribute",1);A("旋转 90°","rotate","rotate");A("水平翻转","flipH","flip",0);A("垂直翻转","flipV","flip",1);A("置于顶层","front","unsupported",1);A("置于底层","back","unsupported",2);A("前移一层","layerUp","unsupported",3);A("后移一层","layerDown","unsupported",4);
+    G("画布");
+    A("右侧加列","canvasColAdd","canvasColumns",1);A("右侧减列","canvasColRemove","canvasColumns",-1);
+    A("下方加行","canvasRowAdd","canvasRows",1);A("下方减行","canvasRowRemove","canvasRows",-1);
     for(auto& g:v)for(auto& b:g.items){if(b.cmd=="@unsupported"&&b.arg==1)b.cmd="@front";if(b.cmd=="@unsupported"&&b.arg==2)b.cmd="@back";if(b.cmd=="@unsupported")b.enabled=false;}
     return v;
 }
@@ -688,6 +697,11 @@ void cdxmlColorCheck(const std::string& dir);
             float used=float(n)*(26.f+menuWidth+6.f);
             bool grew=true;while(grew&&!ribbonCompact){grew=false;for(size_t i=0;i<n;++i)if(cols[i]<(list[i].items.size()+2)/3&&used+26.f<=available){++cols[i];used+=26.f;grew=true;}}
             for(size_t index=0;index<n;++index){auto& group=list[index];
+                if(!ribbonCompact&&group.name=="画布"){
+                    group.r=RectF(x,y,52,gh);
+                    for(size_t i=0;i<group.items.size();++i)group.items[i].r=RectF(x+2+float(i%2)*25,y+3+float(i/2)*26,24,24);
+                    x+=58;continue;
+                }
                 size_t rows=ribbonCompact?1:3,count=std::min(group.items.size(),cols[index]*rows);
                 float gw=float(cols[index])*26+menuWidth;
                 group.r=RectF(x,y,gw,gh);for(auto& item:group.items)item.r=RectF(-10000,-10000,1,1);
@@ -1709,10 +1723,19 @@ void App::execute(const Button& b){
     else if(op=="actual"||op=="zoom"){auto v=s.view();v.scale=op=="actual"?1:std::max(.02,std::min(80.,v.scale*(b.arg>0?1.25:.8)));s.setView(v);}
     else if(op=="fixedLength"){s.dragFixedLength=!s.dragFixedLength;status=s.dragFixedLength?"锁定键长：开":"锁定键长：关";}
     else if(op=="fixedAngles"){s.fixedAngle=!s.fixedAngle;status=s.fixedAngle?"固定角度：开":"固定角度：关";}
-    else if(op=="delete"){if(!deleteSelectedElectronMarker()){error(s.submit(commands::deleteObjects(s.selected),"删除"));s.selected.clear();}}
+    else if(op=="delete"){if(!deleteSelectedElectronMarker()){error(s.submit(deleteCanvasObjects(s.selected),"删除"));s.selected.clear();}}
     else if(op=="repeat"){error(s.history.repeat(s.doc));s.dirty=true;s.refresh();}
     else if(op=="nudge"){UINT key=UINT(b.arg&255);double step=(b.arg&256)?10:1;error(s.move(s.selected,Vec2(key==VK_LEFT?-step:key==VK_RIGHT?step:0,key==VK_UP?-step:key==VK_DOWN?step:0)));}
     else if(op=="rotateStep"||op=="rotateDialog"||op=="scaleDialog"){if(s.selected.empty()){status="请先选择结构";invalidate();return;}double value=b.arg;if(op!="rotateStep"){if(!NumberDialog::show(h,op=="rotateDialog"?L"旋转对象":L"缩放对象",op=="rotateDialog"?L"角度（正值顺时针）":L"比例（%）",op=="rotateDialog"?90:100,&value,op=="rotateDialog"?-3600:.1,op=="rotateDialog"?3600:10000))return;}auto refs=s.selected;auto bounds=studioio::selectionBounds(s);Vec2 pivot=bounds.empty()?s.view().center:(bounds.min+bounds.max)*.5;error(s.submit(Command("变换对象",kInvalidateGeometry,[refs,pivot,value,op](CommandContext& c){selection::TransformOptions opts;if(op=="scaleDialog")selection::scaleObjects(c.document,refs,pivot,value/100,opts);else selection::rotateObjects(c.document,refs,pivot,-value,opts);return CommandResult::success();}),"变换对象"));}
+    else if(op=="canvasColumns"||op=="canvasRows"){
+        auto page=studioio::Page::get(s.doc);
+        int& count=op=="canvasColumns"?page.across:page.down;
+        count+=b.arg;
+        if(page.valid()){
+            auto result=s.submit(Command(b.label,kInvalidateAppearance,[page](CommandContext& c){page.store(c.document);return CommandResult::success();}),b.label);
+            if(result.ok()){fitPage();status="画布："+std::to_string(page.across)+" 列 × "+std::to_string(page.down)+" 行";}else error(result);
+        }else status=count<1?"画布至少保留一行和一列":"画布最多支持 20 行、20 列";
+    }
     else if(op=="page"){auto p=studioio::Page::get(s.doc);s.cancel();s.input.setFocus(interaction::InputFocus::ModalDialog);if(studioio::PageDialog::show(h,&p)){error(s.submit(Command("页面设置",kInvalidateAppearance,[p](CommandContext& c){p.store(c.document);return CommandResult::success();}),"页面设置"));fitPage();}s.input.setFocus(interaction::InputFocus::Canvas);}
     else if(op=="newwindow"){if(host)host->newWindow();return;}
     else if(op=="new"){if(host){host->newTab();return;}if(leave()){s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.graphicsWidth=0;s.history.clear();s.selected.clear();s.sourcePath.clear();s.input.bindDocument(s.doc.id());s.refresh();s.dirty=false;textEditor.nextFamily=s.doc.defaultFont();textEditor.nextSize=s.doc.defaultTextSize();textEditor.nextFlags=0;fileName="未命名结构";}}
@@ -2767,6 +2790,20 @@ void App::canvasBench(const std::string& file){
         studio_i18n::sendMessage(canvas,WM_LBUTTONUP,0,MAKELPARAM(x+27,y+18));
         drawFrame();
         out<<"drag_selection_after_ms="<<lastFrameMs<<" build_us="<<lastStats.buildMicros<<" draw_us="<<lastStats.drawMicros<<"\n";
+    }
+    if(s.doc.arrows().size()&& !s.selected.empty()){
+        auto refs=s.selected;
+        auto handles=selectionHandlePoints();
+        if(handles.size()==9){
+            auto pixel=s.view().toDevice(handles[7]);
+            if(beginSelectionTransform(pixel,0)){
+                auto end=pixel+Vec2(24,18);
+                run("scale_selection",10,[&](int i){updateSelectionTransform(pixel+(end-pixel)*(i/9.),0);});
+                double start=now();finishSelectionTransform(end,0);out<<"scale_commit_ms="<<(now()-start)<<"\n";
+            }
+        }
+        Document copy;double start=now();auto e=studioio::append(s.doc,copy,refs,Vec2(20,20),nullptr);
+        out<<"copy_selection_model_ms="<<(now()-start)<<" ok="<<e.ok()<<" arrows="<<copy.arrows().size()<<"\n";
     }
     s.selected.clear();
     out<<"done\n";
