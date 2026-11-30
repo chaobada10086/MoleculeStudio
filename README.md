@@ -2,6 +2,8 @@
 Windows x64 分子结构绘图工具，支持化学式、CDXML、模板、本地化学计算，以及可选 AI 和图片转结构（OCSR）。
 
 ## 下载与安装
+0、已上架微软商店，推荐微软商店下载，微软商店搜索
+MoleculeStudio
 Release 手工上传四个 ZIP。四个 ZIP 都包含同名 `MoleculeStudio/` 根目录。
 1. **Core-win64**：必选。解压后运行 `MoleculeStudio.exe`。含基础绘图、本地化学运行时、内置 AI 绘图 Skill 与手动更新下载器。
 2. **AIBasic-addon-win64**（AI 基础）：可选。解压合并到核心包同名目录，获得 AI 助手、检索和对话画图；需自行配置服务地址、模型和 API Key。服务商可能收费，AI 读取的提示和附件可能发送到配置的服务商。
