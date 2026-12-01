@@ -1,6 +1,8 @@
 """Document inspection and staged edits for the native, transactional AI bridge."""
 import copy
+from functools import lru_cache
 import math
+import sys
 import re
 import xml.etree.ElementTree as ET
 
@@ -32,7 +34,7 @@ def extra_tools(tool, STR, NUM, STYLE):
         tool('transform_objects', '以匹配对象的中心旋转和等比缩放；正角顺时针。保留化学连接与立体化学。', {**SELECTOR, 'angle':NUM, 'scale':NUM}),
         tool('duplicate_objects', '复制对象并平移，返回新引用；保留原对象与格式。复制分子请用 molecule 引用。', {**SELECTOR, 'dx':NUM, 'dy':NUM}, ['dx','dy']),
         tool('delete_objects', '删除明确要求移除的对象，可撤销。删除原子同时删除连接它的键。', SELECTOR),
-        tool('edit_text', '修改现有文字内容、字号、字体、粗体、斜体和颜色；自动限于 text 类型，未指定属性保持原样。', {**SELECTOR, 'text':STR, 'size':NUM, 'font':STR, 'bold':{'type':'boolean'}, 'italic':{'type':'boolean'}, 'color':STR}),
+        tool('edit_text', '修改文字。局部调色或格式必须用 substring 指定原文词组，保留同一文字对象和其它字的样式；例如 substring=Cyan LEDs、color=#00AABB。occurrence 指定第几次出现，默认首次。letter_case 可转换片段大小写。text 支持局部 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<sub>下标</sub>、<sup>上标</sup> 与字面连字符；自动限于 text 类型，未指定属性保持原样。', {**SELECTOR, 'substring':STR, 'occurrence':{'type':'integer','minimum':1,'maximum':2000}, 'letter_case':{'type':'string','enum':['upper','lower']}, **{k:{'type':'boolean'} for k in ('underline','superscript','subscript')}, 'text':STR, 'size':NUM, 'font':STR, 'bold':{'type':'boolean'}, 'italic':{'type':'boolean'}, 'color':STR}),
         tool('arrange_objects', '按 refs 的顺序将独立分子/图形/文字横排或竖排，gap 为包围盒之间的间距；x,y 为第一项左边/顶部的位置和排列中心线。', {'refs':{'type':'array','items':STR}, 'direction':{'type':'string','enum':['row','column']}, 'gap':NUM,'x':NUM,'y':NUM}, ['refs']),
         tool('draw_path', '绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。返回可继续编辑的引用。', {'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':2,'maxItems':128}, 'closed':{'type':'boolean'}, 'fill':STR, **STYLE}, ['points']),
         tool('draw_curve', '绘制可编辑的平滑二次贝塞尔曲线。points 依次为起点、控制点、终点，继续追加控制点和终点。可设置线宽、颜色或闭合填充。', {'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':3,'maxItems':127}, 'closed':{'type':'boolean'}, 'fill':STR, **STYLE}, ['points']),
@@ -78,11 +80,120 @@ def bounds(objects):
     boxes = [(o.get('x',0),o.get('y',0),o.get('x2',o.get('x',0)),o.get('y2',o.get('y',0))) for o in objects]
     return [min(b[0] for b in boxes),min(b[1] for b in boxes),max(b[2] for b in boxes),max(b[3] for b in boxes)] if boxes else None
 
-def text_extent(text, size):
-    """Conservative layout estimate; the native renderer retains exact text."""
-    lines = str(text).replace('\r\n', '\n').replace('\r', '\n').split('\n')
-    width = max((sum(1.0 if ord(ch) > 0x2E80 else .72 for ch in line) for line in lines), default=0) * size
-    return width, size * (1 + 1.3 * (len(lines) - 1))
+_STYLE_FLAGS = {"b": 1, "i": 2, "u": 4, "sub": 8, "sup": 16}
+_STYLE_TAG = re.compile(r"(</?(?:b|i|u|sub|sup)>)")
+_SCRIPT_CHARS = dict(zip("₀₁₂₃₄₅₆₇₈₉₊₋⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻", "0123456789+-" * 2))
+
+
+def styled_runs(text, chemical_scripts=False):
+    """Produce editable native spans, leaving ordinary punctuation untouched."""
+    stack = []
+    runs = []
+    for part in _STYLE_TAG.split(text):
+        if _STYLE_TAG.fullmatch(part):
+            tag = part.strip("</>")
+            if part.startswith("</"):
+                if not stack or stack.pop() != tag:
+                    raise ValueError("文字格式标签未配对：" + part)
+            else:
+                stack.append(tag)
+            continue
+        flags = 0
+        for tag in stack:
+            flags |= _STYLE_FLAGS[tag]
+        if flags & 8 and flags & 16:
+            raise ValueError("同一字符不能同时设为上下标")
+        for ch in part:
+            style = flags
+            if chemical_scripts and ch in _SCRIPT_CHARS:
+                style = (flags & 7) | (8 if ch in "₀₁₂₃₄₅₆₇₈₉₊₋" else 16)
+                ch = _SCRIPT_CHARS[ch]
+            if not runs or runs[-1][1] != style:
+                runs.append(["", style])
+            runs[-1][0] += ch
+    if stack:
+        raise ValueError("文字格式标签未闭合：" + stack[-1])
+    return runs
+
+
+def write_styled_text(node, text, chemical_scripts=False):
+    runs = styled_runs(text, chemical_scripts)
+    plain = "".join(value for value, _ in runs)
+    if node.tag == "add_text":
+        node.text = plain
+    else:
+        ET.SubElement(node, "text").text = plain
+    if any(flags for _, flags in runs):
+        for value, flags in runs:
+            ET.SubElement(node, "run", flags=str(flags)).text = value
+    return runs
+
+
+def run_width(runs, size, font):
+    return sum(_line_width_em(value, font or "Arial", flags & 3) *
+               size * (.75 if flags & 24 else 1) for value, flags in runs)
+
+
+@lru_cache(maxsize=2048)
+def _line_width_em(line, font, style=0):
+    if not line:
+        return 0.0
+    # Measure at a large em size to keep sub-pixel advances at drawing scale.
+    em = 256
+    if sys.platform == "win32":
+        import ctypes as ct
+        from ctypes import wintypes as wt
+        gdi = ct.windll.gdi32
+        gdi.CreateCompatibleDC.restype = wt.HDC
+        gdi.CreateFontW.restype = wt.HANDLE
+        gdi.SelectObject.restype = wt.HANDLE
+        dc = wt.HDC(gdi.CreateCompatibleDC(None))
+        face = wt.HANDLE(gdi.CreateFontW(-em, 0, 0, 0, 700 if style & 1 else 400, int(bool(style & 2)), 0, 0, 1, 0, 0, 0, 0, font))
+        previous = None
+        try:
+            if dc and face:
+                previous = wt.HANDLE(gdi.SelectObject(dc, face))
+                extent = wt.SIZE()
+                units = len(line.encode("utf-16-le")) // 2
+                if previous and gdi.GetTextExtentPoint32W(dc, line, units, ct.byref(extent)):
+                    return extent.cx / em
+        finally:
+            if previous:
+                gdi.SelectObject(dc, previous)
+            if face:
+                gdi.DeleteObject(face)
+            if dc:
+                gdi.DeleteDC(dc)
+    try:
+        from PIL import ImageFont
+        for name in (font, "DejaVuSans.ttf"):
+            try:
+                return ImageFont.truetype(name, em).getlength(line) / em
+            except OSError:
+                continue
+    except ImportError:
+        pass
+    return sum(1.0 if ord(ch) > 0x2E80 else .55 for ch in line)
+
+
+def text_extent(text, size, font="Arial"):
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return max(_line_width_em(line, font or "Arial") for line in lines) * size, size * (1 + 1.3 * (len(lines) - 1))
+
+def update_text_bounds(item, anchor, baseline, font):
+    size = float(item.get("size",10))
+    lines = [[]]
+    parts = item.get("styled_parts") or [(v,f,{}) for v,f in item.get("runs") or [(item.get("text",""),0)]]
+    for value, flags, style in parts:
+        for index, line in enumerate(value.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
+            if index:
+                lines.append([])
+            lines[-1].append(run_width([(line, flags)],style.get("size",size),style.get("font",font)))
+    width = max(map(sum,lines))
+    left = anchor - width / 2 if item.get("centered") else anchor
+    item.update(x=left, x2=left+width, y=baseline-size,
+                y2=baseline+size*(.3+1.3*(len(lines)-1)))
+
 
 class EditingTools:
     def crosses_reaction_arrow(self, start, end, divider):
@@ -365,7 +476,10 @@ class EditingTools:
                 for key in ('source','target'):
                     if node.get(key+'_ref'): item[key]=node.get(key+'_ref')
             if kind=='text':
-                item['text']=node.text or '';item['size']=float(node.get('size',10));tw,th=text_extent(item['text'],item['size']);item['x2']=item['x']+tw;item['y']-=item['size'];item['y2']=item['y']+th
+                item.update(text=node.text or "", size=float(node.get("size",10)),
+                            centered=node.get("centered") == "true",
+                            runs=[(r.text or "", int(r.get("flags"))) for r in node.findall("run")])
+                update_text_bounds(item, item["x"], item["y"], self.context.get("font"))
             objects=[item]
         for o in objects: o['color']=node.get('color',self.context.get('color','#000000'))
         self.scene.extend(objects)
@@ -377,7 +491,13 @@ class EditingTools:
 
     def edit(self,name,args,number,style):
         args=dict(args)
-        if name=='edit_text':args.setdefault('kind','text')
+        if name=='edit_text':
+            args.setdefault('kind','text')
+            if 'substring' in args:
+                if not isinstance(args['substring'],str) or not args['substring'] or len(args['substring'])>2000:
+                    raise ValueError('substring 需要 1–2000 个字符')
+                if not args.get('refs') and args.get('target','auto') in ('auto','document','selection'):
+                    args.setdefault('contains',args['substring'])
         chosen=self.select(args)
         if not chosen and not self.scene_truncated:raise ValueError('没有匹配对象，请查询范围或更换筛选条件；没有暂存任何修改')
         attrs={k:str(args[k]) for k in ('target','kind','element','contains') if k in args}
@@ -427,21 +547,77 @@ class EditingTools:
             dead={o['ref'] for o in chosen};self.scene=[o for o in self.scene if o['ref'] not in dead and not (o['kind']=='bond' and (o.get('begin') in dead or o.get('end') in dead))]
         elif name=='edit_text':
             if any(o['kind']!='text' for o in chosen):raise ValueError('edit_text 只接受文字对象')
-            if not any(k in args for k in ('text','size','font','bold','italic','color')):raise ValueError('请指定文字属性')
+            partial = 'substring' in args
+            extra = ('letter_case','underline','subscript','superscript')
+            if partial:
+                if 'text' in args: raise ValueError('局部格式修改无需重写正文')
+                occurrence=args.get('occurrence',1)
+                if type(occurrence) is not int or not 1<=occurrence<=2000: raise ValueError('occurrence 需要 1–2000 的整数')
+                if args.get('subscript') and args.get('superscript'): raise ValueError('不能同时设置上下标')
+                node.set('substring',args['substring'])
+                node.set('occurrence',str(occurrence))
+                if 'letter_case' in args:
+                    if args['letter_case'] not in ('upper','lower'):raise ValueError('letter_case 需要 upper 或 lower')
+                    node.set('letter_case',args['letter_case'])
+            elif any(k in args for k in (*extra,'occurrence')):
+                raise ValueError('请指定要修改的 substring')
+            if not any(k in args for k in ('text','size','font','bold','italic','color',*extra)):raise ValueError('请指定文字属性')
             for k in ('text','font'):
                 if k in args and (not isinstance(args[k],str) or len(args[k])>(2000 if k=='text' else 100)):raise ValueError('文字或字体名称过长')
             if 'font' in args and len(args['font'].encode('utf-8'))>200:raise ValueError('字体名称超过 200 UTF-8 字节')
             if 'size' in args:node.set('size',str(number(args,'size',10,4,96)))
-            if 'text' in args:ET.SubElement(node,'text').text=args['text']
+            if 'text' in args:
+                write_styled_text(node, args['text'])
             if 'font' in args:node.set('font',args['font'])
-            for k in ('bold','italic'):
+            for k in ('bold','italic','underline','superscript','subscript'):
                 if k in args:
                     if type(args[k])!=bool:raise ValueError(k+' 必须为布尔值')
                     node.set(k,str(args[k]).lower())
+            if partial:
+                # Validate all visible matches before mutating staged objects.
+                staged=[]
+                for o in chosen:
+                    plain=o.get('text','')
+                    matches=list(re.finditer(re.escape(args['substring']),plain))
+                    if len(matches)<occurrence:
+                        if len(plain.encode('utf-8'))>=497 and not o['ref'].startswith('new:'):
+                            continue  # Native document has the full caption.
+                        raise ValueError('没有找到指定的文字片段或出现次数')
+                    start,end=matches[occurrence-1].span()
+                    source=o.get('styled_parts') or [
+                        (value,flags,{}) for value,flags in (o.get('runs') or [(plain,0)])]
+                    parts=[];offset=0
+                    for value,flags,style_values in source:
+                        limit=offset+len(value)
+                        cuts=sorted({offset,limit,max(offset,min(start,limit)),max(offset,min(end,limit))})
+                        for a,b in zip(cuts,cuts[1:]):
+                            chunk=value[a-offset:b-offset];style=dict(style_values);bits=flags
+                            if start<=a<end:
+                                for key,mask in [('bold',1),('italic',2),('underline',4),('subscript',8),('superscript',16)]:
+                                    if key in args:bits=(bits|mask) if args[key] else (bits&~mask)
+                                if args.get('subscript'):bits &= ~16
+                                if args.get('superscript'):bits &= ~8
+                                style.update({k:args[k] for k in ('color','size','font') if k in args})
+                                if 'letter_case' in args:chunk=getattr(chunk,args['letter_case'])()
+                            parts.append((chunk,bits,style))
+                        offset=limit
+                    staged.append((o,parts))
+                for o,parts in staged:
+                    anchor=(o['x']+o['x2'])/2 if o.get('centered') else o['x']
+                    baseline=o['y']+float(o.get('size',10))
+                    o.update(styled_parts=parts,runs=[(v,f) for v,f,_ in parts],text=''.join(v for v,_,_ in parts))
+                    update_text_bounds(o,anchor,baseline,o.get('font') or self.context.get('font'))
+                self.actions.append(node)
+                return {**result,'bounds':bounds(chosen)}
             for o in chosen:
+                anchor=(o['x']+o['x2'])/2 if o.get('centered') else o['x']
                 baseline=o['y']+float(o.get('size',10))
-                o.update({k:args[k] for k in ('text','font','size','bold','italic','color') if k in args})
-                tw,th=text_extent(o.get('text',''),float(o.get('size',10)));o['y']=baseline-float(o.get('size',10));o['x2']=o['x']+tw;o['y2']=o['y']+th
+                o.update({k:args[k] for k in ('font','size','bold','italic','color') if k in args})
+                if 'text' in args:
+                    o.pop('styled_parts',None)
+                    o['text'] = node.findtext('text') or ''
+                    o['runs'] = [(r.text or "", int(r.get("flags"))) for r in node.findall("run")]
+                update_text_bounds(o, anchor, baseline, o.get('font') or self.context.get('font'))
         self.refresh_bonds()
         self.actions.append(node);result['bounds']=bounds(moving if name=='duplicate_objects' else [] if name=='delete_objects' else chosen);return result
 

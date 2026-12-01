@@ -12,8 +12,12 @@ shutil.copyfile(studio/'chemistry_3d.py',out/'chemistry_3d.py')
 shutil.copyfile(studio/'chemistry_open.py',out/'chemistry_open.py')
 shutil.copyfile(studio/'projection_stereo.py',out/'projection_stereo.py')
 shutil.copyfile(studio/'branched_alkyl_layout.py',out/'branched_alkyl_layout.py')
+(out/'chemistry_runtime').mkdir(exist_ok=True)
+shutil.copy2(studio/'OPEN_CHEMISTRY_NOTICES.md', out/'chemistry_runtime'/'THIRD_PARTY_NOTICES.md')
+shutil.copy2(studio/'physical_properties.py', out/'physical_properties.py')
+shutil.copytree(studio/'property_runtime', out/'property_runtime', dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.gitignore'))
 shutil.copyfile(studio/'ai_assistant.py',out/'ai_assistant.py')
-for name in ('ai_dsh.py','dsh_proxy.py'):
+for name in ('ai_dsh.py','dsh_proxy.py','ai_fragment_edit.py','ai_graph_edit.py'):
     shutil.copyfile(studio/name,out/name)
 if (studio/'dsh_overlay.yml').exists():
     overlay_target=out/'ai/overlay.yml'
@@ -112,6 +116,6 @@ subprocess.run([str(Path(compiler).with_name('windres.exe')),'-i','app.rc','-o',
 result=subprocess.run([compiler,'-static','-mwindows','-o',str(exe),str(obj),str(resource)]+[str(p) for p in objects]+libs,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
 with (out/'build.log').open('a',encoding='utf-8') as f:f.write(result.stdout)
 if result.returncode:raise RuntimeError(result.stdout)
-record={'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nmr_hose.cjs',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json']}}
+record={'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nmr_hose.cjs',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json']}}
 (out/'manifest.json').write_text(json.dumps(record,indent=2),encoding='utf-8')
 print(exe)

@@ -227,6 +227,36 @@ TransformReport transformObjects(core::Document& document,
     std::sort(expanded.begin(), expanded.end());
     expanded.erase(std::unique(expanded.begin(), expanded.end()), expanded.end());
 
+    // A rigid in-plane translation preserves Z for a whole connected molecule.
+    // A partial edit still goes through the ordinary conformer invalidation.
+    std::vector<std::pair<core::ObjectRef,std::string>> rigidDepths;
+    const double columnX=matrix.m00*matrix.m00+matrix.m10*matrix.m10;
+    const double columnY=matrix.m01*matrix.m01+matrix.m11*matrix.m11;
+    const double determinant=matrix.m00*matrix.m11-matrix.m10*matrix.m01;
+    if(std::abs(columnX-1)<1e-9 && std::abs(columnY-1)<1e-9 && std::abs(determinant-1)<1e-9){
+        const core::Document& source=document;
+        std::set<core::ObjectId> visited;
+        for(auto ref:expanded){
+            if(ref.kind!=core::ObjectKind::Atom || !source.extensions(ref).findValue("studio.atom.z") || !visited.insert(ref.id).second)continue;
+            std::vector<core::ObjectId> component{ref.id};
+            bool complete=true;
+            for(size_t j=0;j<component.size();++j){
+                auto id=component[j];auto atom=source.atoms().alive(id);
+                if(!atom){complete=false;continue;}
+                auto key=core::ObjectRef(core::ObjectKind::Atom,id);
+                if(!std::binary_search(expanded.begin(),expanded.end(),key)||!inRegion(options,core::Box(atom->position,atom->position)))complete=false;
+                for(auto bondId:source.incidentBonds(id)){
+                    auto bond=source.bonds().alive(bondId);
+                    auto other=bond->beginAtom==id?bond->endAtom:bond->beginAtom;
+                    if(visited.insert(other).second)component.push_back(other);
+                }
+            }
+            if(complete)for(auto id:component){
+                auto key=core::ObjectRef(core::ObjectKind::Atom,id);
+                if(auto depth=source.extensions(key).findValue("studio.atom.z"))rigidDepths.emplace_back(key,*depth);
+            }
+        }
+    }
     std::set<core::ObjectId> movedAtoms;
     for (size_t i = 0; i < expanded.size(); ++i) {
         const core::ObjectRef ref = expanded[i];
@@ -393,6 +423,11 @@ TransformReport transformObjects(core::Document& document,
             ++report.refsSkippedUnsupported;
             break;
         }
+    }
+    for(const auto& entry:rigidDepths){
+        auto& bag=document.extensions(entry.first);
+        bag.erase("pst.attr.MoleculeStudioDisplayZ");
+        bag.set("studio.atom.z",entry.second);
     }
     report.groupsTouched = groupsTouched;
     return report;

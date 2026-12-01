@@ -273,6 +273,10 @@ public:
             }
             if (!keepCache) {
                 content_.clear(); foreground_.clear();
+                // Meshes, draw ranges and dirty stamps describe the same baseline.
+                // Keeping the latter after discarding meshes can drop stationary objects.
+                contentBatch_.clear();contentKeys_.clear();contentVersions_.clear();contentStamps_.clear();
+                clearRotationMetadata();summaryValid_=false;
                 contentCached_ = false; contentKey_ = 0; contentVbCount_ = 0; contentCompactPending_ = false;
                 geometryCached_ = false; geometryKey_ = 0; visibleContent_.clear();
             }
@@ -549,7 +553,7 @@ public:
                 // Only the dirty meshes are rebuilt. Walking all 90k primitives to
                 // discover that almost nothing changed cost ~55 ms on a large page.
                 bool synced = incremental && content_.syncDirty(foreground_, buildView, contentDirty_, &bs);
-                if (!synced) content_.sync(foreground_, buildView, nullptr, &bs, false, false);
+                if (!synced){incremental=false;content_.sync(foreground_, buildView, nullptr, &bs, false, false);}
                 LONGLONG tBatch = tick();
                 bool vbRangesUpdated = false;
                 bool inPlace = incremental && orderSame && content_.updateBatchInPlace(foreground_, buildView, contentDirty_, &contentBatch_, &bs);

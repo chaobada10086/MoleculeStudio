@@ -1,5 +1,7 @@
 # 许可证与来源清单
 
+1.0.7.0 理化性质模块的新增依赖、版本与许可见[补充清单](../studio/property_runtime/inventory.json)和[许可原文入口](../studio/property_runtime/NOTICES.html)。以下数字对应原绿色版清单。
+
 本目录是 MoleculeStudio 0.9.4.2 绿色版的第三方许可证清单，2026-11-01 整理。
 
 ## 结构

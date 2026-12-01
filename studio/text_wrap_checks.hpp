@@ -13,6 +13,18 @@ void App::textWrapCheck(const std::string& dir){
         run.flags=0;
         require(text::layoutRichText({run},Vec2(),options,&s.glyphs,&layout).ok()&&layout.lines.size()>1,"ordinary caption spaces still wrap");
     }
+    {
+        Session sample;ObjectId atom,id;sample.doc.addAtom(Vec2(),6,&atom);
+        const std::string name="(2R,3S)-tetrahydroxycyclohexane carboxylic acid";
+        const double limit=1.2*68;
+        require(studioNaming::createCaption(sample.doc,name,Vec2(),{{ObjectKind::Atom,atom}},&id,limit,&sample.glyphs).ok(),"create bounded naming caption");
+        auto box=sample.doc.extensions({ObjectKind::Text,id}).findValue("studio.text.width");
+        require(box&&std::abs(std::atof(box->c_str())-limit)<1e-6&&sample.doc.plainText(id)==name,"name remains editable without added breaks");
+        text::LayoutOptions opts;opts.defaultSize=sample.doc.texts().alive(id)->size;opts.widthLimit=limit;
+        text::RichLayout layout;
+        require(text::layoutRichText(sample.doc.runs(id),Vec2(),opts,&sample.glyphs,&layout).ok()&&layout.lines.size()>1,"long name wraps");
+        for(const auto& line:layout.lines)require(line.width<=limit+1e-5,"complete name words fit the width limit");
+    }
     // The native scrollbars occupy reserved space outside the canvas.
     {RECT c,horizontal,vertical,overlap;
      GetWindowRect(canvas,&c);GetWindowRect(hbar,&horizontal);GetWindowRect(vbar,&vertical);

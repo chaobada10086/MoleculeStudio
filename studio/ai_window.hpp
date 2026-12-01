@@ -6,7 +6,7 @@ struct AiWindow {
     ChatTranscript chat;bool paneLocked=false;bool sizing=false,sizingChanged=false;
     // Static chrome (background, title, prompt card) is rendered once per layout into a DIB and
     // blitted per paint; GDI+ repainting the whole client for a 40x20 update cost ~90 ms.
-    HDC bgMem=nullptr;HBITMAP bgDib=nullptr;HGDIOBJ bgOld=nullptr;int bgW=0,bgH=0;bool bgValid=false;int bgLanguage=-1;
+    HDC bgMem=nullptr;HBITMAP bgDib=nullptr;HGDIOBJ bgOld=nullptr;int bgW=0,bgH=0;bool bgValid=false;int bgLanguage=-1;unsigned bgSkin=0;
     HWND hwnd=0,owner=0;HFONT font=0;bool imageTemporary=false;std::string apiStatus="尚未测试连接";float dockScale=1;bool docked=false;RECT floating={0,0,0,0};
     // Task 7: when the API is incomplete (address, model or key missing - the key may live
     // encrypted in credential.bin and is read through load()/get()), a warning bar above the
@@ -30,7 +30,7 @@ struct AiWindow {
     void finishElapsed(){updateElapsed();timingDrawing=false;}
     std::wstring directory,resultPath,storageOverride,imagePath,screenshotPath;std::string lastProgress,pendingPrompt,imageName,imageMime;bool testMode=false,modelsMode=false,pluginLogged=false;
     static std::string legacyDefaultPreset(){return "你是 Molecule Studio 的化学绘图助手。\n\n理解用户意图，调用绘图工具将要求完整落实到可编辑画布。真实化合物优先查询可靠数据库，保持化学结构与立体信息准确。\n\n反应式与多步流程应清晰对齐，结构、箭头、条件和编号保持合适间距。优先使用组合绘图和自动排版工具。\n\n使用简洁中文说明完成内容；遇到关键歧义再询问，不能将失败描述为已完成。";}
-    static std::string defaultPreset(){return legacyDefaultPreset()+"\n\n反应条件与绘图风格（可按个人习惯修改）：\n试剂与当量放在箭头上方，用 draw_reaction / draw_scheme 的 reagents 数组，每个试剂一项；默认一个试剂一行，超过四项时每行两项。溶剂、温度、反应时间、气体保护放在 conditions_below，用换行分组。箭头保持紧凑，避免把全部条件挤成一长行。\n条件文字默认自动排化学下标，电荷和同位素上标用 ^ 明确指定，例如 SO4^2-、^13CH3OH；不要把 0.5 equiv、25 °C、2 h 中的数字变成下标。可用 formula_layout=false 保留原文字，用 reagents_per_line 或显式换行调整分行，用 arrow_length 指定箭头长度。用户本轮要求优先于此预设。";}
+    static std::string defaultPreset(){return legacyDefaultPreset()+"\n\n反应条件与绘图风格（可按个人习惯修改）：\n试剂与当量放在箭头上方，用 draw_reaction / draw_scheme 的 reagents 数组，每个试剂一项；默认一个试剂一行，超过四项时每行两项。溶剂、温度、反应时间、气体保护放在 conditions_below，用换行分组。临摹参考图时保留条件原有的上下位置和分行，让工具按最长行自动定长并居中。\n条件文字默认自动排化学下标，电荷和同位素上标用 ^ 明确指定，例如 SO4^2-、^13CH3OH；不要把 0.5 equiv、25 °C、2 h 中的数字变成下标。可用 formula_layout=false 保留原文字，用 reagents_per_line 或显式换行调整分行，用 arrow_length 指定箭头长度。用户本轮要求优先于此预设。";}
     std::string preset=defaultPreset();
     std::vector<std::pair<std::string,std::string>> history;
     std::function<std::string()> context;
@@ -54,7 +54,7 @@ struct AiWindow {
         ShowWindow(button,missing?SW_SHOWNA:SW_HIDE);EnableWindow(button,missing?TRUE:FALSE);
         if(changed||relayout)layout();
     }
-    void syncImageStatus(){if(!IsWindow(hwnd))return;set(709,imagePath.empty()?"绘图风格可在 设置 → AI 预设 中修改 · Ctrl+Enter 发送":"已附加图片："+imageName);}
+    void syncImageStatus(){if(!IsWindow(hwnd))return;set(709,imagePath.empty()?(recovery::get(L"enter",1)?"Enter 发送 · Ctrl+Enter 换行":"Ctrl+Enter 发送 · Enter 换行"):"已附加图片："+imageName);}
     void clearImage(){if(imageTemporary&&!imagePath.empty())DeleteFileW(imagePath.c_str());imageTemporary=false;imagePath.clear();imageMime.clear();imageName.clear();syncImageStatus();}
     void chooseImage(){
         wchar_t file[32768]={};OPENFILENAMEW ofn={};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=hwnd;ofn.lpstrFile=file;ofn.nMaxFile=32768;
@@ -169,7 +169,7 @@ struct AiWindow {
             BOOL created=CreateProcessW(0,&command[0],0,0,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED,0,dir.c_str(),&si,&pi);CloseHandle(read);if(sink!=INVALID_HANDLE_VALUE)CloseHandle(sink);if(!created){CloseHandle(write);throw std::runtime_error("无法启动随附的 Python，请检查 chemistry_backend.ini");}
             process=pi.hProcess;SetPriorityClass(process,BELOW_NORMAL_PRIORITY_CLASS);job=CreateJobObjectW(0,0);if(job){JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={};limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof(limits));AssignProcessToJobObject(job,process);}ResumeThread(pi.hThread);CloseHandle(pi.hThread);
             DWORD sent=0;BOOL written=WriteFile(write,request.data(),DWORD(request.size()),&sent,0);CloseHandle(write);SecureZeroMemory(&request[0],request.size());if(!written||sent!=request.size()){stop(false);throw std::runtime_error("AI 请求发送失败");}
-            testMode=testing;modelsMode=fetchingModels;lastProgress.clear();busy(true);if(!testing){log("你："+pendingPrompt+(imageName.empty()?"":"\n📎 "+imageName),imageMime=="application/pdf"?L"":imagePath);set(711,"");}SetTimer(hwnd,1,250,0);
+            testMode=testing;modelsMode=fetchingModels;lastProgress.clear();busy(true);if(!testing){log("你："+pendingPrompt+(imageName.empty()?"":"\n附件："+imageName),imageMime=="application/pdf"?L"":imagePath);set(711,"");}SetTimer(hwnd,1,250,0);
         }catch(const std::exception& e){stop(false);apiStatus=std::string("未开始：")+e.what();log(apiStatus);}
     }
     void poll(){
@@ -213,7 +213,11 @@ struct AiWindow {
     void layout(){
         if(!IsWindow(hwnd))return;RECT r;GetClientRect(hwnd,&r);int w=r.right,h=r.bottom;
         float scale=docked?dockScale:GetDpiForWindow(hwnd)/96.f;auto px=[&](int n){return int(n*scale);};
-        auto move=[&](int id,int x,int y,int width,int height){MoveWindow(GetDlgItem(hwnd,id),x,y,std::max(1,width),std::max(1,height),TRUE);};
+        struct Placement{HWND control;int x,y,w,h;};
+        std::vector<Placement> placements;
+        auto move=[&](int id,int x,int y,int width,int height){
+            HWND control=GetDlgItem(hwnd,id);if(control)placements.push_back({control,x,y,std::max(1,width),std::max(1,height)});
+        };
         int m=px(10);bool compact=h<px(420);int header=px(68),promptH=px(compact?54:70),promptY=h-px(compact?144:164);bool narrow=w<px(430);if(narrow)promptY-=px(28);
         move(720,w-m-px(176),px(8),px(52),px(28));move(726,w-m-px(120),px(8),px(64),px(28));move(722,w-m-px(52),px(8),px(52),px(28));
         move(721,w-m-px(82),px(38),px(82),px(24));move(723,m,px(39),w-2*m-px(90),px(22));
@@ -228,12 +232,17 @@ struct AiWindow {
         int contentTop=header+configH;
         chat.scale=scale;move(730,m,contentTop,w-2*m,std::max(px(30),promptY-contentTop-px(26)));move(710,m,contentTop,w-2*m,std::max(px(30),promptY-contentTop-px(26)));ShowWindow(GetDlgItem(hwnd,710),SW_HIDE);
         move(709,m,promptY-px(23),w-2*m,px(20));move(711,m,promptY,w-2*m,promptH);
-        int attach=promptY+promptH+px(4);move(719,m,attach,px(86),px(24));move(725,m+px(90),attach,px(150),px(24));int actionsX=m+px(GetDlgItem(hwnd,725)?244:90);move(717,actionsX,attach,px(48),px(24));move(724,actionsX+px(52),attach,px(66),px(24));move(718,actionsX+px(122),attach,px(44),px(24));
-        if(narrow){move(717,m,attach+px(28),px(48),px(24));move(724,m+px(54),attach+px(28),px(66),px(24));move(718,m+px(126),attach+px(28),px(44),px(24));}
+        int attach=promptY+promptH+px(4);move(719,m,attach,px(86),px(24));move(725,m+px(90),attach,px(150),px(24));
+        int actionsX=narrow?m:m+px(GetDlgItem(hwnd,725)?244:90),actionsY=attach+(narrow?px(28):0);
+        move(717,actionsX,actionsY,px(48),px(24));move(724,actionsX+px(52),actionsY,px(66),px(24));move(718,actionsX+px(122),actionsY,px(44),px(24));
         int actions=h-px(58);move(714,m,actions,px(70),px(30));move(713,w-m-px(172),actions,px(64),px(30));move(712,w-m-px(100),actions,px(100),px(30));move(715,m,h-px(23),w-2*m-px(90),px(19));
         move(729,w-m-px(88),h-px(23),px(88),px(19));
+        const UINT flags=SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOREDRAW;
+        auto batch=BeginDeferWindowPos(int(placements.size()));
+        for(const auto& pos:placements)if(batch)batch=DeferWindowPos(batch,pos.control,nullptr,pos.x,pos.y,pos.w,pos.h,flags);
+        if(!batch||!EndDeferWindowPos(batch))for(const auto& pos:placements)SetWindowPos(pos.control,nullptr,pos.x,pos.y,pos.w,pos.h,flags);
         for(int id:{701,702,703,704,705,706,707,708,716})ShowWindow(GetDlgItem(hwnd,id),SW_HIDE);
-        EnableWindow(GetDlgItem(hwnd,721),!paneLocked);bgValid=false;chat.reflow();if(!sizing)RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+        EnableWindow(GetDlgItem(hwnd,721),!paneLocked);bgValid=false;chat.reflow();RedrawWindow(hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
     }
     void releaseBackground(){if(bgMem){if(bgOld)SelectObject(bgMem,bgOld);DeleteDC(bgMem);}if(bgDib)DeleteObject(bgDib);bgMem=nullptr;bgDib=nullptr;bgOld=nullptr;bgW=bgH=0;bgValid=false;}
     void renderBackground(const RECT& r){
@@ -255,7 +264,7 @@ struct AiWindow {
     }
     void paint(){PAINTSTRUCT ps;HDC dc=BeginPaint(hwnd,&ps);RECT r;GetClientRect(hwnd,&r);RECT dirty=ps.rcPaint;
         if(dirty.right<=dirty.left||dirty.bottom<=dirty.top||r.right<=0||r.bottom<=0){EndPaint(hwnd,&ps);return;}
-        if(bgLanguage!=studio_i18n::current()){bgValid=false;bgLanguage=studio_i18n::current();}
+        if(bgLanguage!=studio_i18n::current()||bgSkin!=studio_ui::skinRevision()){bgSkin=studio_ui::skinRevision();bgValid=false;bgLanguage=studio_i18n::current();}
         if(!bgValid||!bgMem||bgW!=r.right||bgH!=r.bottom)renderBackground(r);
         if(bgMem)BitBlt(dc,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,bgMem,dirty.left,dirty.top,SRCCOPY);
         EndPaint(hwnd,&ps);
@@ -268,8 +277,12 @@ struct AiWindow {
             self->pasteImage();return 0;
         }
         if(m==WM_CHAR && w==22 && clipboardImageAvailable())return 0;
-        if(m==WM_KEYDOWN&&w==VK_RETURN&&(GetKeyState(VK_CONTROL)&0x8000)){self->start(false);return 0;}
-        if(m==WM_CHAR&&w==10)return 0;return DefSubclassProc(h,m,w,l);
+        if(m==WM_CHAR&&(w==13||w==10)){
+            bool ctrl=(GetKeyState(VK_CONTROL)&0x8000)!=0||w==10;
+            if(ctrl!=bool(recovery::get(L"enter",1)))self->start(false);
+            else SendMessageW(h,EM_REPLACESEL,TRUE,(LPARAM)L"\r\n");
+            return 0;
+        }return DefSubclassProc(h,m,w,l);
     }
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){auto self=(AiWindow*)GetWindowLongPtrW(h,GWLP_USERDATA);if(m==WM_NCCREATE){self=(AiWindow*)((CREATESTRUCTW*)l)->lpCreateParams;self->hwnd=h;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)self);}if(!self)return DefWindowProcW(h,m,w,l);
         switch(m){
@@ -297,8 +310,8 @@ struct AiWindow {
         case WM_DESTROY:self->stop(false);self->hwnd=0;return 0;
         case WM_ERASEBKGND:return 1;case WM_PAINT:self->paint();return 0;
         case WM_DRAWITEM:if(studio_ui::button((DRAWITEMSTRUCT*)l,LOWORD(w)==712,false,self->docked?self->dockScale:GetDpiForWindow(h)/96.f))return TRUE;break;
-        case WM_CTLCOLORSTATIC:{auto control=(HWND)l;if(control&&GetDlgCtrlID(control)==configMessageId){SetTextColor((HDC)w,self->configurationAlert?RGB(176,32,32):RGB(133,84,16));auto color=self->configurationAlert?RGB(255,232,226):RGB(255,246,226);SetBkColor((HDC)w,color);static HBRUSH alert=CreateSolidBrush(RGB(255,232,226)),calm=CreateSolidBrush(RGB(255,246,226));return (LRESULT)(self->configurationAlert?alert:calm);}SetTextColor((HDC)w,RGB(105,121,133));SetBkColor((HDC)w,RGB(245,248,249));static HBRUSH bg=CreateSolidBrush(RGB(245,248,249));return (LRESULT)bg;}
-        case WM_CTLCOLORBTN:{SetTextColor((HDC)w,RGB(105,121,133));SetBkColor((HDC)w,RGB(245,248,249));static HBRUSH bg=CreateSolidBrush(RGB(245,248,249));return (LRESULT)bg;}
+        case WM_CTLCOLORSTATIC:{auto control=(HWND)l;if(control&&GetDlgCtrlID(control)==configMessageId){SetTextColor((HDC)w,self->configurationAlert?RGB(176,32,32):RGB(133,84,16));auto color=self->configurationAlert?RGB(255,232,226):RGB(255,246,226);SetBkColor((HDC)w,color);static HBRUSH alert=CreateSolidBrush(RGB(255,232,226)),calm=CreateSolidBrush(RGB(255,246,226));return (LRESULT)(self->configurationAlert?alert:calm);}SetTextColor((HDC)w,RGB(105,121,133));auto bg=studio_ui::background();auto rgb=RGB(bg.GetR(),bg.GetG(),bg.GetB());SetBkColor((HDC)w,rgb);SetDCBrushColor((HDC)w,rgb);return (LRESULT)GetStockObject(DC_BRUSH);}
+        case WM_CTLCOLORBTN:{SetTextColor((HDC)w,RGB(105,121,133));auto bg=studio_ui::background();auto rgb=RGB(bg.GetR(),bg.GetG(),bg.GetB());SetBkColor((HDC)w,rgb);SetDCBrushColor((HDC)w,rgb);return (LRESULT)GetStockObject(DC_BRUSH);}
         }
         return DefWindowProcW(h,m,w,l);
     }
@@ -314,10 +327,10 @@ struct AiWindow {
         auto child=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int id){auto c=studio_i18n::createWindowEx(0,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,1,1,hwnd,(HMENU)(INT_PTR)id,wc.hInstance,0);if(id==704)studio_i18n::protect(c);return c;};
         child(L"STATIC",L"API 地址",0,701);child(L"EDIT",L"https://api.deepseek.com",WS_TABSTOP|ES_AUTOHSCROLL,702);child(L"STATIC",L"模型",0,703);child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_VSCROLL,704);studio_i18n::sendDlgItemMessage(hwnd,704,CB_ADDSTRING,0,(LPARAM)L"auto");set(704,"auto");studio_i18n::sendDlgItemMessage(hwnd,704,CB_LIMITTEXT,120,0);
         child(L"BUTTON",L"获取模型",WS_TABSTOP,716);child(L"STATIC",L"API Key",0,705);child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL|ES_PASSWORD,706);child(L"BUTTON",L"记住密钥",WS_TABSTOP|BS_AUTOCHECKBOX,707);child(L"BUTTON",L"测试连接",WS_TABSTOP,708);
-        child(L"STATIC",L"",0,709);child(L"BUTTON",L"附画布截图",WS_TABSTOP|BS_AUTOCHECKBOX,719);if(advancedAvailable())child(L"BUTTON",L"高级绘图",WS_TABSTOP|BS_AUTOCHECKBOX,725);
+        child(L"STATIC",L"",SS_ENDELLIPSIS|SS_CENTERIMAGE|SS_NOPREFIX,709);child(L"BUTTON",L"附画布截图",WS_TABSTOP|BS_AUTOCHECKBOX,719);if(advancedAvailable())child(L"BUTTON",L"高级绘图",WS_TABSTOP|BS_AUTOCHECKBOX,725);
         child(L"RICHEDIT50W",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL,710);child(L"RICHEDIT50W",L"",WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL,711);
         child(L"BUTTON",L"发送并绘制",WS_TABSTOP|BS_OWNERDRAW,712);child(L"BUTTON",L"取消",WS_TABSTOP|BS_OWNERDRAW,713);child(L"BUTTON",L"新对话",WS_TABSTOP|BS_OWNERDRAW,714);child(L"BUTTON",L"上传",WS_TABSTOP|BS_OWNERDRAW,717);child(L"BUTTON",L"粘贴图片",WS_TABSTOP|BS_OWNERDRAW,724);child(L"BUTTON",L"清除",WS_TABSTOP|BS_OWNERDRAW,718);child(L"STATIC",L"",SS_ENDELLIPSIS,715);child(L"STATIC",L"",SS_RIGHT,729);
-        chat.create(hwnd,730);child(L"BUTTON",L"固定",WS_TABSTOP|BS_OWNERDRAW,726);child(L"BUTTON",L"设置",WS_TABSTOP|BS_OWNERDRAW,720);child(L"BUTTON",L"停靠右侧",WS_TABSTOP|BS_OWNERDRAW,721);child(L"BUTTON",L"收起",WS_TABSTOP|BS_OWNERDRAW,722);child(L"STATIC",L"模型 · auto",0,723);
+        chat.create(hwnd,730);child(L"BUTTON",L"固定",WS_TABSTOP|BS_OWNERDRAW,726);child(L"BUTTON",L"设置",WS_TABSTOP|BS_OWNERDRAW,720);child(L"BUTTON",L"停靠右侧",WS_TABSTOP|BS_OWNERDRAW,721);child(L"BUTTON",L"收起",WS_TABSTOP|BS_OWNERDRAW,722);child(L"STATIC",L"模型 · auto",SS_ENDELLIPSIS|SS_CENTERIMAGE|SS_NOPREFIX,723);
         // Task 7: passive warning + one-click route to 设置 → AI 与 API. IDs 727/728 were unused
         // by the AI pane (701-708/716 are the hidden API fields, 709-726 the visible chrome).
         child(L"STATIC",L"尚未配置 AI 助手 API，配置后才能生成结构",SS_CENTERIMAGE|SS_ENDELLIPSIS,configMessageId);child(L"BUTTON",L"配置 API",WS_TABSTOP|BS_PUSHBUTTON,configButtonId);

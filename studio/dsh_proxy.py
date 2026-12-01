@@ -23,6 +23,14 @@ _CATALOG_MODELS = {"deepseek-flash", "deepseek-chat", "deepseek-reasoner",
                    "deepseek-v4-flash", "deepseek-v4-pro", "deepseek-coder"}
 
 
+DEFAULT_OUTPUT_TOKENS = 100_000
+
+
+def rejects_output_budget(status, detail):
+    return status in (400, 422) and any(word in detail.lower() for word in (
+        "max_tokens", "max_completion_tokens", "max output tokens", "maximum context length"))
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -63,7 +71,7 @@ class _Adapter:
         stream_options (some gateways reject it) and once with the model
         configured in MoleculeStudio when the upstream rejects the model id."""
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        for attempt in range(3):
+        for attempt in range(4):
             request = urllib.request.Request(self.endpoint + "/chat/completions",
                                              data=data, headers=self._headers(accept))
             self.upstream_calls += 1
@@ -73,7 +81,11 @@ class _Adapter:
                 detail = exc.read().decode("utf-8", "replace")[:400]
                 self.last_error = "HTTP %d: %s" % (exc.code, detail)
                 lowered = detail.lower()
-                if (attempt == 0 and exc.code == 400 and "stream_options" in payload):
+                if "max_tokens" in payload and rejects_output_budget(exc.code, detail):
+                    payload = {k: v for k, v in payload.items() if k != "max_tokens"}
+                    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                    continue
+                if exc.code == 400 and "stream_options" in payload:
                     payload = {k: v for k, v in payload.items() if k != "stream_options"}
                     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                     continue
@@ -144,7 +156,7 @@ class _Adapter:
                 messages.append({"role": role, "content": body})
         payload = {"model": request.get("model") or self.model,
                    "messages": messages,
-                   "max_tokens": request.get("max_tokens") or 16384}
+                   "max_tokens": request.get("max_tokens") or DEFAULT_OUTPUT_TOKENS}
         if request.get("temperature") is not None:
             payload["temperature"] = request["temperature"]
         if request.get("stop_sequences"):

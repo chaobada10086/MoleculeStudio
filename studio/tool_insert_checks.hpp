@@ -5,6 +5,44 @@ void App::toolInsertCheck(const std::string& dir){
     const auto savedShortcuts=shortcuts;
     ribbonCompact=false;ribbonPinned=true;ribbonVisible=true;
     SetWindowPos(h,nullptr,0,0,1600,1000,SWP_NOMOVE|SWP_NOZORDER);layout();
+    auto checkHomeTips=[&](){
+        switchTab(0);layout();
+        bool checkedDash=false;
+        for(const auto& group:visibleGroups())for(const auto& button:group.items){
+            require(hint(button).find(button.label)==0,"Home hover starts with the tool name");
+            if(button.cmd!="@insetDash")continue;
+            SendMessageW(h,WM_MOUSEMOVE,0,MAKELPARAM(int((button.r.X+5)*scale),int((button.r.Y+5)*scale)));
+            SendMessageW(h,WM_TIMER,13,0);
+            require(IsWindowVisible(toolTip)&&hover==button.id,"Home hover opens the tooltip");
+            const int originalLanguage=studio_i18n::current();
+            for(int language=0;language<15;++language){
+                studio_i18n::current()=language;showToolTip();
+                auto title=studio_i18n::catalog().at(L"离域虚线").text[language];
+                require(toolTipText.find(std::wstring(title)+L"\n")==0,"localized Home tooltip title");
+                require(toolTipText.find(studio_i18n::catalog().at(L"选择需要加虚线的键或相连原子，可用于环的一部分、整环或烯丙基；再次点击可取消").text[language])!=std::wstring::npos,"localized Home tooltip body");
+            }
+            studio_i18n::current()=originalLanguage;
+            hideToolTip();checkedDash=true;
+        }
+        require(checkedDash,"Home ribbon includes delocalization tool");
+    };
+    if(std::getenv("MOLECULE_STUDIO_LOCALIZED_TOOLS_CHECK")){
+        checkHomeTips();
+        const int savedLanguage=studio_i18n::current();
+        showSettings(StudioSettingsWindow::kRecovery);
+        for(int language=0;language<15;++language){
+            studio_i18n::current()=language;settingsWindow.translate();studio_i18n::refreshAll();
+            require(settingsWindow.text(810)==studio_i18n::tr(L"绘图样式"),"localized drawing style navigation");
+            require(settingsWindow.text(StudioSettingsWindow::kAuto)==studio_i18n::tr(L"启用自动保存"),"localized autosave checkbox");
+            wchar_t option[256]={};
+            SendDlgItemMessageW(settingsWindow.hwnd,StudioSettingsWindow::kAge,CB_GETLBTEXT,2,(LPARAM)option);
+            require(std::wstring(option)==studio_i18n::tr(L"一个月（30天）"),"localized autosave retention options");
+        }
+        studio_i18n::current()=savedLanguage;
+        ShowWindow(settingsWindow.hwnd,SW_HIDE);
+        std::ofstream(dir+"/localized-tools.json")<<R"({"languages":15,"home_hover":true,"settings":true})";
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
     int ringCases=0;
     std::vector<std::string> commands;
     for(const auto& entry:s.entries)if(rings_chains::ringPresetForCommand(entry.command))commands.push_back(entry.command);
@@ -79,6 +117,8 @@ void App::toolInsertCheck(const std::string& dir){
         SendMessageW(h,WM_MOUSEMOVE,0,MAKELPARAM(int((button.r.X+5)*scale),int((button.r.Y+5)*scale)));SendMessageW(h,WM_TIMER,13,0);
         require(IsWindow(toolTip)&&IsWindowVisible(toolTip)&&toolTipText.find(L"正电荷")!=std::wstring::npos,"real hover tooltip describes hidden charge label");hideToolTip();
     }
+    checkHomeTips();
+    switchTab(6);layout();
     s.selected.clear();s.fit();screenshot(dir+"/mechanism-toolbar.png");
     std::ofstream(dir+"/tool-insert-checks.json")<<"{\"ring_cases\":"<<ringCases<<",\"allene_cases\":"<<alleneCases<<",\"anchor_preserved\":true,\"undo_redo\":true,\"compact_charges\":true,\"hover_tooltip\":true,\"custom_shortcut_sync\":true}";
     s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);

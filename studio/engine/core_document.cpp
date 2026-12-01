@@ -564,7 +564,13 @@ Error Document::setAtomPosition(ObjectId id, const Vec2& p) {
             auto current=todo[i];if(current>=adjacency_.size())continue;
             for(auto bondId:adjacency_[current]){auto bond=bonds_.alive(bondId);if(!bond)continue;auto other=bond->beginAtom==current?bond->endAtom:bond->beginAtom;if(other<seen.size()&&!seen[other]){seen[other]=1;todo.push_back(other);}}
         }
-        for(auto current:todo){auto ref=ObjectRef(ObjectKind::Atom,current);auto it=objectExtensions_.find(ref);if(it!=objectExtensions_.end()&&(it->second.findValue("studio.atom.z")||it->second.findValue("pst.attr.xyz"))){noteTouchedExtensions(ref,false);it->second.erase("studio.atom.z");it->second.erase("pst.attr.xyz");}}
+        for(auto current:todo){auto ref=ObjectRef(ObjectKind::Atom,current);auto it=objectExtensions_.find(ref);if(it!=objectExtensions_.end()&&(it->second.findValue("studio.atom.z")||it->second.findValue("pst.attr.xyz"))){noteTouchedExtensions(ref,false);
+            // XY edits invalidate the conformer, but its last depth still controls the drawing ink.
+            if(auto z=it->second.findValue("studio.atom.z")){
+                std::string displayDepth=*z;
+                it->second.set("pst.attr.MoleculeStudioDisplayZ",displayDepth);
+            }
+            it->second.erase("studio.atom.z");it->second.erase("pst.attr.xyz");}}
     }
     atom->position = p;
     noteTouchedAtom(id);
@@ -658,6 +664,9 @@ Error Document::setBondOrder(ObjectId id, BondOrder order) {
         return Error(ErrorCode::InvalidSemantics,
                      "Aromatic order requires aromatic or query semantics");
     if (bond->order == order) return Error::success();
+    if (bond->order == BondOrder::Double && order == BondOrder::Single &&
+        bond->semantics == BondSemantics::Aromatic)
+        bond->semantics = BondSemantics::Normal;
     bond->order = order;
     noteTouchedBond(id);
     bumpStructure();

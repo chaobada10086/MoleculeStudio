@@ -2,14 +2,15 @@
 import sys, math
 from pathlib import Path
 def run(source):
+    import numpy as np
     from rdkit import Chem
     from rdkit.Chem import AllChem
-    lines=source.splitlines(); n,m=map(int,lines[0].split()); length=float(lines[1]); mol=Chem.RWMol(); positions=[]
+    lines=source.splitlines(); n,m=map(int,lines[0].split()); length=float(lines[1]); mol=Chem.RWMol(); positions=[]; depths=[]
     if not 1<=n<=1000: raise ValueError('三维整理支持 1–1000 个原子')
     for line in lines[2:2+n]:
-        z,charge,isotope,hydrogens,x,y=map(float,line.split()); atom=Chem.Atom(int(z));atom.SetFormalCharge(int(charge));atom.SetIsotope(int(isotope))
+        z,charge,isotope,hydrogens,x,y,*depth=map(float,line.split()); atom=Chem.Atom(int(z));atom.SetFormalCharge(int(charge));atom.SetIsotope(int(isotope))
         if hydrogens>=0: atom.SetNumExplicitHs(int(hydrogens));atom.SetNoImplicit(True)
-        mol.AddAtom(atom);positions.append((x,y))
+        mol.AddAtom(atom);positions.append((x,y)); depths.append(depth[0] if depth else None)
     conformer=Chem.Conformer(n);conformer.Set3D(False)
     for i,(x,y) in enumerate(positions): conformer.SetAtomPosition(i,(x,-y,0))
     orders={1:Chem.BondType.SINGLE,2:Chem.BondType.DOUBLE,3:Chem.BondType.TRIPLE,4:Chem.BondType.AROMATIC}
@@ -19,6 +20,31 @@ def run(source):
             mol.GetAtomWithIdx(a).SetIsAromatic(True);mol.GetAtomWithIdx(b).SetIsAromatic(True)
         if wedge: bond.SetBondDir(Chem.BondDir.BEGINWEDGE if wedge==1 else Chem.BondDir.BEGINDASH)
     mol.AddConformer(conformer);mol=mol.GetMol();Chem.SanitizeMol(mol)
+    fragments = Chem.GetMolFrags(mol)
+    if len(fragments) > 1:
+        # Independent components have no interfragment force-field constraints.
+        xy = np.array(positions)
+        center = (xy.min(axis=0) + xy.max(axis=0)) / 2
+        rows = [None] * n
+        updates = [None] * m
+        for fragment in fragments:
+            local = {atom: i for i, atom in enumerate(fragment)}
+            bonds = [b for b in mol.GetBonds() if b.GetBeginAtomIdx() in local]
+            sub = [f'{len(fragment)} {len(bonds)}', str(length)]
+            sub.extend(lines[2 + atom] for atom in fragment)
+            for bond in bonds:
+                a, b, order, wedge = map(int, lines[2+n+bond.GetIdx()].split())
+                sub.append(f'{local[a]} {local[b]} {order} {wedge}')
+            result = run('\n'.join(sub)).splitlines()
+            points = xy[list(fragment)]
+            offset = (points.min(axis=0) + points.max(axis=0)) / 2 - center
+            for i, atom in enumerate(fragment):
+                x, y, z = map(float, result[2+i].split())
+                rows[atom] = f'{x+offset[0]} {y+offset[1]} {z}'
+            for i, bond in enumerate(bonds):
+                _, a, b, code = map(int, result[4+len(fragment)+i].split())
+                updates[bond.GetIdx()] = f'{bond.GetIdx()} {fragment[a]} {fragment[b]} {code}'
+        return '\n'.join(['OK', str(n), *rows, 'BONDS', str(m), *updates, ''])
     Chem.AssignChiralTypesFromBondDirs(mol);Chem.AssignStereochemistry(mol,cleanIt=True,force=True)
     # Keep specified alkene geometry when generating the 3D conformer.
     for bond in mol.GetBonds():
@@ -31,21 +57,46 @@ def run(source):
         sa=(bx-ax)*(ly-ay)-(by-ay)*(lx-ax);sb=(bx-ax)*(ry-by)-(by-ay)*(rx-bx)
         if abs(sa*sb)>1e-8:
             bond.SetStereoAtoms(left[0],right[0]);bond.SetStereo(Chem.BondStereo.STEREOCIS if sa*sb>0 else Chem.BondStereo.STEREOTRANS)
-    work=Chem.AddHs(mol);params=AllChem.ETKDGv3();params.randomSeed=0x52CD;params.numThreads=1
-    if AllChem.EmbedMolecule(work,params)!=0: raise ValueError('无法为该结构生成三维构象')
-    if AllChem.MMFFHasAllMoleculeParams(work): AllChem.MMFFOptimizeMolecule(work,maxIters=400)
-    elif AllChem.UFFHasAllMoleculeParams(work): AllChem.UFFOptimizeMolecule(work,maxIters=400)
-    xyz=work.GetConformer().GetPositions()[:n]
-    distances=[float(((xyz[b.GetBeginAtomIdx()]-xyz[b.GetEndAtomIdx()])**2).sum())**.5 for b in mol.GetBonds()]
-    factor=length/(sum(distances)/len(distances) if distances else 1.5);xyz=(xyz-xyz.mean(axis=0))*factor
-    # Stable orthographic view: expose depth without changing connectivity or stereo.
-    rows=[]
-    for x,y,z in xyz:
-        rx=.9063078*x+.4226183*z;rz=-.4226183*x+.9063078*z
-        # CDXML uses down-positive Y. Keep Z in the conformer's direction:
-        # reflecting Y alone makes the exported xyz coordinates agree with
-        # CDXML readers' handedness and the 2D wedge representation.
-        rows.append((rx,-(.8660254*y-.5*rz),(.5*y+.8660254*rz)))
+    target = np.array([(x, -y, z or 0.) for (x, y), z in zip(positions, depths)])
+    target -= target.mean(axis=0)
+    edges = [(b.GetBeginAtomIdx(), b.GetEndAtomIdx()) for b in mol.GetBonds()]
+    def mean_length(coords):
+        return np.mean([np.linalg.norm(coords[a] - coords[b]) for a, b in edges]) if edges else 1.
+    refine = all(z is not None for z in depths) and mean_length(target) > 1e-8
+    if refine:
+        seed = mol.GetConformer()
+        seed.Set3D(True)
+        for i, point in enumerate(target * (1.5 / mean_length(target))):
+            seed.SetAtomPosition(i, point)
+    work = Chem.AddHs(mol, addCoords=bool(refine))
+    if refine:
+        ids = [0]
+    else:
+        params = AllChem.ETKDGv3()
+        params.randomSeed = 0x52CD
+        params.numThreads = 1
+        count = 6 if n <= 50 and mol.GetRingInfo().NumRings() else 1
+        ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=params))
+        if not ids:
+            raise ValueError('无法为该结构生成三维构象')
+    if AllChem.MMFFHasAllMoleculeParams(work):
+        scores = AllChem.MMFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=400)
+    elif AllChem.UFFHasAllMoleculeParams(work):
+        scores = AllChem.UFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=400)
+    else:
+        scores = [(0, 0.)] * len(ids)
+    best = min(range(len(ids)), key=lambda i: (scores[i][0], scores[i][1]))
+    xyz = work.GetConformer(ids[best]).GetPositions()[:n]
+    xyz -= xyz.mean(axis=0)
+    # Fit by a proper rotation so screen orientation is stable and chirality survives.
+    u, _, vt = np.linalg.svd(xyz.T @ target)
+    u[:, -1] *= np.linalg.det(u @ vt)
+    xyz = xyz @ (u @ vt)
+    measured = mean_length(xyz if refine else xyz[:, :2])
+    desired = mean_length(target) if edges else length
+    xyz *= desired / max(measured, 1e-8)
+    rows = xyz * [1., -1., 1.]
+    rows[:, :2] -= (rows[:, :2].min(axis=0) + rows[:, :2].max(axis=0)) / 2
     # Recompute the drawing's wedge placement for the new projection. Keeping
     # old wedge directions after moving neighbours can invert an absolute CIP label.
     drawing=Chem.Mol(mol);drawing.RemoveAllConformers();flat=Chem.Conformer(n);flat.Set3D(False)

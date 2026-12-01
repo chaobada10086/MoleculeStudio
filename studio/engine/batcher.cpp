@@ -756,6 +756,8 @@ bool Batcher::syncDirty(const Scene& scene, const View& view,
     const uint32_t slot = slotFor(scene);
     SceneCache& cache = cacheFor(slot);
     const double scale = view.transform.scale * view.transform.dpiScale;
+    // A sparse sync can only reuse unchanged meshes present at this scale.
+    for(size_t i=0;i<prims.size();++i)if(!dirty[i]&&cache.meshes.find(keyFor(prims[i],slot,scale))==cache.meshes.end())return false;
     size_t rebuilt = 0;
     for (size_t i = 0; i < prims.size(); ++i) {
         if (!dirty[i]) continue;

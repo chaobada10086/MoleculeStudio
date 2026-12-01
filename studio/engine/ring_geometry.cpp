@@ -131,6 +131,14 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
                     bool exposed=true;
                     for(const auto& branch:edges[id]){
                         if(branch.second==b.id||branch.second==edge.second)continue;
+                        // A centered terminal C=O has no stroke on its axis.
+                        // Its two offset strokes do not cover the vertex miter.
+                        const auto* neighbor=doc.bonds().alive(branch.second);
+                        if(edges[id].size()==3 && doc.atoms().get(id)->element==6 &&
+                           doc.atoms().get(branch.first)->element==8 && edges[branch.first].size()==1 &&
+                           neighbor->order==BondOrder::Double && neighbor->display==BondDisplay::Normal &&
+                           neighbor->stereo==BondStereo::None && b.order==BondOrder::Single && other->order==BondOrder::Single)
+                            continue;
                         Vec2 ray=pos(branch.first)-vertex;
                         if(cross(inward,ray)*turn< -1e-8||cross(ray,v)*turn< -1e-8){
                             exposed=false;
@@ -149,8 +157,72 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
                 }
             }
         }
+        const auto style=ext.findValue("pst.attr.MoleculeStudioInsetDash");
+        if(style&&*style=="double"&&b.order==BondOrder::Double&&data.shapes.size()>=2){
+            // Subdivide the existing companion to retain its side and trimming.
+            auto companion=data.shapes[1];
+            if(companion.kind==bonds::BondShapeKind::Stroke&&companion.points.size()==2){
+                Vec2 start=companion.points[0],span=companion.points[1]-start;
+                int count=std::max(2,int(std::round(length(span)/std::max(1.,opts.lineWidth*4))));
+                data.shapes.erase(data.shapes.begin()+1);
+                for(int i=0;i<count;++i){
+                    companion.points={start+span*((i+.15)/count),start+span*((i+.83)/count)};
+                    data.shapes.push_back(companion);
+                }
+            }
+        }
         return std::move(data);
     };
+    auto mark=ext.findValue("pst.attr.MoleculeStudioInsetDash");
+    if(mark&&(*mark=="1"||*mark=="-1")){
+        if(axisLength<=1e-6)return finish();
+        const Vec2 u=axis*(1/axisLength);
+        const double side=*mark=="1"?1.:-1.;
+        Vec2 n(-u.y*side,u.x*side);
+        const double gap=std::min(axisLength*.16,std::max(opts.lineWidth*2,bonds::multipleBondSpacing(axisLength,opts)));
+        double trim[2]={gap,gap};
+        for(int end=0;end<2;++end){
+            ObjectId id=end?b.endAtom:b.beginAtom;Vec2 direction=end?u*(-1):u;
+            for(auto edge:edges[id])if(edge.second!=b.id&&doc.extensions(ObjectRef(ObjectKind::Bond,edge.second)).findValue("pst.attr.MoleculeStudioInsetDash")){
+                Vec2 v=pos(edge.first)-pos(id);double len=length(v);if(len<=1e-6)continue;v=v*(1/len);
+                double sine=dot(v,n);if(sine>.01){trim[end]=std::min(axisLength*.4,gap*(1+dot(direction,v))/sine);break;}
+            }
+        }
+        bonds::BondShape stroke;stroke.strokeWidth=opts.lineWidth;
+        if(b.display==BondDisplay::Normal){data.shapes.clear();stroke.points={a,z};data.shapes.push_back(stroke);}
+        auto piSite=[&](ObjectId id){
+            const auto& sem=doc.atoms().alive(id)->semantics;
+            if(sem.charge||sem.radical||sem.aromatic)return true;
+            for(auto neighbor:edges[id]){
+                const auto* edge=doc.bonds().alive(neighbor.second);
+                if(edge->order==BondOrder::Double||edge->order==BondOrder::Triple||
+                   edge->order==BondOrder::Aromatic||edge->semantics==BondSemantics::Aromatic)return true;
+            }
+            return false;
+        };
+        for(auto id:{b.beginAtom,b.endAtom}){
+            const auto* atom=doc.atoms().alive(id);
+            if(atom->element!=6||atom->semantics.charge||atom->semantics.radical)continue;
+            const int degree=int(edges[id].size());
+            if(degree>=4)return finish();
+            if(piSite(id))continue;
+            if(atom->semantics.implicitHydrogens>=0){
+                if(degree+atom->semantics.implicitHydrogens==4)return finish();
+            }else{
+                // A neutral all-single carbon interrupting a conjugated path
+                // completes its valence with implicit H. Plain ring templates
+                // still support a manually drawn delocalization annotation.
+                int conjugatedNeighbors=0;
+                for(auto neighbor:edges[id])if(piSite(neighbor.first))++conjugatedNeighbors;
+                if(conjugatedNeighbors>=2)return finish();
+            }
+        }
+        double span=axisLength-trim[0]-trim[1];
+        int count=std::max(2,int(std::round(span/std::max(opts.lineWidth*4.,1.))));
+        double period=span/count;
+        for(int i=0;i<count;++i){Vec2 start=a+n*gap+u*(trim[0]+(i+.16)*period);stroke.points={start,start+u*(period*.68)};data.shapes.push_back(stroke);}
+        return finish();
+    }
     if(b.order!=BondOrder::Double||b.display!=BondDisplay::Normal||b.stereo!=BondStereo::None||axes.side!=bonds::DoubleSide::Symmetric)return finish();
     // Shortest alternate path, bounded to 8-membered rings / 256 local vertices.
     // No whole-document traversal on a pointer move, including acyclic 50k files.

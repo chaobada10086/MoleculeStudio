@@ -57,7 +57,7 @@ inline Command command(const Plan& plan){return Command("换向",kInvalidateGeom
     const Vec2 origin=a->position;Vec2 u=b->position-origin;double len=length(u);if(len<1e-8)return CommandResult::fail(ErrorCode::InvalidGeometry,"连接键过短。");u=u*(1./len);
     auto reflect=[&](Vec2 v){return u*(2*dot(u,v))-v;};
     for(auto id:plan.atoms){auto atom=doc.atoms().alive(id);if(!atom)return CommandResult::fail(ErrorCode::NotFound,"支链原子已不存在。");if(id!=plan.inside){auto q=origin+reflect(atom->position-origin);if(length(q-atom->position)>1e-9){auto e=doc.setAtomPosition(id,q);if(!e.ok())return CommandResult::fail(e.code,e.message);}}
-        auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.atom.z");bag.erase("pst.attr.xyz");
+        auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");
         for(auto key:{"studio.label.offset","pst.attr.MoleculeStudioChargePosition","pst.attr.MoleculeStudioRadicalPosition"})if(auto value=bag.findValue(key)){std::istringstream in(*value);Vec2 v;if(in>>v.x>>v.y){v=reflect(v);std::ostringstream out;out.precision(15);out<<v.x<<' '<<v.y;bag.set(key,out.str());}}
     }
     for(const auto& bond:doc.bonds().records())if(bond.isAlive()&&plan.atoms.count(bond.beginAtom)){

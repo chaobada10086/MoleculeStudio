@@ -20,3 +20,7 @@ No J constants, solvent-specific models or experimental validation are claimed.
 
 Download URLs, versions and SHA256 hashes: download-manifest.json.
 Reconstruction: studio/setup_open_chemistry.py and studio/open_chemistry_dependencies.json.
+
+## Offline physicochemical properties
+
+EPAM Indigo 1.49.0 (Apache-2.0) provides pKa estimates. The Joback parameter subset derives from thermo 0.6.1 (MIT). RDKit provides molecular descriptors. The Indigo Windows wheel also supplies Microsoft Visual C++ runtime DLLs 14.51.36247.0 under Microsoft terms. For the shipped license texts, Indigo core dependencies, provenance and hashes, open `property_runtime/NOTICES.html` beside the executable.

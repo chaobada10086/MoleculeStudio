@@ -1,4 +1,10 @@
-# Third-party notices — MoleculeStudio 0.95
+# Third-party notices — MoleculeStudio
+
+## Physicochemical properties in 1.0.7.0
+
+See the [component inventory and original licenses](studio/property_runtime/NOTICES.html) and [machine-readable supplement](studio/property_runtime/inventory.json) for Indigo, the thermo Joback data, RDKit and the Microsoft runtime DLLs. The installed application includes these files in `property_runtime/`.
+
+## Historical portable distribution (0.95)
 
 Reviewed on 2026-11-01 against the portable distribution.
 

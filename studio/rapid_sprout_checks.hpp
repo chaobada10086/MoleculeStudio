@@ -31,6 +31,30 @@ static void checkRapidSproutHotkeys(App& app,const std::string& dir){
         if(kind==1){auto tips=app.rapidSprout.tips;app.rapidSprout.record(s.doc,root,GetTickCount64(),s.serial,s.history.cursor(),tips);press(root);a=angles(root);require(at(a,axis-60)&&at(a,axis+60)&&at(a,axis),"third branch adds the outward stem");if(rotation==0&&mirror==1)capture(Vec2(250,280));}
         ++cases;
     }
+    {
+        Document blank;reset(blank);
+
+        for(int example=0;example<2;++example){
+            Vec2 where(example*150.,0);
+            s.activateCommand("chooseRingTool_Benzene");s.gesture(PointerPhase::Down,where,0);s.gesture(PointerPhase::Up,where,0);
+            ObjectId ringBond=kInvalidObjectId;
+            for(auto& b:s.doc.bonds().records())if(b.isAlive()&&b.order==BondOrder::Double)ringBond=b.id;
+            auto b=*s.doc.bonds().alive(ringBond);const ObjectId root=b.beginAtom;
+            require(s.submit(chemistry::setBondOrderWithRefreshCommand(ringBond,BondOrder::Single),"reduce ring double").ok(),"reduce benzene double to single");
+            require(s.doc.bonds().alive(ringBond)->semantics==BondSemantics::Normal,"reduced Kekule double has normal semantics");
+            if(example==0)s.doc.setBondSemantics(ringBond,BondSemantics::Aromatic); // Previously saved edit.
+            s.activateCommand("chooseSelectionTool_Marquee");s.refresh();press(root);press(root);
+            auto positions=angles(root);
+            require(positions.size()==2&&std::abs(r62::sprout_layout::gap(positions[0],positions[1])-90)<1e-6,"reduced ring CH2 uses symmetric branch pair");checkLength(root);
+            if(example==0){s.selected={{ObjectKind::Atom,root}};s.selected=app.chemicalScope();app.execute(Button("","","","@insetDash"));}
+            else{s.selected={{ObjectKind::Atom,b.endAtom}};app.execute(Button("","","","@mechanismPositive"));}
+            s.selected={{ObjectKind::Atom,root}};s.refresh();app.updateInfo();
+            require(app.info.valid&&app.info.plain==(example?"C8H11 (1+)":"C8H12")&&app.info.mass==(example?"107.2":"108.2"),"single selection formula: "+app.info.plain+" "+app.info.note);
+        }
+        s.selected=s.all();s.refresh();app.updateInfo();
+        require(app.info.valid&&app.info.plain=="C16H23 (1+)"&&app.info.mass=="215.4","combined selection formula: "+app.info.plain+" "+app.info.note);
+        ++cases;
+    }
     // Inclusive 1-second boundary, same anchor, same document and same undo
     // position. Any intervening edit invalidates the movable-leaf list.
     {Document d;ObjectId root,tip;d.addAtom(Vec2(),6,&root);d.addAtom(Vec2(20,0),6,&tip);studio::rapid_sprout::State state;state.record(d,root,10000,7,3,{tip});

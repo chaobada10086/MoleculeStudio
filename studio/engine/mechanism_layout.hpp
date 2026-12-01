@@ -107,6 +107,18 @@ inline std::vector<MechanismObstacle> mechanismObstacles(const core::Document& d
     std::vector<MechanismObstacle> result;
     for(const auto& b:doc.bonds().records())if(b.isAlive()) {
         auto a=doc.atoms().alive(b.beginAtom),z=doc.atoms().alive(b.endAtom);
+        // The inner stroke of a ring double bond can be several points
+        // from the atom-to-atom axis. Route around the actual clipped ink.
+        if(b.order==core::BondOrder::Double||b.order==core::BondOrder::Triple){
+            const auto& envelopes=mechanismBondEnvelopes(doc);
+            auto found=envelopes.find(b.id);
+            if(found!=envelopes.end()&&!found->second.strokes.empty()){
+                for(const auto& stroke:found->second.strokes)
+                    result.emplace_back(stroke.begin,stroke.end,stroke.halfWidth+1.2,
+                                        core::ObjectRef(),0,core::ObjectRef(core::ObjectKind::Bond,b.id));
+                continue;
+            }
+        }
         double width=2.;if(b.display==core::BondDisplay::Wedge||b.display==core::BondDisplay::WedgeHash){const auto& envelopes=mechanismBondEnvelopes(doc);auto found=envelopes.find(b.id);if(found!=envelopes.end()&&found->second.valid)width=std::max(width,std::max(std::abs(found->second.low),std::abs(found->second.high))+1.);}
         if(a&&z)result.push_back({a->position,z->position,width,{},0,core::ObjectRef(core::ObjectKind::Bond,b.id)});
     }
@@ -562,19 +574,22 @@ inline void routeMechanism(const core::Document& doc,ArrowParams& p,bool automat
         auto boundary=[&](const core::AtomRecord& atom,core::Vec2 n){auto box=mechanismAtomBodyBox(doc,atom,.65);auto center=(box.min+box.max)*.5;double edge=1e30;
             if(std::fabs(n.x)>1e-8)edge=std::min(edge,(n.x>0?box.max.x-center.x:center.x-box.min.x)/std::fabs(n.x));
             if(std::fabs(n.y)>1e-8)edge=std::min(edge,(n.y>0?box.max.y-center.y:center.y-box.min.y)/std::fabs(n.y));return center+n*edge;};
-        for(double side:{1.,-1.}){
+        const auto* targetAtom=p.electronTarget.kind==core::ObjectKind::Atom?doc.atoms().alive(p.electronTarget.id):nullptr;
+        const bool hydrogenDock=targetAtom&&targetAtom->element==1&&p.targetVisualAnchor<2&&!localBondTransfer;
+        auto considerShort=[&](double side,double rise,bool faceSource=false){
+
             auto n=normal*side;auto begin=originalBegin,end=originalEnd;
             if(p.electronSource.kind==core::ObjectKind::Bond&&p.sourceVisualAnchor!=5)begin=begin+n*1.4;
             if(p.electronSource.kind==core::ObjectKind::Atom){auto a=doc.atoms().alive(p.electronSource.id);
                 if(a&&mechanismHasLabel(doc,*a)&&p.sourceVisualAnchor==1)begin=boundary(*a,n);}
             if(p.electronTarget.kind==core::ObjectKind::Bond&&p.targetVisualAnchor!=5)end=end+n*1.4;
             if(p.electronTarget.kind==core::ObjectKind::Atom){auto a=doc.atoms().alive(p.electronTarget.id);
-                if(a&&mechanismHasLabel(doc,*a)){if(p.targetVisualAnchor<2)end=boundary(*a,n);}else end=end+n*1.2-u*.6;}
-            const double height=std::max(doc.defaultTextSize()*.70,length*.38);
+                if(a&&mechanismHasLabel(doc,*a)){if(p.targetVisualAnchor<2)end=boundary(*a,faceSource?u*(-1.):n);}else end=end+n*1.2-u*.6;}
+            const double height=std::max(doc.defaultTextSize()*.70,length*.38)*rise;
             const auto c1=begin+u*(length*.18)+n*height;
             const auto c2=end-u*(length*.30)+n*(height*.72);
             ArrowParams candidate=p;candidate.begin=begin;candidate.end=end;candidate.route.clear();
-            auto chord=end-begin;core::Vec2 perpendicular(-chord.y,chord.x);double square=chord.x*chord.x+chord.y*chord.y;if(square<1e-6)continue;
+            auto chord=end-begin;core::Vec2 perpendicular(-chord.y,chord.x);double square=chord.x*chord.x+chord.y*chord.y;if(square<1e-6)return;
             for(int i=0;i<=96;++i){double t=i/96.,v=1-t;auto q=begin*(v*v*v)+c1*(3*v*v*t)+c2*(3*v*t*t)+end*(t*t*t)-begin;
                 candidate.route.push_back(core::Vec2((q.x*chord.x+q.y*chord.y)/square,(q.x*perpendicular.x+q.y*perpendicular.y)/square));}
             if(localBondTransfer&&p.head.sides==HeadSides::Both){
@@ -582,10 +597,26 @@ inline void routeMechanism(const core::Document& doc,ArrowParams& p,bool automat
                 Tessellation tess;tess.tolerance=.005;std::vector<core::Vec2> points;flattenArc(begin,end,candidate.arcSagitta,tess,&points);candidate.route.clear();
                 for(auto point:points){auto q=point-begin;candidate.route.emplace_back(core::dot(q,chord)/square,core::dot(q,perpendicular)/square);}
             }
-            double cost=mechanismRouteScore(candidate,obstacles)+mechanismCurvaturePenalty(candidate,std::max(2.,doc.defaultTextSize()*.35))+mechanismSidePenalty(candidate)+mechanismOtherSitePenalty(doc,candidate)+(side*p.arcSagitta<0?.15:0.);
+            double cost=mechanismRouteScore(candidate,obstacles)+mechanismCurvaturePenalty(candidate,std::max(2.,doc.defaultTextSize()*.35))+mechanismSidePenalty(candidate)+mechanismOtherSitePenalty(doc,candidate)+(side*p.arcSagitta<0?.15:0.)+.25*std::fabs(rise-1.);
             if(cost<bestCost){bestCost=cost;best=candidate;}
+        };
+        for(double side:{1.,-1.}){
+            considerShort(side,1.);
+            if(hydrogenDock)for(double rise:{.60,1.,1.55})considerShort(side,rise,true);
         }
-        p=best;detourMechanismGlyphs(p,obstacles);p.head.length=2.8;p.head.width=1.95;p.strokeWidth=std::min(.5,doc.defaultLineWidth());finishAutomaticMechanismEndpoints(doc,p);orientAutomaticFishhook(p);return;
+        if(!localBondTransfer&&mechanismRouteScore(best,obstacles)>10.){
+            // In a crowded pocket the fixed-height short hook can undo a
+            // successful earlier detour. Compare that route and both shallow
+            // and tall curves before committing to a side.
+            for(double rise:{.60,1.55,2.15})
+                for(double side:{1.,-1.})considerShort(side,rise);
+            double previous=mechanismRouteScore(p,obstacles)+mechanismCurvaturePenalty(p,std::max(2.,doc.defaultTextSize()*.35))
+                            +mechanismSidePenalty(p)+mechanismOtherSitePenalty(doc,p);
+            if(previous<bestCost)best=p;
+        }
+        p=best;detourMechanismGlyphs(p,obstacles);p.head.length=2.8;p.head.width=1.95;p.strokeWidth=std::min(.5,doc.defaultLineWidth());finishAutomaticMechanismEndpoints(doc,p);
+        if(hydrogenDock)avoidBondAtLabel(doc,p,obstacles);
+        orientAutomaticFishhook(p);return;
     }
     // Small, tangent-aligned heads remain readable at normal bond scale.
     if(automatic){detourMechanismGlyphs(p,obstacles);p.head.length=2.8;p.head.width=1.95;p.strokeWidth=std::min(.5,doc.defaultLineWidth());finishAutomaticMechanismEndpoints(doc,p);if(!shortSpan&&!localBondTransfer)avoidBondAtLabel(doc,p,obstacles);orientAutomaticFishhook(p);}

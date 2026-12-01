@@ -54,7 +54,7 @@ struct DrawingSettingsDialog {
     static INT_PTR CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         auto d=(DrawingSettingsDialog*)GetWindowLongPtrW(h,DWLP_USER);
         if(m==WM_INITDIALOG){
-            d=(DrawingSettingsDialog*)l;SetWindowLongPtrW(h,DWLP_USER,(LONG_PTR)d);studio_i18n::setWindowText(h,L"设置 · 结构绘图");
+            d=(DrawingSettingsDialog*)l;SetWindowLongPtrW(h,DWLP_USER,(LONG_PTR)d);studio_i18n::setWindowText(h,L"绘图样式");
             double dpi=GetDpiForWindow(h)/96.;auto px=[&](int n){return int(n*dpi);};
             SetWindowPos(h,nullptr,0,0,px(470),px(340),SWP_NOMOVE|SWP_NOZORDER);
             RECT r,o;GetWindowRect(h,&r);GetWindowRect(GetParent(h),&o);SetWindowPos(h,nullptr,o.left+(o.right-o.left-r.right+r.left)/2,o.top+(o.bottom-o.top-r.bottom+r.top)/2,0,0,SWP_NOSIZE|SWP_NOZORDER);
@@ -78,10 +78,10 @@ struct DrawingSettingsDialog {
             if(id==IDCANCEL){EndDialog(h,0);return TRUE;}
             if(id==624){studio_i18n::setDlgItemText(h,621,L"14.40");studio_i18n::setDlgItemText(h,622,L"0.60");return TRUE;}
             if(id==IDOK){wchar_t value[128];studio_i18n::getDlgItemText(h,621,value,128);
-                if(!DrawingSettings::parse(value,2,200,&d->draft.bondLength)){studio_i18n::messageBox(h,L"键长请输入 2–200 pt 的有效数值。",L"结构绘图",MB_OK|MB_ICONINFORMATION);SetFocus(GetDlgItem(h,621));return TRUE;}
+                if(!DrawingSettings::parse(value,2,200,&d->draft.bondLength)){studio_i18n::messageBox(h,L"键长请输入 2–200 pt 的有效数值。",L"绘图样式",MB_OK|MB_ICONINFORMATION);SetFocus(GetDlgItem(h,621));return TRUE;}
                 studio_i18n::getDlgItemText(h,622,value,128);
-                if(!DrawingSettings::parse(value,.1,12,&d->draft.lineWidth)){studio_i18n::messageBox(h,L"线宽请输入 0.1–12 pt 的有效数值。",L"结构绘图",MB_OK|MB_ICONINFORMATION);SetFocus(GetDlgItem(h,622));return TRUE;}
-                if(!d->draft.save()){studio_i18n::messageBox(h,L"无法保存绘图设置，请检查程序目录是否可写。",L"结构绘图",MB_OK|MB_ICONERROR);return TRUE;}
+                if(!DrawingSettings::parse(value,.1,12,&d->draft.lineWidth)){studio_i18n::messageBox(h,L"线宽请输入 0.1–12 pt 的有效数值。",L"绘图样式",MB_OK|MB_ICONINFORMATION);SetFocus(GetDlgItem(h,622));return TRUE;}
+                if(!d->draft.save()){studio_i18n::messageBox(h,L"无法保存绘图设置，请检查程序目录是否可写。",L"绘图样式",MB_OK|MB_ICONERROR);return TRUE;}
                 d->applyCurrent=IsDlgButtonChecked(h,623)==BST_CHECKED;EndDialog(h,1);return TRUE;
             }
         }

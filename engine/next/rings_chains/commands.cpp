@@ -50,7 +50,7 @@ struct KekuleEdge {
     bool active;
 };
 
-bool autoKekulizeFusedBenzene(core::Document& document, Cluster& cluster, core::ObjectId saturatedAtom, bool* complete) {
+bool autoKekulizeFusedBenzene(core::Document& document, Cluster& cluster, core::ObjectId saturatedAtom, bool* complete, core::Error& writeError) {
     *complete=false;
     // A single shared edge between two saturated carbons can keep its order.
     // Put all three double bonds on the new perimeter. Walking the connected
@@ -261,7 +261,8 @@ bool autoKekulizeFusedBenzene(core::Document& document, Cluster& cluster, core::
         if (edges[e].existing != core::kInvalidObjectId) {
             const core::BondRecord* current = document.bonds().alive(edges[e].existing);
             if (current && current->order != order) {
-                if (!document.setBondOrder(edges[e].existing, order).ok()) return false;
+                writeError=document.setBondOrder(edges[e].existing,order);
+                if(!writeError.ok())return false;
             }
         } else if (edges[e].cluster >= 0) {
             cluster.bonds[static_cast<size_t>(edges[e].cluster)].order = order;
@@ -280,12 +281,13 @@ core::CommandResult runCluster(core::CommandContext& ctx,
 
     std::string detail;
     const FuseReject reject = validateCluster(ctx.document, cluster, &detail);
-    if (reject != FuseReject::None) {
+    // Valence is reported by the canvas after commit, including on undo/redo.
+    // Invalid geometry and broken graph references still prevent placement.
+    if (reject != FuseReject::None && reject != FuseReject::OverValence) {
         const core::ErrorCode code =
             (reject == FuseReject::DuplicateEdge) ? core::ErrorCode::DuplicateBond :
             (reject == FuseReject::SelfBond)      ? core::ErrorCode::SelfBond :
             (reject == FuseReject::DocumentMismatch) ? core::ErrorCode::DocumentMismatch :
-            (reject == FuseReject::OverValence)   ? core::ErrorCode::InvalidSemantics :
             (reject == FuseReject::AnchorMissing) ? core::ErrorCode::NotFound :
                                                     core::ErrorCode::InvalidGeometry;
         return core::CommandResult::fail(code, detail);
@@ -402,12 +404,21 @@ core::Command createRingCommand(const RingPlacement& placement,
             Cluster working = copy;
             if (fusedBenzene) {
                 bool complete=false;
-                if(autoKekulizeFusedBenzene(ctx.document, working, saturatedAtom, &complete)) {
+                core::Error writeError;
+                if(autoKekulizeFusedBenzene(ctx.document, working, saturatedAtom, &complete, writeError)) {
                     working.documentRevision=ctx.document.revision();
                     if(notice && !complete)*notice=u8"已补环；此骨架不能完整分配交替双键，仍有非共轭碳。";
                 } else {
-                    return core::CommandResult::fail(core::ErrorCode::InvalidGeometry,
-                        u8"此骨架无法自动完成苯环双键分配；请检查连接、原子类型，或使用普通环工具。" );
+                    if(!writeError.ok())return core::CommandResult::fail(writeError.code,writeError.message);
+                    // No Kekule assignment for the full skeleton. Preserve the
+                    // shared bonds and draw the new perimeter in alternation.
+                    const auto* shared=ctx.document.bonds().alive(working.bonds.front().reuse);
+                    bool sharedDouble=shared&&shared->order==core::BondOrder::Double;
+                    for(size_t i=0;i<working.bonds.size();++i)
+                        if(working.bonds[i].reuse==core::kInvalidObjectId)
+                            working.bonds[i].order=((i%2==0)==sharedDouble)?core::BondOrder::Double:core::BondOrder::Single;
+                    if(notice)*notice=u8"已补环；请核对共享位置的价态和双键。";
+
                 }
             }
             core::CommandResult r = runCluster(ctx, working, &created, &reusedThenCreated);

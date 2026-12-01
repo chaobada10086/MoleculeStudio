@@ -2,8 +2,128 @@
   "application": "MoleculeStudio 0.95",
   "revision": "2026-11-18",
   "plugin_version": "1.9.0",
-  "count": 58,
+  "count": 62,
   "functions": [
+    {
+      "name": "attach_fragment",
+      "description": "在已有原子上直接接入一个新支链或环状取代基，优先于整分子重画。smiles 用 * 标记骨架，如 *c1ccccc1；refs 省略使用选中的原子。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "smiles": {
+            "type": "string"
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "smiles"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit_structure",
+      "description": "原位编辑已有分子。element/sprout/insert 传元素符号 element；charge/isotope/order 传整数 value；connect/close_ring 传两个原子；delete_atom 删除原子及其关联键；break/open_ring 删除键；wedge/hash/plain 设置单键样式。refs 省略时使用选区。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "element",
+              "charge",
+              "isotope",
+              "sprout",
+              "delete_atom",
+              "order",
+              "wedge",
+              "hash",
+              "plain",
+              "break",
+              "insert",
+              "connect",
+              "close_ring",
+              "open_ring"
+            ]
+          },
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "element": {
+            "type": "string"
+          },
+          "value": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "replace_fragment",
+      "description": "原位替换单连接取代基。old 与 new 为带一个 * 的 SMILES；old 为空表示替换选中的支链。anchor 可限制保留端的元素，target 为 auto/document/selection/molecule 引用，multiple 控制是否同时替换所有匹配。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "old": {
+            "type": "string"
+          },
+          "new": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "anchor": {
+            "type": "string"
+          },
+          "multiple": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "old",
+          "new"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "extend_methyl",
+      "description": "在已有画布上把指定元素直接连接的甲基延长为乙基。先 inspect_document 确认范围，target 为 auto、document、selection 或已有 molecule 引用。附件只作参考。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "anchor": {
+            "type": "string",
+            "enum": [
+              "N",
+              "O",
+              "S"
+            ]
+          },
+          "target": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "anchor",
+          "target"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "correct_coordination_candidate",
       "description": "依据用户原图核对当前 OCSR 候选并提交。只填需要修改的项目，编号从1开始。atom_edits 每项为 '编号 标签 电荷 孤对数'，显式碳写 [C]；bond_edits 每项为 '起点 终点 键级'，方向按供体到受体，键级 1/2/3/dative，删除写 remove。",
@@ -322,7 +442,7 @@
     },
     {
       "name": "add_text",
-      "description": "添加文字标签，x,y 是文字基线位置。",
+      "description": "添加文字标签，x,y 是文字基线位置。文字可用 b、i、u、sub、sup 成对尖括号标签混排。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -340,6 +460,14 @@
           },
           "color": {
             "type": "string"
+          },
+          "centered": {
+            "type": "boolean",
+            "description": "以 x 为文字水平中心"
+          },
+          "chemical_scripts": {
+            "type": "boolean",
+            "description": "将 Unicode 角标转为可编辑上下标"
           }
         },
         "required": [
@@ -1149,7 +1277,7 @@
     },
     {
       "name": "edit_text",
-      "description": "修改现有文字内容、字号、字体、粗体、斜体和颜色；自动限于 text 类型，未指定属性保持原样。",
+      "description": "修改文字。局部调色或格式必须用 substring 指定原文词组，保留同一文字对象和其它字的样式；例如 substring=Cyan LEDs、color=#00AABB。occurrence 指定第几次出现，默认首次。letter_case 可转换片段大小写。text 支持局部 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<sub>下标</sub>、<sup>上标</sup> 与字面连字符；自动限于 text 类型，未指定属性保持原样。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1190,6 +1318,30 @@
           "contains": {
             "type": "string",
             "description": "仅匹配包含此文字的文本对象。"
+          },
+          "substring": {
+            "type": "string"
+          },
+          "occurrence": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2000
+          },
+          "letter_case": {
+            "type": "string",
+            "enum": [
+              "upper",
+              "lower"
+            ]
+          },
+          "underline": {
+            "type": "boolean"
+          },
+          "superscript": {
+            "type": "boolean"
+          },
+          "subscript": {
+            "type": "boolean"
           },
           "text": {
             "type": "string"
@@ -1427,7 +1579,7 @@
           },
           "conditions": {
             "type": "string",
-            "description": "箭头上方条件，支持换行；推荐用 reagents 逐项传入试剂和当量"
+            "description": "箭头上方条件，支持换行；临摹图片时按原图逐行填写，上下方各行会自动居中，箭头按最长行伸展"
           },
           "reagents": {
             "type": "array",
@@ -1442,6 +1594,28 @@
             "minimum": 1,
             "maximum": 2,
             "description": "每行试剂数，覆盖默认分行"
+          },
+          "condition_colors": {
+            "type": "array",
+            "maxItems": 100,
+            "description": "箭头条件中有颜色的文字片段及其原图颜色。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string"
+                },
+                "color": {
+                  "type": "string",
+                  "pattern": "^#[0-9A-Fa-f]{6}$"
+                }
+              },
+              "required": [
+                "text",
+                "color"
+              ],
+              "additionalProperties": false
+            }
           },
           "conditions_below": {
             "type": "string",
@@ -1616,6 +1790,7 @@
             }
           },
           "arrow_length": {
+            "description": "默认 auto，按上下方最长条件行定长。仅在用户指定数值时覆盖。",
             "anyOf": [
               {
                 "type": "number"
@@ -2080,7 +2255,7 @@
                 },
                 "conditions": {
                   "type": "string",
-                  "description": "箭头上方条件，支持换行；推荐用 reagents 逐项传入试剂和当量"
+                  "description": "箭头上方条件，支持换行；临摹图片时按原图逐行填写，上下方各行会自动居中，箭头按最长行伸展"
                 },
                 "reagents": {
                   "type": "array",
@@ -2095,6 +2270,28 @@
                   "minimum": 1,
                   "maximum": 2,
                   "description": "每行试剂数，覆盖默认分行"
+                },
+                "condition_colors": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "description": "箭头条件中有颜色的文字片段及其原图颜色。",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "color"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "conditions_below": {
                   "type": "string",
@@ -2373,7 +2570,7 @@
                 },
                 "conditions": {
                   "type": "string",
-                  "description": "箭头上方条件，支持换行；推荐用 reagents 逐项传入试剂和当量"
+                  "description": "箭头上方条件，支持换行；临摹图片时按原图逐行填写，上下方各行会自动居中，箭头按最长行伸展"
                 },
                 "reagents": {
                   "type": "array",
@@ -2388,6 +2585,28 @@
                   "minimum": 1,
                   "maximum": 2,
                   "description": "每行试剂数，覆盖默认分行"
+                },
+                "condition_colors": {
+                  "type": "array",
+                  "maxItems": 100,
+                  "description": "箭头条件中有颜色的文字片段及其原图颜色。",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "text": {
+                        "type": "string"
+                      },
+                      "color": {
+                        "type": "string",
+                        "pattern": "^#[0-9A-Fa-f]{6}$"
+                      }
+                    },
+                    "required": [
+                      "text",
+                      "color"
+                    ],
+                    "additionalProperties": false
+                  }
                 },
                 "conditions_below": {
                   "type": "string",

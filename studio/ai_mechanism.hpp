@@ -23,13 +23,26 @@ inline Command atomElectronStateCommand(const std::vector<ObjectId>& ids,int sta
             const bool hydride=hydrideLabel(atom->element,label,&hydrogenFirst,&elementChars);
             auto ref=ObjectRef(ObjectKind::Atom,id);
             const auto& attributes=static_cast<const Document&>(doc).extensions(ref);
+            bool ringCharge=!radical&&sem.aromatic;
+            if(!radical&&!ringCharge)for(auto bid:doc.incidentBonds(id)){
+                const auto* bond=doc.bonds().alive(bid);
+                if(bond->semantics==BondSemantics::Aromatic||bond->order==BondOrder::Aromatic){ringCharge=true;break;}
+                if(bond->order!=BondOrder::Double)continue;
+                auto target=bond->beginAtom==id?bond->endAtom:bond->beginAtom;
+                std::set<ObjectId> seen{id};std::vector<ObjectId> pending{id};
+                for(size_t j=0;j<pending.size()&&!seen.count(target);++j)for(auto edge:doc.incidentBonds(pending[j])){
+                    if(edge==bid)continue;auto b=doc.bonds().alive(edge);auto peer=b->beginAtom==pending[j]?b->endAtom:b->beginAtom;
+                    if(seen.insert(peer).second)pending.push_back(peer);
+                }
+                if(seen.count(target)){ringCharge=true;break;}
+            }
             if((!label.empty()&&label!=element&&!hydride)||attributes.findValue("studio.nickname.fragment")||
-               (sem.nodeType!=uint8_t(NodeType::Element)&&!(atom->element==6&&label.empty()&&sem.nodeType==uint8_t(NodeType::Query)))||sem.aromatic)
+               (sem.nodeType!=uint8_t(NodeType::Element)&&!(atom->element==6&&label.empty()&&sem.nodeType==uint8_t(NodeType::Query)))||(radical&&sem.aromatic))
                 return CommandResult::fail(ErrorCode::InvalidArgument,"请选择明确的非芳香原子。");
             const int nextCharge=radical?0:state;
             const int nextRadical=radical?int(Radical::Doublet):0;
             if(sem.charge!=nextCharge||sem.radical!=nextRadical){
-                if(!sem.charge&&!sem.radical){
+                if(!sem.charge&&!sem.radical&&!ringCharge){
                     chemistry::AtomEnvironment env;env.element=atom->element;env.explicitHydrogens=sem.implicitHydrogens;
                     ObjectId explicitH=kInvalidObjectId;
                     for(auto bid:doc.incidentBonds(id)){

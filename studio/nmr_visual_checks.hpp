@@ -33,6 +33,23 @@ static void nmrVisualCheck(const std::string& dir){
     };
     HDC dc=GetDC(h);RECT client;GetClientRect(h,&client);Bitmap* retained=nullptr;
     ShowWindow(h,SW_SHOWNOACTIVATE);
+    UpdateWindow(h);
+    nmr.resetChart();
+    auto beforeBurst=nmr.chartFrames;
+    for(int i=0;i<12;++i){
+        wheel(chart.X+chart.Width*.55,chart.Y+chart.Height*.5);
+        UpdateWindow(h);
+    }
+    require(nmr.wheelFramePending&&nmr.chartFrames==beforeBurst,"rapid wheel input coalesced");
+    require(std::abs(nmr.chartZoom-std::pow(1.25,12))<1e-8,"all wheel steps applied");
+    DWORD deadline=GetTickCount()+500;
+    while(nmr.wheelFramePending&&int(deadline-GetTickCount())>0){
+        MSG timer;
+        if(PeekMessageW(&timer,h,WM_TIMER,WM_TIMER,PM_REMOVE))DispatchMessageW(&timer);
+        else Sleep(1);
+    }
+    UpdateWindow(h);
+    require(!nmr.wheelFramePending&&nmr.chartFrames==beforeBurst+1,"final zoom frame presented");
     for(UINT scale:{96u,144u}){nmr.dpi=scale;
         for(int frame=0;frame<6;++frame){nmr.chartZoom=1+frame*.25;nmr.chartCenter=3;nmr.structureZoom=1+frame*.1;nmr.structurePan=Vec2(frame*4,-frame*2);
             nmr.paint(h,dc);require(nmr.paintBuffer!=nullptr,"completed offscreen frame");if(retained)require(retained==nmr.paintBuffer.get(),"same-size paint reuses buffer");retained=nmr.paintBuffer.get();

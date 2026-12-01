@@ -33,7 +33,7 @@ def image_uri(raw):
     return "data:image/jpeg;base64," + base64.b64encode(output.getvalue()).decode("ascii")
 
 
-def structure_label_evidence(path):
+def structure_label_evidence(path, color_spans=None):
     """Read printed atom/group labels independently of the chemical recognizer."""
     try:
         import cv2
@@ -44,7 +44,27 @@ def structure_label_evidence(path):
             factor = min(4, 1400 / max(source.size))
             size = tuple(max(1, round(side * factor)) for side in source.size)
             pixels = cv2.cvtColor(np.asarray(source.convert("RGB").resize(size, Image.Resampling.BILINEAR)), cv2.COLOR_RGB2BGR)
-        matches, _ = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)(pixels, use_cls=False)
+        reader = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+        matches, _ = reader(pixels, use_cls=False)
+        if color_spans is not None:
+            # A line may contain both black and coloured words. OCR just the
+            # chromatic ink so the resulting phrase has its own bounding box.
+            chroma = np.ptp(pixels, axis=2)
+            mask = chroma >= 55
+            if np.count_nonzero(mask) >= 16:
+                ink = np.where(mask, 0, 255).astype(np.uint8)
+                words, _ = reader(cv2.cvtColor(ink, cv2.COLOR_GRAY2BGR), use_cls=False)
+                for box, word, score in (words or [])[:100]:
+                    if score < .8 or not word.strip():
+                        continue
+                    region = np.zeros(mask.shape, np.uint8)
+                    cv2.fillConvexPoly(region, np.asarray(box, dtype=np.int32), 1)
+                    samples = pixels[(region != 0) & mask]
+                    if len(samples) < 8:
+                        continue
+                    contrast = np.ptp(samples, axis=1)
+                    b,g,r = np.median(samples[contrast >= np.percentile(contrast,75)], axis=0).astype(int)
+                    color_spans.append({"text":word.strip(),"color":f"#{r:02X}{g:02X}{b:02X}"})
         return [word.rstrip(".,，。") for _,word,score in (matches or []) if score >= .8][:100]
     except Exception:
         # Label OCR is optional in compact installations.

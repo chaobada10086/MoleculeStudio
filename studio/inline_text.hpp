@@ -125,8 +125,10 @@ struct InlineTextEditor {
         if(bag.findValue("studio.nickname.fragment")||bag.findValue("studio.hydrogens.manual")||bag.findValue("studio.label.text")||bag.findValue("studio.atom.runs"))return false;
         auto label=session->doc.atomLabel(a);return label.empty()||label=="C";
     }
+    bool manualCase=false;
     void begin(ObjectId t,ObjectId a,Vec2 p,bool atEnd=true,double wrap=0){
-        if(active&&!finish(true).ok())return;ImmAssociateContextEx(canvas,nullptr,IACE_DEFAULT);session->cancel();resizing=false;text=t;atom=a;anchor=p;widthLimit=a==kInvalidObjectId?wrap:0;
+        if(active&&!finish(true).ok())return;
+        manualCase=false;ImmAssociateContextEx(canvas,nullptr,IACE_DEFAULT);session->cancel();resizing=false;text=t;atom=a;anchor=p;widthLimit=a==kInvalidObjectId?wrap:0;
         composing=false;spacingFace.clear();measuredStyles.clear();ascentKey.clear();lineHeight=0;format=TextFormat();format.colorRGBA=session->graphicsColor;size=nextSize;family=nextFamily;format.flags=nextFlags;initial.clear();initialColors.clear();
         if(a!=kInvalidObjectId){format.colorRGBA=0x000000FFu;size=10;if(auto v=session->doc.documentExtensions().findValue("studio.style.LabelSize"))size=std::atof(v->c_str());family=session->doc.defaultFont();if(auto f=session->doc.documentExtensions().findValue("studio.style.LabelFontName"))family=*f;anchor=session->doc.atoms().get(a)->position;TextRun r;r.fontName=family;r.size=size;r.utf8=session->doc.atomLabel(a);if(r.utf8.empty())r.utf8=core::elementSymbol(session->doc.atoms().get(a)->element);initial=studioatom::runs(session->doc,a);if(initial.empty())initial.push_back(r);if(blankStart(a))initial.clear();}
         else if(t!=kInvalidObjectId){auto r=session->doc.texts().get(t);anchor=r->position;size=r->size>0?r->size:size;format=r->format;family=format.fontName.empty()?session->doc.defaultFont():format.fontName;initial=session->doc.runs(t);}
@@ -313,8 +315,9 @@ struct InlineTextEditor {
     }
     std::vector<TextRun> runsBySelection(bool automatic=true){QuietEdit quiet(*this);POINT savedScroll={};studio_i18n::sendMessage(hwnd,EM_GETSCROLLPOS,0,(LPARAM)&savedScroll);auto w=value();auto autoItalic=automatic?automaticItalics(w):std::vector<uint8_t>();std::vector<TextRun> out;runColors.clear();CHARRANGE saved;studio_i18n::sendMessage(hwnd,EM_EXGETSEL,0,(LPARAM)&saved);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);for(size_t i=0;i<w.size();){size_t n=(w[i]>=0xD800&&w[i]<=0xDBFF&&i+1<w.size())?2:1;select(LONG(i),LONG(i+n));CHARFORMAT2W c={};c.cbSize=sizeof(c);studio_i18n::sendMessage(hwnd,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);TextRun r;r.utf8=w[i]==L'\r'?"\n":U(w.substr(i,n));r.fontName=U(c.szFaceName);r.size=c.yHeight/20.0;if(std::abs(r.size-size)<.06)r.size=0;r.flags=(c.dwEffects&CFE_BOLD?kBold:0)|(c.dwEffects&CFE_ITALIC?kItalic:0)|(c.dwEffects&CFE_UNDERLINE?kUnderline:0)|(c.dwEffects&CFE_SUBSCRIPT?kSubscript:0)|(c.dwEffects&CFE_SUPERSCRIPT?kSuperscript:0);if(i<autoItalic.size()&&autoItalic[i])r.flags|=kItalic;uint32_t color=(uint32_t(GetRValue(c.crTextColor))<<24)|(uint32_t(GetGValue(c.crTextColor))<<16)|(uint32_t(GetBValue(c.crTextColor))<<8)|255;if(!out.empty()&&runColors.back()==color&&out.back().flags==r.flags&&out.back().fontName==r.fontName&&out.back().size==r.size)out.back().utf8+=r.utf8;else{out.push_back(r);runColors.push_back(color);}i+=n;}studio_i18n::sendMessage(hwnd,EM_EXSETSEL,0,(LPARAM)&saved);studio_i18n::sendMessage(hwnd,EM_SETSCROLLPOS,0,(LPARAM)&savedScroll);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);return out;}
     Error finish(bool accept){if(!active||closing)return Error();closing=true;if(resizing)finishResize();if(host)host->textEditFinishing();
-        const bool autoLayout=chemcompletion::formulaLayout();
-        const bool diagramCaption=text!=kInvalidObjectId&&session->doc.extensions(ObjectRef(ObjectKind::Text,text)).findValue("pst.attr.InterpretChemically")&&*session->doc.extensions(ObjectRef(ObjectKind::Text,text)).findValue("pst.attr.InterpretChemically")=="no";
+        const bool keepCase=manualCase&&atom==kInvalidObjectId;
+        const bool autoLayout=chemcompletion::formulaLayout()&&!keepCase;
+        const bool diagramCaption=keepCase||(text!=kInvalidObjectId&&session->doc.extensions(ObjectRef(ObjectKind::Text,text)).findValue("pst.attr.InterpretChemically")&&*session->doc.extensions(ObjectRef(ObjectKind::Text,text)).findValue("pst.attr.InterpretChemically")=="no");
         const std::string previousPlain=atom!=kInvalidObjectId?session->doc.atomLabel(atom):text!=kInvalidObjectId?session->doc.plainText(text):std::string();
         std::vector<TextRun> originalRuns;std::string originalPlain,originalColors;
         if(accept&&autoLayout){originalRuns=runs(false);for(const auto& run:originalRuns)originalPlain+=run.utf8;std::ostringstream colors;for(auto color:runColors)colors<<color<<' ';originalColors=colors.str();}
@@ -330,7 +333,7 @@ struct InlineTextEditor {
             auto known=chemcompletion::knownSpelling(typedLabel);
             if(known.empty()||known==symbol)typedElement=elementNumber(symbol);
         }
-        if(typedElement)choice=elementSymbol(typedElement);
+        if(typedElement&&!keepCase)choice=elementSymbol(typedElement);
         auto ambiguity=chemcompletion::ambiguousGroups().find(choiceKey);
         bool sharedExact=typedElement&&ambiguity!=chemcompletion::ambiguousGroups().end()&&ambiguity->second.count(typedLabel)&&ambiguity->second.count("#"+typedLabel);
         if(accept&&!diagramCaption&&chemcompletion::enabled()&&ambiguity!=chemcompletion::ambiguousGroups().end()&&
@@ -454,6 +457,20 @@ struct InlineTextEditor {
     // for future captions: ChemDraw keeps the document's caption style as the
     // default and treats the edit as local formatting. Only choosing a format
     // with no editor open (style menu / combo box) updates nextFamily/nextSize.
+    bool changeSelectionCase(){
+        CHARRANGE selected={};SendMessageW(hwnd,EM_EXGETSEL,0,(LPARAM)&selected);
+        if(selected.cpMin>=selected.cpMax)return false;
+        IUnknown* ole=nullptr;
+        if(!SendMessageW(hwnd,EM_GETOLEINTERFACE,0,(LPARAM)&ole)||!ole)return false;
+        const IID iid={0x8CC497C0,0xA1DF,0x11CE,{0x80,0x98,0x00,0xAA,0x00,0x47,0xBE,0x5D}};
+        ITextDocument* doc=nullptr;HRESULT result=ole->QueryInterface(iid,(void**)&doc);ole->Release();
+        if(FAILED(result))return false;
+        ITextRange* range=nullptr;result=doc->Range(selected.cpMin,selected.cpMax,&range);doc->Release();
+        if(FAILED(result))return false;
+        result=range->ChangeCase(tomToggleCase);range->Release();
+        if(SUCCEEDED(result)){manualCase=true;noteContentChange();}
+        return SUCCEEDED(result);
+    }
     void setFont(const std::string& name,double points=0){if(!active){if(!name.empty())nextFamily=name;if(points>0)nextSize=points;return;}CHARFORMAT2W c={};c.cbSize=sizeof(c);if(!name.empty()){c.dwMask|=CFM_FACE;auto f=W(name);wcsncpy(c.szFaceName,f.c_str(),LF_FACESIZE-1);}if(points>0){c.dwMask|=CFM_SIZE;c.yHeight=LONG(std::lround(points*20));}studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);applyCanvasLineSpacing();resize();if(host)host->textEditChanged();SetFocus(hwnd);}
     void toggle(int flag){if(!active)return;if(flag==kFormula){QuietEdit quiet(*this);CHARRANGE selection;studio_i18n::sendMessage(hwnd,EM_EXGETSEL,0,(LPARAM)&selection);auto text=value();LONG begin=selection.cpMin,end=selection.cpMax;if(begin==end){begin=0;end=LONG(text.size());}bool afterAtom=false;studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);for(LONG i=begin;i<end&&i<LONG(text.size());i++){wchar_t ch=text[i];select(i,i+1);CHARFORMAT2W f={};f.cbSize=sizeof(f);f.dwMask=CFM_SUBSCRIPT|CFM_SUPERSCRIPT;LONG first=i;while(first>0&&text[first-1]>=L'0'&&text[first-1]<=L'9')--first;bool rIndex=first>0&&text[first-1]==L'R'&&(first<2||!iswalpha(text[first-2]));f.dwEffects=(ch>=L'0'&&ch<=L'9'&&afterAtom)?(rIndex?CFE_SUPERSCRIPT:CFE_SUBSCRIPT):0;studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&f);if((ch>=L'A'&&ch<=L'Z')||(ch>=L'a'&&ch<=L'z')||ch==L')'||ch==L']')afterAtom=true;else if(!(ch>=L'0'&&ch<=L'9'))afterAtom=false;}studio_i18n::sendMessage(hwnd,EM_EXSETSEL,0,(LPARAM)&selection);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);resize();if(host)host->textEditChanged();SetFocus(hwnd);return;}CHARFORMAT2W c={};c.cbSize=sizeof(c);studio_i18n::sendMessage(hwnd,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);DWORD mask=flag==kBold?CFM_BOLD:flag==kItalic?CFM_ITALIC:flag==kUnderline?CFM_UNDERLINE:flag==kSubscript?CFM_SUBSCRIPT:CFM_SUPERSCRIPT;DWORD effect=flag==kBold?CFE_BOLD:flag==kItalic?CFE_ITALIC:flag==kUnderline?CFE_UNDERLINE:flag==kSubscript?CFE_SUBSCRIPT:CFE_SUPERSCRIPT;c.dwMask=mask;c.dwEffects=(c.dwEffects&effect)?0:effect;studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);applyCanvasLineSpacing();resize();if(host)host->textEditChanged();SetFocus(hwnd);}
     void align(int value){
@@ -477,6 +494,7 @@ struct InlineTextEditor {
         // Space is text, never a shortcut: with a caption open it must insert a
         // space and keep the editor alive even when a row binds VK_SPACE
         // (shortcut_config.hpp marquee / keymap_data.hpp Generic " ").
+        if(m==WM_KEYDOWN&&w==VK_F3&&GetKeyState(VK_SHIFT)<0&&!self->composing&&self->changeSelectionCase())return 0;
         if((m==WM_KEYDOWN||m==WM_SYSKEYDOWN)&&w!=VK_SPACE&&w!=VK_PROCESSKEY&&w!=VK_SHIFT&&w!=VK_CONTROL&&w!=VK_MENU&&(GetKeyState(VK_CONTROL)<0||GetKeyState(VK_MENU)<0||(w>=VK_F1&&w<=VK_F24))&&!self->composing&&self->shortcut&&self->shortcut(m,w))return 0;
         // While typing, the left/right edge of the box resizes the wrap width,
         // exactly like dragging a text box in presentation software: the text

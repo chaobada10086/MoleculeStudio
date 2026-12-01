@@ -2,6 +2,7 @@
 #include "engine/sprout_layout.hpp"
 #include "next/core/commands.hpp"
 #include <memory>
+#include "kekule_single.hpp"
 
 namespace studio { namespace rapid_sprout {
 using namespace r62;using namespace core;
@@ -18,7 +19,7 @@ struct State {
     }
 };
 struct Placement {bool arranged=false;std::vector<Vec2> positions;};
-inline bool plainSingle(const BondRecord& b){return b.order==BondOrder::Single&&b.semantics==BondSemantics::Normal&&b.display==BondDisplay::Normal&&b.stereo==BondStereo::None;}
+inline bool plainSingle(const Document& d,const BondRecord& b){return b.order==BondOrder::Single&&(b.semantics==BondSemantics::Normal||reducedKekuleSingle(d,b))&&b.display==BondDisplay::Normal&&b.stereo==BondStereo::None;}
 // Reflow only leaves created by this burst. Everything predating it is a frame.
 inline Placement arrange(const Document& d,ObjectId host,const std::vector<ObjectId>& recent){
     Placement result;const auto* center=d.atoms().alive(host);
@@ -29,7 +30,7 @@ inline Placement arrange(const Document& d,ObjectId host,const std::vector<Objec
     std::set<ObjectId> movable(recent.begin(),recent.end());if(movable.size()!=recent.size())return result;
     std::vector<double> fixed;Vec2 inward;
     for(auto bid:d.incidentBonds(host)){
-        const auto& b=*d.bonds().alive(bid);if(!plainSingle(b))return result;
+        const auto& b=*d.bonds().alive(bid);if(!plainSingle(d,b))return result;
         auto other=b.beginAtom==host?b.endAtom:b.beginAtom;
         if(!movable.count(other)){auto v=d.atoms().alive(other)->position-center->position;double span=length(v);if(span<1e-8)return result;inward=inward+v*(1./span);fixed.push_back(angleOf(v));}
     }

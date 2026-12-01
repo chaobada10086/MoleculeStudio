@@ -29,7 +29,7 @@ Error App::applyTextColor(uint32_t color){
         CHARFORMAT2W f={};f.cbSize=sizeof(f);f.dwMask=CFM_COLOR;
         f.crTextColor=RGB((color>>24)&255,(color>>16)&255,(color>>8)&255);
         studio_i18n::sendMessage(edit,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&f);
-        textEditor.format.colorRGBA=color;textEditor.resize();SetFocus(edit);invalidate(false);return Error();
+        if(textEditor.value().empty())textEditor.format.colorRGBA=color; textEditor.resize();SetFocus(edit);invalidate(false);return Error();
     }
     std::vector<ObjectRef> refs;for(auto ref:studioio::expanded(s.doc,s.selected))if(graphic_style::supported(ref.kind))refs.push_back(ref);
     if(refs.empty()){s.graphicsColor=color;invalidate();return Error();}
@@ -41,6 +41,7 @@ Error App::applyTextColor(uint32_t color){
 }
 
 Error App::applyGraphicsStyle(double width,uint32_t color,bool setWidth,bool setColor){
+    if(textEditor.active&&setColor&&!setWidth)return applyTextColor(color);
     if(setWidth&&(!std::isfinite(width)||width<0||width>12))return Error(ErrorCode::InvalidArgument,"线宽须在 0 到 12 磅之间");
     std::vector<ObjectRef> refs;for(auto ref:studioio::expanded(s.doc,s.selected))if((setColor&&graphic_style::supported(ref.kind))||(setWidth&&graphic_style::supportsWidth(ref.kind)))refs.push_back(ref);
     if(!refs.empty()){

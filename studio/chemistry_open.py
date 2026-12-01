@@ -2,6 +2,7 @@
 from pathlib import Path
 import ast
 import collections
+import itertools
 import math
 import json
 import tempfile
@@ -30,12 +31,70 @@ def java(jar, args, text=None):
     return result.stdout
 
 
+def ring_name_stereo(name):
+    """Resolve numbered tetrahedral descriptors using OPSIN's parent locants."""
+    from rdkit.Chem import rdCIPLabeler
+
+    match = re.fullmatch(r'\(([1-9]\d*[RSrs](?:,[1-9]\d*[RSrs]){0,7})\)-(.+)', name)
+    if not match:
+        return None
+    descriptors, parent = match.groups()
+    tagged = java('opsin.jar', ['-oextendedsmi'], parent + '\n').strip()
+    if not tagged or '\n' in tagged:
+        return None
+    base = Chem.MolFromSmiles(tagged)
+    if base is None or base.GetRingInfo().NumRings() != 1:
+        return None
+
+    centers = []
+    for item in descriptors.split(','):
+        locant, code = item[:-1], item[-1]
+        atoms = [a for a in base.GetAtoms() if a.HasProp('molFileValue')
+                 and a.GetProp('molFileValue') == locant]
+        # OPSIN gives each alkyl branch its own local numbering (even methyl
+        # has a '1'). Leading stereodescriptors of a cycloalkane parent refer
+        # to the ring; nested substituent descriptors have their own scope.
+        if len(atoms) > 1 and re.search(
+                r'cyclo(?:prop|but|pent|hex|hept|oct|non|dec)ane(?:-\d+-carboxylic acid)?$',
+                parent, re.IGNORECASE):
+            atoms = [atom for atom in atoms if atom.IsInRing()]
+        if len(atoms) != 1:
+            return None
+        atom = atoms[0]
+        if (not atom.IsInRing() or atom.GetAtomicNum() != 6 or atom.GetTotalDegree() != 4
+                or atom.GetChiralTag() != Chem.ChiralType.CHI_UNSPECIFIED):
+            return None
+        centers.append((atom.GetIdx(), code))
+    if len({idx for idx, _ in centers}) != len(centers):
+        return None
+
+    result = None
+    tags = (Chem.ChiralType.CHI_TETRAHEDRAL_CCW, Chem.ChiralType.CHI_TETRAHEDRAL_CW)
+    for choices in itertools.product(tags, repeat=len(centers)):
+        candidate = Chem.Mol(base)
+        for (idx, _), tag in zip(centers, choices):
+            candidate.GetAtomWithIdx(idx).SetChiralTag(tag)
+        for atom in candidate.GetAtoms():
+            atom.ClearProp('_CIPCode')
+        rdCIPLabeler.AssignCIPLabels(candidate)
+        if not all(candidate.GetAtomWithIdx(idx).HasProp('_CIPCode')
+                   and candidate.GetAtomWithIdx(idx).GetProp('_CIPCode') == code
+                   for idx, code in centers):
+            continue
+        if result is not None and identity(candidate) != identity(result):
+            return None
+        result = candidate
+    return result
+
+
 def name_molecule(name):
     if not name.strip() or len(name) > 6000 or '\n' in name.strip() or '\r' in name.strip():
         raise ValueError('请输入单个英文系统名称或 OPSIN 支持的常用名称')
     output = java('opsin.jar', ['-osmi'], name.strip() + '\n')
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     mol = Chem.MolFromSmiles(lines[0]) if len(lines) == 1 else None
+    if mol is None:
+        mol = ring_name_stereo(name.strip())
     if mol is None:
         raise ValueError('OPSIN 无法解析该名称，请检查英文命名、括号、位次和立体描述符')
     return mol
@@ -307,12 +366,37 @@ def identity(mol):
     return Chem.MolToSmiles(Chem.RemoveHs(mol), canonical=True, isomericSmiles=True)
 
 
+def local_reference_name(mol):
+    """Recover a catalog name only for an exact stereochemical identity."""
+    target = identity(mol)
+    for path in sorted((BASE / 'ai_plugins' / 'fixtures').glob('*.json')):
+        try:
+            data = json.loads(path.read_text(encoding='utf-8-sig'))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get('matches'), list):
+            continue
+        for record in data['matches']:
+            if not isinstance(record, dict):
+                continue
+            name, smiles = record.get('iupac'), record.get('smiles')
+            if not isinstance(name, str) or not name.strip() or not isinstance(smiles, str):
+                continue
+            reference = Chem.MolFromSmiles(smiles)
+            if reference is not None and identity(reference) == target:
+                return name.strip()
+    return None
+
+
 def systematic_name(mol):
     from nispo import mol_to_iupac
-    name = mol_to_iupac(mol)
+    name = mol_to_iupac(mol) or local_reference_name(mol)
     if not name:
-        raise ValueError('NISPO 暂不能为此结构生成系统名称')
-    recovered = name_molecule(name)
+        raise ValueError('本地命名引擎未返回系统名称，参考库中也未找到立体结构完全匹配的记录')
+    try:
+        recovered = name_molecule(name)
+    except ValueError as exc:
+        raise ValueError(f"已生成候选名称 {name}，但无法从名称验证原结构，请核对命名与立体构型") from exc
     if identity(recovered) != identity(mol):
         raise ValueError('生成的名称未通过 OPSIN 往返校验，已拒绝插入不一致的名称')
     return name
@@ -392,11 +476,16 @@ def to_cdxml(mol, explicit_hydrogens=False, preserve_coordinates=False, plain_un
             if atom.GetIsotope(): attrs['Isotope'] = str(atom.GetIsotope())
             if explicit_hydrogens or atom.GetAtomicNum() not in (1, 6) or atom.GetNumExplicitHs():
                 attrs['NumHydrogens'] = str(atom.GetTotalNumHs())
+            if atom.GetAtomicNum() == 0:
+                # CDXML represents this R group by node type and label alone.
+                del attrs['Element']
+                attrs['NodeType'] = 'GenericNickname'
             node = ET.SubElement(frag, 'n', attrs)
             if atom.GetAtomicNum() not in (1, 6):
                 text = ET.SubElement(node, 't')
                 hydrogens = atom.GetTotalNumHs()
-                label = atom.GetSymbol() + ('H' + (str(hydrogens) if hydrogens > 1 else '') if hydrogens else '')
+                symbol = atom.GetSymbol() if atom.GetAtomicNum() else 'R'
+                label = symbol + ('H' + (str(hydrogens) if hydrogens > 1 else '') if hydrogens else '')
                 ET.SubElement(text, 's', {'font': '3', 'size': '10', 'face': '96'}).text = label
         for bond in work.GetBonds():
             direction = bond.GetBondDir()
@@ -419,11 +508,12 @@ def to_cdxml(mol, explicit_hydrogens=False, preserve_coordinates=False, plain_un
     # two Y conventions, but accept ONLY a payload that round-trips to the input
     # stereochemistry.  This fixes false "stereo validation failed" errors on
     # crowded dienes/ring systems without ever accepting a different isomer.
+    has_placeholders = any(atom.GetAtomicNum()==0 for atom in mol.GetAtoms())
     for y_sign, swap_wedges in ((-1, False), (-1, True), (1, False), (1, True)):
         output = build(y_sign, swap_wedges)
         try:
             has_h_nodes = any(atom.GetAtomicNum()==1 for atom in mol.GetAtoms())
-            parsed = one_molecule(output, allow_disconnected=True, max_atoms=400, preserve_hydrogens=has_h_nodes)
+            parsed = one_molecule(output, allow_disconnected=True, allow_queries=has_placeholders, max_atoms=400, preserve_hydrogens=has_h_nodes)
             if has_h_nodes and parsed.GetNumAtoms()!=mol.GetNumAtoms():
                 raise ValueError("显式氢未通过 CDXML 往返校验")
             got = identity(parsed)
@@ -927,6 +1017,10 @@ def run(source, in_mime, out_mime, action):
     # to be checked after the generic "convert" branch, so a name was parsed as
     # CDXML and returned "syntax error" instead of a structure.
     if in_mime == 'chemical/x-name': return convert_molecule(name_molecule(source), out_mime)
+    if action.startswith('properties;'):
+        from physical_properties import predict
+        conditions = [float(value) for value in action.split(';')[1:]]
+        return predict(one_molecule(source, in_mime), *conditions)
     if action=='clean':return clean_structure(source)
     # Stereo annotation reads the drawn wedges/coordinates and returns R/S/E/Z
     # labels with the positions the app draws them at (document units).

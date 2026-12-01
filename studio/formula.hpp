@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/hydride_labels.hpp"
 #include "engine/diazo.hpp"
+#include "engine/inset_ring.hpp"
 #include "next/integration/session.hpp"
 #include "next/chemistry/valence.hpp"
 #include <queue>
@@ -9,6 +10,7 @@
 #include <sstream>
 #include "nickname_catalog.hpp"
 #include "bridge_catalog.hpp"
+#include "kekule_single.hpp"
 #include "compound_catalog.hpp"
 #include "nickname_expand.hpp"
 #include "next/persistence/persistence.hpp"
@@ -118,6 +120,8 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
     }catch(const std::exception& e){r.note=e.what();return r;}}
     r.atoms=seen.size();std::map<std::string,int> counts;double mass=0,exact=0;bool exactOk=true;int charge=0;
     for(auto id:texts){const auto* compound=compounddata::find(d.plainText(id));size_t heavy=0;if(!compound||!addFormulaText(compound->formula,counts,mass,heavy)){r.note="化合物分子式数据不可用";return r;}if(!addFormulaExact(compound->formula,exact))exactOk=false;int intrinsicCharge=0;formulaComposition(compound->formula,&intrinsicCharge);charge+=intrinsicCharge;r.atoms+=heavy;}
+    std::map<ObjectId,int> insetOrders;
+    for(auto id:seen)if(std::abs(int(d.atoms().alive(id)->semantics.charge))==1)studio_inset::dienylOrders(d,id,insetOrders);
     for(auto id:seen){const auto* a=d.atoms().alive(id);if(!a)continue;auto sem=a->semantics;const std::string label=d.atomLabel(id);
         if(d.incidentBonds(id).empty())if(const auto* ion=compounddata::ion(label,sem.charge)){
             size_t heavy=0;if(!addFormulaText(ion->formula,counts,mass,heavy)){r.note="离子分子式数据不可用";return r;}
@@ -138,9 +142,11 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
         bool countedCarbonRadical=sem.implicitHydrogens>=0&&sem.radical>=uint8_t(Radical::Singlet)&&sem.radical<=uint8_t(Radical::Triplet);
         if(sem.nodeType!=uint8_t(NodeType::Element)||(!label.empty()&&label!=core::elementSymbol(a->element)&&elementalH<0)||(sem.radical&&!countedCarbonRadical&&elementalH<0)){r.note="含未解析标签或未明确氢数的自由基，暂不计算";return r;}
         int sum=0,arom=0,degree=0;for(auto bid:d.incidentBonds(id)){auto b=d.bonds().alive(bid);if(!b)continue;++degree;
+            auto inset=insetOrders.find(bid);if(inset!=insetOrders.end()){sum+=inset->second;continue;}
             // The ring tool uses Kekule orders, with Aromatic semantics only
             // on the double edges. Those still contribute explicit valence 2.
             if(b->semantics==BondSemantics::Aromatic&&b->order==BondOrder::Double){sum+=2;continue;}
+            if(reducedKekuleSingle(d,*b)){++sum;continue;}
             if(b->order==BondOrder::Aromatic||b->semantics==BondSemantics::Aromatic){++arom;continue;}
             if(b->semantics==BondSemantics::Dative&&sem.implicitHydrogens>=0){sum+=int(b->order);continue;}
             if(b->semantics!=BondSemantics::Normal){r.note="含查询或特殊键，暂不计算";return r;}sum+=int(b->order);}
@@ -150,9 +156,9 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
             // alone cannot tell whether O- is an oxide (no H) or a hydroxide
             // (one H). Report it as unresolved instead of inventing hydrogens.
             if(sem.charge&&degree==0){r.note="带电结构需明确氢数";return r;}
-            if(arom){if(a->element!=6||arom<2||degree>3){r.note="芳香杂原子的氢数待确认";return r;}h=3-degree;}
+            if(arom){if(a->element!=6||arom<2||degree>3){r.note="芳香杂原子的氢数待确认";return r;}h=3-degree;if(std::abs(sem.charge)==1)h=std::max(0,h-1);}
             else {int val=a->element==6?4:a->element==7?3:a->element==8?2:a->element==16?(sum<=2?2:sum<=4?4:6):a->element==15?(sum<=3?3:5):(a->element==1||a->element==9||a->element==17||a->element==35||a->element==53)?1:-1;
-                if(sem.charge){if((a->element==7&&std::abs(sem.charge)==1)||(a->element==8&&std::abs(sem.charge)==1))val+=sem.charge;else{r.note="带电结构需明确氢数";return r;}}
+                if(sem.charge){if(a->element==6&&std::abs(sem.charge)==1)val=3;else if((a->element==7&&std::abs(sem.charge)==1)||(a->element==8&&std::abs(sem.charge)==1))val+=sem.charge;else{r.note="带电结构需明确氢数";return r;}}
                 if(val<0||sum>val){r.note="该元素的价态需确认";return r;}h=val-sum;
                 // Explicit hydrogen nodes never receive additional hydrogens.
                 if(a->element==1)h=0;

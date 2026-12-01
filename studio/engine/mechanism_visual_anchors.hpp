@@ -101,6 +101,7 @@ inline bool legacyAzideChargeOffset(const core::Document& doc,const core::AtomRe
     }return negatives==2&&positives==1;
 }
 inline core::Vec2 chargeMarkerCenter(const core::Document& doc,const core::AtomRecord& atom,double em,const text::RichLayout* label){
+    core::Vec2 ringCenter;if(integration::molecular::insetChargeCenter(doc,atom.id,&ringCenter))return ringCenter;
     core::Vec2 legacy;if(legacyAzideChargeOffset(doc,atom,&legacy))return atom.position+legacy*em;
     const bool left=integration::molecular::automaticChargeOnLeft(doc,atom);
     auto center=atom.position+core::Vec2((left?-1.:1.)*em*.48,-em*.48);

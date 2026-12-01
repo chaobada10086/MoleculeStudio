@@ -18,6 +18,65 @@ struct ClipboardFixture {
 };
 void App::settingsAiCheck(const std::string& dir){
     auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    if(std::getenv("MOLECULE_STUDIO_DOCK_DISPLAY_CHECK")){
+        ai.storageOverride=W(dir+"/ai");CreateDirectoryW(ai.storageOverride.c_str(),nullptr);
+        showAI();ai.set(711,"停靠布局测试");ai.set(723,"模型 · very-long-model-identifier-for-layout-testing");
+        ai.set(709,"已附加图片：剪贴板图片");ai.set(715,"正在修正反应式绘图参数…");ai.set(729,"耗时 1:16");
+        ai.toggleDock();require(ai.docked&&GetParent(ai.hwnd)==h,"dock attached");
+        for(double dpi:{1.,1.5,2.}){
+            ai.dockScale=float(dpi);ai.updateFont();MoveWindow(ai.hwnd,0,0,int(312*dpi),int(620*dpi),TRUE);ai.layout();
+            auto ctl=[&](int id){RECT r;GetWindowRect(GetDlgItem(ai.hwnd,id),&r);MapWindowPoints(nullptr,ai.hwnd,(POINT*)&r,2);return r;};
+            auto model=ctl(723),dock=ctl(721),hint=ctl(709),input=ctl(711),status=ctl(715),elapsed=ctl(729);
+            require(model.right<=dock.left&&hint.bottom<=input.top&&status.right<=elapsed.left,"dock rows fit");
+            require((GetWindowLongPtrW(GetDlgItem(ai.hwnd,723),GWL_STYLE)&SS_ENDELLIPSIS)!=0,"single-line model label");
+            HDC dc=GetDC(ai.hwnd);auto color=studio_ui::background();
+            for(int id:{723,709,719,715,729}){
+                auto brush=SendMessageW(ai.hwnd,WM_CTLCOLORSTATIC,(WPARAM)dc,(LPARAM)GetDlgItem(ai.hwnd,id));
+                require(brush&&GetBkColor(dc)==RGB(color.GetR(),color.GetG(),color.GetB()),"native controls use pane background");
+            }
+            ReleaseDC(ai.hwnd,dc);
+        }
+        ShowWindow(h,SW_RESTORE);SendMessageW(h,WM_ENTERSIZEMOVE,0,0);
+        for(int step:{0,1,2,1,0}){
+            SetWindowPos(h,nullptr,0,0,int((860+step*160)*scale),int((550+step*90)*scale),SWP_NOMOVE|SWP_NOZORDER);
+            SendMessageW(h,WM_TIMER,71,0);RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+            RECT dock,canvasBounds,chatBox,input,attachment;GetWindowRect(ai.hwnd,&dock);GetWindowRect(canvas,&canvasBounds);
+            GetWindowRect(GetDlgItem(ai.hwnd,730),&chatBox);GetWindowRect(GetDlgItem(ai.hwnd,711),&input);GetWindowRect(GetDlgItem(ai.hwnd,709),&attachment);
+            require(canvasBounds.right<=dock.left&&chatBox.top>=dock.top&&chatBox.bottom<=attachment.top&&attachment.bottom<=input.top&&input.right<=dock.right,"dock and canvas after live parent resizing");
+        }
+        SendMessageW(h,WM_EXITSIZEMOVE,0,0);
+        ai.toggleDock();require(!ai.docked&&ai.get(711)=="停靠布局测试","undock retains draft");s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
+    if(std::getenv("MOLECULE_STUDIO_NAV_TIMING")){
+        showSettings(0);auto& sw=settingsWindow;
+        auto draft=L"19.25";sw.set(910,draft);
+        std::ofstream samples(dir+"/navigation.csv");samples<<"round,page,ms,select_ms,paint_ms\n";
+        for(int round=0;round<10;++round)for(int id:{5,1,10,0,9,7,4,3,8,2}){
+            auto start=std::chrono::steady_clock::now();
+            SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(810+id,BN_CLICKED),0);
+            auto selected=std::chrono::steady_clock::now();RedrawWindow(sw.hwnd,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+            samples<<round<<','<<id<<','<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()<<','<<std::chrono::duration<double,std::milli>(selected-start).count()<<','<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-selected).count()<<'\n';
+            require(sw.category==id,"selected page is current");
+            for(int ctl=910;ctl<=sw.kLastControl;++ctl){
+                auto child=GetDlgItem(sw.hwnd,ctl);if(child&&sw.group(ctl)>=0)require(bool(IsWindowVisible(child))==(sw.group(ctl)==id),"exclusive page visibility");
+            }
+        }
+        require(sw.text(910)==draft,"navigation retains settings draft");
+        sw.select(5);sw.set(968,L"SO4");SendMessageW(sw.hwnd,WM_TIMER,2,0);
+        require(!sw.completionNames.empty(),"completion search after rapid switches");
+        sw.set(968,L"t bu");SendMessageW(sw.hwnd,WM_TIMER,2,0);auto list=GetDlgItem(sw.hwnd,961);
+        require(!sw.completionKeys.empty()&&sw.completionKeys.front()=="tbu","filtered checkbox key");
+        ListView_SetItemState(list,0,LVIS_FOCUSED|LVIS_SELECTED,LVIS_FOCUSED|LVIS_SELECTED);
+        bool enabled=sw.completionRows.front().entry.enabled;
+        SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
+        require(sw.completionRows.front().entry.enabled!=enabled,"virtual checkbox keyboard toggle");
+        RECT box={};ListView_GetItemRect(list,0,&box,LVIR_BOUNDS);
+        POINT check={};bool found=false;
+        for(int x=box.left;x<box.right&&!found;++x){LVHITTESTINFO hit={};hit.pt={x,(box.top+box.bottom)/2};found=ListView_HitTest(list,&hit)==0&&(hit.flags&LVHT_ONITEMSTATEICON);if(found)check=hit.pt;}
+        require(found,"virtual checkbox hit target");SendMessageW(list,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(check.x,check.y));SendMessageW(list,WM_LBUTTONUP,0,MAKELPARAM(check.x,check.y));
+        require(sw.completionRows.front().entry.enabled==enabled,"virtual checkbox mouse toggle");
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
     if(std::getenv("MOLECULE_STUDIO_UPDATE_VERSION_CHECK")){
         showSettings(8);
         auto& sw=settingsWindow;
@@ -266,7 +325,7 @@ void App::settingsAiCheck(const std::string& dir){
         require(rows>0&&size_t(rows)==chemcompletion::list().size(),"completion list is populated from the dictionary");
         settingsWindow.set(968,L"Boc");settingsWindow.fillCompletion();require(int(SendMessageW(list,LVM_GETITEMCOUNT,0,0))>0&&int(SendMessageW(list,LVM_GETITEMCOUNT,0,0))<rows,"search filters abbreviations");settingsWindow.set(968,L"");settingsWindow.fillCompletion();
         auto entries=chemcompletion::list();auto sample=entries.front();
-        ListView_SetCheckState(list,0,sample.enabled?FALSE:TRUE);
+        ListView_SetItemState(list,0,LVIS_FOCUSED,LVIS_FOCUSED);SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
         NMLISTVIEW view={};view.hdr.hwndFrom=list;view.hdr.idFrom=961;view.hdr.code=LVN_ITEMCHANGED;view.iItem=0;view.uChanged=LVIF_STATE;
         SendMessageW(settingsWindow.hwnd,WM_NOTIFY,961,(LPARAM)&view);
         bool switched=false;for(const auto& entry:chemcompletion::list())if(entry.key==sample.key)switched=entry.enabled==!sample.enabled;
@@ -290,7 +349,7 @@ void App::settingsAiCheck(const std::string& dir){
             require(formulaRow&&settingsWindow.text(802).find(L"公式")!=std::wstring::npos,"SO4 exposes formula scope and explanation");
             query(L"t bu");require(!settingsWindow.completionKeys.empty()&&settingsWindow.completionKeys[0]=="tbu","normalized filtered row keeps correct checkbox key");
             bool original=true;for(auto e:chemcompletion::list())if(e.key=="tbu")original=e.enabled;
-            auto disabled=chemcompletion::state().disabled;ListView_SetCheckState(list,0,original?FALSE:TRUE);
+            auto disabled=chemcompletion::state().disabled;ListView_SetItemState(list,0,LVIS_FOCUSED,LVIS_FOCUSED);SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
             require((chemcompletion::state().disabled.count("tbu")!=0)==original,"filtered checkbox toggles matching abbreviation");require(chemcompletion::setEnabled("tbu",original),"restore checkbox state");require(chemcompletion::state().disabled==disabled,"other keys untouched");
             query(L"zzzzzzzzzzzzzzzz");require(settingsWindow.completionKeys.empty()&&settingsWindow.text(802).find(L"没有匹配")!=std::wstring::npos,"empty search explains no match");query(L"");
             std::ofstream(dir+"/fuzzy-ui-checks.json")<<"{\"passed\":true,\"so4_visible\":true,\"formula_no_checkbox\":true,\"filtered_checkbox_identity\":true,\"no_match_explanation\":true}";

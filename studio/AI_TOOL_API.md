@@ -1,7 +1,7 @@
 # MoleculeStudio AI 绘图工具（当前版）
 
 适配 MoleculeStudio 0.95，绘图增强插件 1.9.0，更新于 2026-11-18。
-基础工具 34 个，插件工具 24 个，合计 58 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
+基础工具 38 个，插件工具 24 个，合计 62 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
 
 ## 使用流程
 
@@ -43,6 +43,10 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 
 | 函数 | 用途 |
 |---|---|
+| `attach_fragment` | 在已有原子上直接接入一个新支链或环状取代基，优先于整分子重画。smiles 用 * 标记骨架，如 *c1ccccc1；refs 省略使用选中的原子。 |
+| `edit_structure` | 原位编辑已有分子。element/sprout/insert 传元素符号 element；charge/isotope/order 传整数 value；connect/close_ring 传两个原子；delete_atom 删除原子及其关联键；break/open_ring 删除键；wedge/hash/plain 设置单键样式。refs 省略时使用选区。 |
+| `replace_fragment` | 原位替换单连接取代基。old 与 new 为带一个 * 的 SMILES；old 为空表示替换选中的支链。anchor 可限制保留端的元素，target 为 auto/document/selection/molecule 引用，multiple 控制是否同时替换所有匹配。 |
+| `extend_methyl` | 在已有画布上把指定元素直接连接的甲基延长为乙基。先 inspect_document 确认范围，target 为 auto、document、selection 或已有 molecule 引用。附件只作参考。 |
 | `correct_coordination_candidate` | 依据用户原图核对当前 OCSR 候选并提交。只填需要修改的项目，编号从1开始。atom_edits 每项为 '编号 标签 电荷 孤对数'，显式碳写 [C]；bond_edits 每项为 '起点 终点 键级'，方向按供体到受体，键级 1/2/3/dative，删除写 remove。 |
 | `trace_coordination_structure` | 按已查看的文献结构逐个原子描绘有机分子或配合物。atoms 逐项写 '符号 x y [形式电荷 [孤对数]]'，显式碳写 [C]。包括隐式碳顶点和缩写，每条 bonds 写 '起点编号 终点编号 键级 [样式]'。编号从1开始，键级1/2/3/dative，配位键从供体指向受体。单键可附 wedge（实楔）、hash（虚楔）或 bold（粗键）；楔尖在起点。保持原图比例，普通键长约30。 |
 | `lookup_compound` | 联网查询 PubChem 化合物结构，使用英文名称或 CAS 号。返回 CID、分子式、立体 SMILES、来源。 |
@@ -51,7 +55,7 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 | `set_page_layout` | 调整当前文档的纸张尺寸、方向和拼接张数。宽高单位 mm；省略的参数保持当前值。 |
 | `draw_shape` | 绘制基本图形。x,y 为左上角，x2,y2 为右下角；直线则是两端。 |
 | `draw_arrow` | 绘制箭头。机理箭头优先指定 source 和 target 的原子或键引用；坐标靠近分子时会吸附至端点。 |
-| `add_text` | 添加文字标签，x,y 是文字基线位置。 |
+| `add_text` | 添加文字标签，x,y 是文字基线位置。文字可用 b、i、u、sub、sup 成对尖括号标签混排。 |
 | `recognize_and_draw_structure` | 调用本地图片转结构识别本轮附件中的图片/PDF选区，将结果暂存为可编辑结构；返回原子、键、置信度及立体校验警告。需要对照原图核对，勿把置信度当正确率。 |
 | `detect_structure_regions` | 自动检测本轮附件中的PDF页或图片上的候选化学结构区域。返回每个区域的 [左,上,宽,高] 0–1 坐标、像素框、评分、路径数和预览图路径；用于整页/多条合成路线，不需要凭肉眼猜 crop。 |
 | `recognize_regions` | 批量识别指定区域或自动检测到的全部结构；默认只把通过本地质量门的结构按网格暂存到画布。regions 省略时先自动检测。返回每个区域的结果、置信度和警告。 |
@@ -71,7 +75,7 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 | `transform_objects` | 以匹配对象的中心旋转和等比缩放；正角顺时针。保留化学连接与立体化学。 |
 | `duplicate_objects` | 复制对象并平移，返回新引用；保留原对象与格式。复制分子请用 molecule 引用。 |
 | `delete_objects` | 删除明确要求移除的对象，可撤销。删除原子同时删除连接它的键。 |
-| `edit_text` | 修改现有文字内容、字号、字体、粗体、斜体和颜色；自动限于 text 类型，未指定属性保持原样。 |
+| `edit_text` | 修改文字。局部调色或格式必须用 substring 指定原文词组，保留同一文字对象和其它字的样式；例如 substring=Cyan LEDs、color=#00AABB。occurrence 指定第几次出现，默认首次。letter_case 可转换片段大小写。text 支持局部 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<sub>下标</sub>、<sup>上标</sup> 与字面连字符；自动限于 text 类型，未指定属性保持原样。 |
 | `arrange_objects` | 按 refs 的顺序将独立分子/图形/文字横排或竖排，gap 为包围盒之间的间距；x,y 为第一项左边/顶部的位置和排列中心线。 |
 | `draw_path` | 绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。返回可继续编辑的引用。 |
 | `draw_curve` | 绘制可编辑的平滑二次贝塞尔曲线。points 依次为起点、控制点、终点，继续追加控制点和终点。可设置线宽、颜色或闭合填充。 |

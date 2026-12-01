@@ -104,6 +104,23 @@ void App::graphicStyleCheck(const std::string& dir){
     std::ofstream(dir+"/visible-format-checks.json")<<"{\"independent_width_color_controls\":true,\"width_value\":\"0.75 磅\",\"color_name\":\"蓝色\",\"custom_hex\":true}";
     std::ofstream(dir+"/graphic-style-checks.json")<<"{\"default_black\":true,\"future_objects\":true,\"arrow_shape_curve_bracket\":true,\"mixed_selection\":true,\"atoms_recolored\":true,\"undo_redo\":true,\"native_roundtrip\":true,\"cdxml_arrow_width\":true}";
     s.selected.clear();s.graphicsColor=0x000000FFu;
+    {
+        auto id=ObjectId(s.doc.texts().size());
+        textEditor.begin(kInvalidObjectId,kInvalidObjectId,Vec2(300,300));
+        SendMessageW(edit,EM_REPLACESEL,FALSE,(LPARAM)L"24 h, cyan LEDs, rt");
+        textEditor.select(6,10);
+        require(textEditor.changeSelectionCase()&&textEditor.value()==L"24 h, CYAN LEDs, rt","case change stays within selection");
+        textEditor.select(6,15);
+        switchTab(0);
+        require(textEditor.active,"tab change preserves editor");
+        textEditor.setFont("Arial",16);textEditor.toggle(kBold);textEditor.toggle(kItalic);
+        require(applyGraphicsStyle(0,0x00B8C8FFu,false,true).ok(),"palette formats inline selection");
+        require(textEditor.finish(true).ok(),"commit selected span");
+        const auto& runs=s.doc.runs(id);
+        require(runs.size()==3&&runs[1].utf8=="CYAN LEDs"&&runs[1].size==16&&(runs[1].flags&(kBold|kItalic))==(kBold|kItalic),"local font and style persisted");
+        auto colors=s.doc.extensions(ObjectRef(ObjectKind::Text,id)).findValue("studio.text.colors");
+        require(colors&&*colors=="255 12110079 255 ","local color persisted");
+    }
     ObjectId colored=ObjectId(s.doc.texts().size());textEditor.begin(kInvalidObjectId,kInvalidObjectId,Vec2(400,300));
     studio_i18n::sendMessage(edit,EM_REPLACESEL,FALSE,(LPARAM)L"ABCD");textEditor.select(0,2);
     require(applyTextColor(0xDC1E1EFFu).ok(),"ribbon color applies to selected characters");

@@ -26,7 +26,7 @@ std::vector<Group> makeExpandedTools(bool text){
         // a card, and this action must stay visible without opening a menu.
         group("文字整理");result.back().items.push_back(Button("text.tidy","文字整理","formula","@textTidy"));result.back().items.push_back(Button("text.autoLayout","自动排版","formula","@autoTextLayout"));
         group("段落对齐");copy(4,"@textalign",0);copy(4,"@textalign",1);copy(4,"@textalign",2);copy(4,"@textalign",3);
-        group("剪贴板与撤销");copy(0,"@copy");copy(0,"@cut");copy(0,"@paste");copy(0,"@undo");copy(0,"@redo");
+        group("剪贴板与撤销");result.back().items.push_back(Button("text.copy","复制","copy","@copy"));result.back().items.push_back(Button("text.paste","粘贴","paste","@paste"));copy(0,"@undo");copy(0,"@redo");
     }else{
         group("图案");result.back().items.push_back(Button("graphics.shapes","插入图案","rect","@shapes"));result.back().items.push_back(Button("graphics.tlc","插入TLC板","table","chooseTLCPlateTool"));result.back().items.push_back(Button("graphics.fill","图案填充","shapeFill","@shapeFill"));result.back().items.push_back(Button("graphics.text","插入文字","font","chooseEdittingTool_Text"));
         group("基本图形");result.back().items.push_back(Button("graphics.ellipse","椭圆","oval","chooseDrawingTool_Oval_Hollow"));for(const char* command:{"chooseDrawingTool_Line","chooseDrawingTool_Circle_Hollow","chooseDrawingTool_Rectangle_Hollow","chooseDrawingTool_RoundRect_Hollow","chooseDrawingTool_Rectangle_Dashed","chooseDrawingTool_RoundRect_Dashed"})copy(3,command);
@@ -66,7 +66,7 @@ std::vector<Group> makeMechanismTools(){
  for(auto& button:charges.items)button.iconOnly=true;
  Group centers;centers.name="活性中心";centers.items={Button("mechanism.allene","插入连烯","allene","@allene"),Button("mechanism.carbene","插入卡宾","lonePair","@carbene")};
  Group next;next.name="生成产物";next.items={step.items.back(),Button("mechanism.transfer","下一步 + 质子转移","arrow","@mechanismTransfer"),Button("mechanism.deprotonate","下一步 − 质子","arrow","@mechanismDeprotonate")};step.items.pop_back();
- Group guides;guides.name="机理辅助";guides.items={Button("mechanism.virtualBond","待成键","virtualBond","@virtualBond"),Button("mechanism.transitionState","过渡态 [ ]‡","bracket","@transitionState")};
+ Group guides;guides.name="机理辅助";guides.items={Button("mechanism.virtualBond","待成键","virtualBond","@virtualBond"),Button("mechanism.transitionState","过渡态 [ ]‡","bracket","@transitionState"),Button("mechanism.insetDash","离域虚线","insetDash","@insetDash")};
  Group styles;styles.name="生成箭头";const char* names[]={"单向","可逆","可逆趋势向左","可逆趋势向右"};for(int i=0;i<4;++i){Button b("mechanism.generationStyle"+std::to_string(i),names[i],"arrow","@generationArrowStyle",i);b.iconOnly=true;styles.items.push_back(b);}
  Group cycle;cycle.name="催化循环";const char* cycleNames[]={"顺时针循环","逆时针循环","加入试剂","放出产物","金属与配体"};const char* icons[]={"oval","oval","arrow","arrow","inorganicReagents"};for(int i=0;i<5;++i)cycle.items.push_back(Button("catalytic."+std::to_string(i),cycleNames[i],icons[i],"@catalytic",i));
  return {arrows,guides,reagents,charges,centers,step,next,styles,cycle};

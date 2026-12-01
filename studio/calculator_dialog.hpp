@@ -144,15 +144,124 @@ struct CalculatorDialog {
         }
         moveCards();
     }
+    void propertyRow(HWND list,const std::wstring& label,const std::wstring& value=L""){
+        LVITEMW item={};
+        item.mask=LVIF_TEXT;
+        item.iItem=ListView_GetItemCount(list);
+        item.pszText=const_cast<wchar_t*>(label.c_str());
+        SendMessageW(list,LVM_INSERTITEMW,0,(LPARAM)&item);
+        item.iSubItem=1;
+        item.pszText=const_cast<wchar_t*>(value.c_str());
+        SendMessageW(list,LVM_SETITEMTEXTW,item.iItem,(LPARAM)&item);
+    }
+    int logDRow=-1,boilingRow=-1,pressureUnit=0;
+    bool convertingPressure=false;
+    struct PressureUnit {const wchar_t* name; double kPa;};
+    static const std::vector<PressureUnit>& pressureUnits(){
+        static const std::vector<PressureUnit> units={{L"kPa",1},{L"Pa",0.001},{L"hPa",0.1},{L"MPa",1000},
+            {L"mbar",0.1},{L"bar",100},{L"atm",101.325},{L"mmHg",0.133322387415},{L"Torr",101.325/760},{L"psi",6.894757293168}};
+        return units;
+    }
+    HWND propertyField(int id)const{return GetDlgItem(GetDlgItem(hwnd,723),id);}
+    static void propertyCell(HWND list,int row,int col,const std::wstring& value){
+        if(row<0)return;
+        LVITEMW item={};item.iSubItem=col;item.pszText=const_cast<wchar_t*>(value.c_str());
+        SendMessageW(list,LVM_SETITEMTEXTW,row,(LPARAM)&item);
+    }
+    void layoutPropertyInputs(){
+        HWND list=GetDlgItem(hwnd,723);
+        RECT client;GetClientRect(list,&client);
+        auto place=[&](int id,int row,int x,int width,bool dropdown=false){
+            HWND field=GetDlgItem(list,id);
+            RECT r={};
+            if(row<0||!ListView_GetItemRect(list,row,&r,LVIR_BOUNDS)||r.top<0||r.bottom>client.bottom){
+                ShowWindow(field,SW_HIDE);return;
+            }
+            int height=std::min(px(24),int(r.bottom-r.top));
+            SetWindowPos(field,HWND_TOP,px(x),r.top+(r.bottom-r.top-height)/2,px(width),dropdown?px(250):height,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        };
+        place(721,logDRow,497,70);place(722,logDRow,634,73);
+        place(730,boilingRow,497,70);place(733,boilingRow,570,62,true);place(732,boilingRow,634,73);
+    }
+    static LRESULT CALLBACK propertyListProc(HWND list,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
+        auto d=reinterpret_cast<CalculatorDialog*>(data);
+        if(m==WM_COMMAND)return SendMessageW(d->hwnd,m,w,l);
+        auto result=DefSubclassProc(list,m,w,l);
+        if(m==WM_VSCROLL||m==WM_MOUSEWHEEL||m==LVM_SCROLL||m==WM_SIZE||m==WM_KEYDOWN)d->layoutPropertyInputs();
+        return result;
+    }
+    void changePressureUnit(){
+        int next=selection(propertyField(733));
+        if(next<0||next==pressureUnit)return;
+        HWND input=propertyField(730);
+        double value=propertyInput(input)*pressureUnits()[pressureUnit].kPa/pressureUnits()[next].kPa;
+        pressureUnit=next;
+        if(!std::isfinite(value))return;
+        std::wostringstream formatted;formatted.imbue(std::locale::classic());formatted.precision(12);formatted<<value;
+        convertingPressure=true;set(input,formatted.str());convertingPressure=false;
+    }
+    static double propertyInput(HWND field){
+        auto input=text(field);
+        std::replace(input.begin(),input.end(),L',',L'.');
+        wchar_t* end=nullptr;
+        double value=wcstod(input.c_str(),&end);
+        return end!=input.c_str()&&!*end?value:NAN;
+    }
+    void predictProperties(){
+        if(activeTab!=2)return;
+        HWND report=GetDlgItem(hwnd,723);
+        logDRow=boilingRow=-1;layoutPropertyInputs();
+        ListView_DeleteAllItems(report);
+        int index=selection(massChoice);
+        if(index<0||size_t(index)>=rows.size()){propertyRow(report,studio_i18n::tr(L"请先绘制或选中结构"));return;}
+        double ph=propertyInput(propertyField(721)),pressure=propertyInput(propertyField(730))*pressureUnits()[pressureUnit].kPa;
+        bool validPh=std::isfinite(ph)&&ph>=0&&ph<=14;
+        bool validPressure=std::isfinite(pressure)&&pressure>0;
+        std::ostringstream action;
+        action.imbue(std::locale::classic());
+        action.precision(17);
+        action<<"properties;"<<(validPh?ph:7.4)<<';'<<(validPressure?pressure:10.0);
+        std::string xml,output;
+        auto error=studioio::exportXml(rows[index].preview->doc,&xml);
+        if(!error.ok()){propertyRow(report,W(error.message));return;}
+        if(!chemservice::run(hwnd,xml,"text/xml","text/plain",action.str(),&output)){propertyRow(report,W(output));return;}
+        std::istringstream lines(output);
+        for(std::string line;std::getline(lines,line);){
+            auto tab=line.find('\t');
+            if(tab==std::string::npos)continue;
+            if(line.compare(0,5,"logD ")==0){
+                logDRow=ListView_GetItemCount(report);
+                propertyRow(report,L"logD",validPh?W(line.substr(tab+1)):L"0 ≤ pH ≤ 14");
+                propertyCell(report,logDRow,2,L"pH");
+                continue;
+            }
+            if(line.substr(0,tab)=="指定压力沸点"){
+                boilingRow=ListView_GetItemCount(report);
+                auto value=W(line.substr(tab+1));
+                if(value==L"P ≥ Pc")value=studio_i18n::tr(L"达到估算临界压力");
+                propertyRow(report,studio_i18n::tr(L"指定压力沸点"),validPressure?value:L"P > 0");
+                propertyCell(report,boilingRow,2,studio_i18n::tr(L"绝对压力"));
+                continue;
+            }
+            auto label=W(line.substr(0,tab));
+            if(label==L"TPSA")label=L"极性表面积 (TPSA)";
+            else if(label==L"HBD / HBA")label=L"氢键供体 / 受体";
+            else if(label==L"Fraction C(sp³)")label=L"sp³ 碳比例";
+            propertyRow(report,studio_i18n::tr(label),W(line.substr(tab+1)));
+        }
+        layoutPropertyInputs();
+    }
     void createMassPage(){
         if(massPage)DestroyWindow(massPage);int index=selection(massChoice);mass.formula=index>=0&&size_t(index)<rows.size()?rows[size_t(index)].formula:Formula();
         massThumbnail.reset();if(index>=0&&size_t(index)<rows.size()){massThumbnail=std::make_shared<TemplateThumbnail>(rows[size_t(index)].preview);massThumbnail->maxBondPixels=64*dpi;}
-        mass.hostDpi=dpi;massPage=mass.createPage(hwnd);SetWindowPos(massPage,0,px(12),px(52),px(750),px(505),SWP_NOZORDER);ShowWindow(massPage,activeTab?SW_SHOW:SW_HIDE);if(massPreview)InvalidateRect(massPreview,nullptr,TRUE);
+        mass.hostDpi=dpi;massPage=mass.createPage(hwnd);SetWindowPos(massPage,0,px(12),px(52),px(750),px(505),SWP_NOZORDER);ShowWindow(massPage,activeTab==1?SW_SHOW:SW_HIDE);if(massPreview)InvalidateRect(massPreview,nullptr,TRUE);
     }
     void switchPage(){
-        activeTab=int(SendMessageW(tabs,TCM_GETCURSEL,0,0));ShowWindow(yieldPage,activeTab?SW_HIDE:SW_SHOW);ShowWindow(massPage,activeTab?SW_SHOW:SW_HIDE);ShowWindow(massChoice,activeTab?SW_SHOW:SW_HIDE);for(int id:{710,711}){ShowWindow(GetDlgItem(hwnd,id),activeTab?SW_SHOW:SW_HIDE);EnableWindow(GetDlgItem(hwnd,id),rows.size()>1);}
+        activeTab=int(SendMessageW(tabs,TCM_GETCURSEL,0,0));ShowWindow(yieldPage,activeTab?SW_HIDE:SW_SHOW);ShowWindow(massPage,activeTab==1?SW_SHOW:SW_HIDE);ShowWindow(massChoice,activeTab?SW_SHOW:SW_HIDE);for(int id:{710,711}){ShowWindow(GetDlgItem(hwnd,id),activeTab?SW_SHOW:SW_HIDE);EnableWindow(GetDlgItem(hwnd,id),rows.size()>1);}
         ShowWindow(insertButton,activeTab?SW_HIDE:SW_SHOW);ShowWindow(annotationUnit,activeTab?SW_HIDE:SW_SHOW);ShowWindow(GetDlgItem(hwnd,704),activeTab?SW_HIDE:SW_SHOW);
-        for(auto h:keyButtons)ShowWindow(h,activeTab?SW_HIDE:SW_SHOW);for(int id:{800,801})ShowWindow(GetDlgItem(hwnd,id),activeTab?SW_HIDE:SW_SHOW);ShowWindow(massPreview,activeTab?SW_SHOW:SW_HIDE);ShowWindow(GetDlgItem(hwnd,802),activeTab?SW_SHOW:SW_HIDE);if(!activeTab&&start)SetFocus(start);
+        for(auto h:keyButtons)ShowWindow(h,activeTab?SW_HIDE:SW_SHOW);for(int id:{800,801})ShowWindow(GetDlgItem(hwnd,id),activeTab?SW_HIDE:SW_SHOW);ShowWindow(massPreview,activeTab?SW_SHOW:SW_HIDE);ShowWindow(GetDlgItem(hwnd,802),activeTab?SW_SHOW:SW_HIDE);for(int id:{723,724,727,734})ShowWindow(GetDlgItem(hwnd,id),activeTab==2?SW_SHOW:SW_HIDE);
+        if(activeTab==2)predictProperties();
+        if(!activeTab&&start)SetFocus(start);
     }
     void key(int id){
         if(!lastInput||!IsWindow(lastInput)||activeTab)return;
@@ -208,16 +317,16 @@ struct CalculatorDialog {
     static INT_PTR CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
         auto d=(CalculatorDialog*)GetWindowLongPtrW(h,DWLP_USER);
         if(d&&m==WM_LBUTTONDOWN)SetFocus(h);
-        if(m==WM_INITDIALOG){d=(CalculatorDialog*)l;d->hwnd=h;SetWindowLongPtrW(h,DWLP_USER,(LONG_PTR)d);SetWindowTextW(h,L"计算器");
+        if(m==WM_INITDIALOG){d=(CalculatorDialog*)l;d->hwnd=h;SetWindowLongPtrW(h,DWLP_USER,(LONG_PTR)d);studio_i18n::setWindowText(h,L"计算器");
             MONITORINFO monitor={};monitor.cbSize=sizeof(monitor);GetMonitorInfoW(MonitorFromWindow(GetParent(h),MONITOR_DEFAULTTONEAREST),&monitor);auto work=monitor.rcWork;
             d->dpi=std::min({GetDpiForWindow(h)/96.,(work.right-work.left-32)/1040.,(work.bottom-work.top-40)/640.});
             int width=d->px(1040),height=d->px(624);SetWindowPos(h,0,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,SWP_NOZORDER);
             d->font=CreateFontW(-d->px(14),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
             d->tabs=d->control(h,WC_TABCONTROLW,L"",700,12,10,750,32,WS_TABSTOP);
-            for(int i=0;i<2;++i){TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=(LPWSTR)(i?L"质谱计算器":L"产率计算器");SendMessageW(d->tabs,TCM_INSERTITEMW,i,(LPARAM)&item);}
+            for(int i=0;i<3;++i){TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=(LPWSTR)(i==2?L"理化性质预测":i?L"质谱计算器":L"产率计算器");studio_i18n::sendMessage(d->tabs,TCM_INSERTITEMW,i,(LPARAM)&item);}
             std::vector<std::wstring> choices;for(size_t i=0;i<d->rows.size();++i)choices.push_back(std::to_wstring(i+1)+L" · "+W(displayFormula(d->rows[i].formula.plain)));
-            d->massChoice=d->combo(h,701,404,13,286,choices,0);ShowWindow(d->massChoice,SW_HIDE);
-            d->control(h,L"BUTTON",L"◀",710,366,13,34,26,BS_PUSHBUTTON);d->control(h,L"BUTTON",L"▶",711,694,13,34,26,BS_PUSHBUTTON);
+            d->massChoice=d->combo(h,701,793,13,177,choices,0);ShowWindow(d->massChoice,SW_HIDE);
+            d->control(h,L"BUTTON",L"◀",710,755,13,34,26,BS_PUSHBUTTON);d->control(h,L"BUTTON",L"▶",711,974,13,34,26,BS_PUSHBUTTON);
             d->control(h,L"STATIC",L"标注质量单位",704,20,564,100,26);d->annotationUnit=d->combo(h,702,124,560,86,{L"自动",L"g",L"mg",L"µg"},0);
             d->insertButton=d->control(h,L"BUTTON",L"插入质量和产率",703,230,560,180,32,WS_TABSTOP);
             d->control(h,L"BUTTON",L"关闭",IDCANCEL,874,560,126,32,WS_TABSTOP);
@@ -228,14 +337,81 @@ struct CalculatorDialog {
             d->control(h,L"STATIC",L"点击输入框后使用\n支持小数和科学计数法",801,790,456,218,60);
             d->control(h,L"STATIC",L"所选结构",802,790,68,218,28);
             d->massPreview=d->control(h,L"STATIC",L"",803,780,108,236,288,SS_OWNERDRAW);ShowWindow(d->massPreview,SW_HIDE);ShowWindow(GetDlgItem(h,802),SW_HIDE);
+            auto report=d->control(h,WC_LISTVIEWW,L"",723,22,55,724,382,WS_CLIPCHILDREN|LVS_REPORT|LVS_NOCOLUMNHEADER|LVS_SHOWSELALWAYS|WS_BORDER|WS_TABSTOP);
+            ListView_SetExtendedListViewStyle(report,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
+            SetWindowLongPtrW(report,GWL_EXSTYLE,GetWindowLongPtrW(report,GWL_EXSTYLE)|WS_EX_CONTROLPARENT);
+            ListView_SetImageList(report,ImageList_Create(1,d->px(25),ILC_COLOR32,1,1),LVSIL_SMALL);
+            int widths[]={245,147,321};
+            for(int col=0;col<3;++col){
+                LVCOLUMNW column={};column.mask=LVCF_WIDTH;column.cx=d->px(widths[col]);
+                SendMessageW(report,LVM_INSERTCOLUMNW,col,(LPARAM)&column);
+            }
+            d->edit(report,721,0,0,70,L"7.4");
+            d->control(report,L"BUTTON",L"计算",722,0,0,73,24,WS_TABSTOP);
+            d->edit(report,730,0,0,70,L"10");
+            std::vector<std::wstring> units;
+            for(const auto& unit:pressureUnits())units.push_back(unit.name);
+            d->combo(report,733,0,0,62,units,0);
+            d->control(report,L"BUTTON",L"计算",732,0,0,73,24,WS_TABSTOP);
+            SetWindowSubclass(report,propertyListProc,1,(DWORD_PTR)d);
+            d->control(h,L"STATIC",L"— 表示不适用或无法估算",724,22,441,720,23);
+            auto tr=studio_i18n::tr;
+            auto note=tr(L"本地计算与估算，仅供参考。")+L"\r\nRDKit ("+tr(L"分子描述符")+L") · Wildman–Crippen (cLogP, MR) · Indigo (pKa)"+
+                L"\r\nHenderson–Hasselbalch (logD) · Joback ("+tr(L"熔点和常压沸点")+L")"+
+                L"\r\nJoback + Clausius–Clapeyron ("+tr(L"指定压力沸点")+L")";
+            d->control(h,L"STATIC",note,727,22,477,730,76);
+            d->control(h,L"BUTTON",L"第三方许可",734,775,506,238,32,WS_TABSTOP);
             d->quiet=true;d->makeYieldPage();d->createMassPage();d->quiet=false;d->refreshResults();d->switchPage();return FALSE;
         }
         if(!d)return FALSE;
         if(m==WM_COMMAND){int id=LOWORD(w);if(id==IDCANCEL||id==IDOK){EndDialog(h,0);return TRUE;}
             if(id>=9000&&id<9016){d->key(id-9000);return TRUE;}
-            if((id==710||id==711)&&d->rows.size()>1){int count=int(d->rows.size());int next=(d->selection(d->massChoice)+(id==710?-1:1)+count)%count;SendMessageW(d->massChoice,CB_SETCURSEL,next,0);d->createMassPage();return TRUE;}
-            if(id==701&&HIWORD(w)==CBN_SELCHANGE){d->createMassPage();return TRUE;}
+            if((id==710||id==711)&&d->rows.size()>1){int count=int(d->rows.size());int next=(d->selection(d->massChoice)+(id==710?-1:1)+count)%count;SendMessageW(d->massChoice,CB_SETCURSEL,next,0);d->createMassPage();d->predictProperties();return TRUE;}
+            if(id==701&&HIWORD(w)==CBN_SELCHANGE){d->createMassPage();d->predictProperties();return TRUE;}
+            if(id==722||id==732){d->predictProperties();return TRUE;}
+            if(id==721&&HIWORD(w)==EN_CHANGE&&d->activeTab==2){propertyCell(GetDlgItem(h,723),d->logDRow,1,L"—");return TRUE;}
+            if(id==733&&HIWORD(w)==CBN_SELCHANGE){d->changePressureUnit();return TRUE;}
+            if(id==730&&HIWORD(w)==EN_CHANGE&&d->activeTab==2&&!d->convertingPressure){propertyCell(GetDlgItem(h,723),d->boilingRow,1,L"—");return TRUE;}
+            if(id==734){
+                auto path=apppaths::assetFile(L"property_runtime\\NOTICES.html");
+                if((INT_PTR)ShellExecuteW(h,L"open",path.c_str(),nullptr,nullptr,SW_SHOWNORMAL)<=32)
+                    studio_i18n::messageBox(h,path.c_str(),L"第三方许可",MB_OK|MB_ICONINFORMATION);
+                return TRUE;
+            }
             if(id==703){d->refreshResults();auto error=yieldcalc::insert(*d->session,d->rows,d->selection(d->annotationUnit));SetWindowTextW(d->status,error.ok()?L"已插入结构下方 · 可继续修改后更新 · Ctrl+Z 可撤销":W(error.message).c_str());return TRUE;}
+        }
+        if(m==WM_NOTIFY&&((NMHDR*)l)->idFrom==723){
+            auto hdr=(NMHDR*)l;
+            if(hdr->code==NM_CUSTOMDRAW){
+                auto draw=(NMLVCUSTOMDRAW*)l;
+                if(draw->nmcd.dwDrawStage==CDDS_PREPAINT){
+                    SetWindowLongPtrW(h,DWLP_MSGRESULT,CDRF_NOTIFYITEMDRAW);return TRUE;
+                }
+                if(draw->nmcd.dwDrawStage==CDDS_ITEMPREPAINT){
+                    auto bg=GetSysColor(COLOR_WINDOW),ink=GetSysColor(COLOR_WINDOWTEXT);
+                    int alpha=(draw->nmcd.dwItemSpec%2)?21:4;
+                    auto mix=[alpha](int a,int b){return (a*(255-alpha)+b*alpha)/255;};
+                    draw->clrTextBk=RGB(mix(GetRValue(bg),GetRValue(ink)),mix(GetGValue(bg),GetGValue(ink)),mix(GetBValue(bg),GetBValue(ink)));
+                    SetWindowLongPtrW(h,DWLP_MSGRESULT,CDRF_DODEFAULT);return TRUE;
+                }
+            }
+            if(hdr->code==LVN_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)){
+                HWND list=hdr->hwndFrom;
+                auto key=((NMLVKEYDOWN*)l)->wVKey;
+                if(key=='A'){ListView_SetItemState(list,-1,LVIS_SELECTED,LVIS_SELECTED);return TRUE;}
+                if(key=='C'){
+                    std::wstring copied;
+                    for(int row=-1;(row=ListView_GetNextItem(list,row,LVNI_SELECTED))!=-1;){
+                        for(int col=0;col<2;++col){
+                            wchar_t value[1024]={};LVITEMW cell={};cell.iSubItem=col;cell.pszText=value;cell.cchTextMax=1024;
+                            SendMessageW(list,LVM_GETITEMTEXTW,row,(LPARAM)&cell);
+                            copied+=value;copied+=col?L"\r\n":L"\t";
+                        }
+                    }
+                    if(!copied.empty())MassCalculatorDialog::copyText(list,copied);
+                    return TRUE;
+                }
+            }
         }
         if(m==WM_NOTIFY&&((NMHDR*)l)->hwndFrom==d->tabs&&((NMHDR*)l)->code==TCN_SELCHANGE){d->switchPage();return TRUE;}
         if(m==WM_DRAWITEM&&((DRAWITEMSTRUCT*)l)->hwndItem==d->massPreview){auto draw=(DRAWITEMSTRUCT*)l;Graphics g(draw->hDC);g.Clear(white);if(d->massThumbnail){auto rect=draw->rcItem;d->massThumbnail->paint(g,RectF(8,8,float(rect.right-rect.left-16),float(rect.bottom-rect.top-16)));}return TRUE;}

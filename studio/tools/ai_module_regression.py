@@ -15,6 +15,59 @@ from ai_attachments import Attachments
 from ai_ocsr_bridge import _resolve_source
 
 
+class FragmentEdits(unittest.TestCase):
+    def request(self, prompt):
+        request = ET.Element("request")
+        ET.SubElement(request,"prompt").text=prompt
+        scene=ET.SubElement(request,"scene")
+        for i,symbol in enumerate(("C","N","C")):
+            ET.SubElement(scene,"object",ref=f"atom:{i}",kind="atom",element=symbol,is_element="true")
+        for i in (0,1):
+            ET.SubElement(scene,"object",ref=f"bond:{i}",kind="bond",begin=f"atom:{i}",end=f"atom:{i+1}",order="1")
+        return request
+
+    def test_ambiguous_request_and_explicit_all(self):
+        with self.assertRaisesRegex(ValueError,"2 个匹配"):
+            ai.run(self.request("把甲基改成苯基"))
+        actions=ai.run(self.request("把N上的甲基都改成苯基")).findall("actions/replace_fragment")
+        self.assertEqual({node.get("first") for node in actions},{"atom:0","atom:2"})
+        self.assertTrue(all(node.get("keep")=="atom:1" for node in actions))
+
+    def test_selected_branch_without_source_name(self):
+        request=self.request("把选中的基团编辑成苯基")
+        request.find("scene/object").set("selected","true")
+        action=ai.run(request).find("actions/replace_fragment")
+        self.assertEqual([ref.get("id") for ref in action.findall("ref")],["atom:0"])
+
+
+class GraphEdits(unittest.TestCase):
+    def setUp(self):
+        self.request=ET.fromstring('<request><prompt/><scene>'
+            '<object kind="atom" ref="atom:0" element="C" selected="true"/>'
+            '<object kind="atom" ref="atom:1" element="C" selected="true"/>'
+            '<object kind="bond" ref="bond:0" begin="atom:0" end="atom:1"/>'
+            '</scene></request>')
+
+    def test_selected_endpoints_identify_bond(self):
+        self.request.find("prompt").text="把选中的键改成双键"
+        action=ai.run(self.request).find("actions/graph_edit")
+        self.assertEqual((action.get("operation"),action.get("value")),("order","2"))
+        self.assertEqual([r.get("id") for r in action],["bond:0"])
+
+    def test_sprout_fragment_keeps_both_selected_hosts(self):
+        self.request.find("prompt").text="给选中的原子接一个苯基"
+        action=ai.run(self.request).find("actions/attach_fragment")
+        self.assertEqual([r.get("id") for r in action],["atom:0","atom:1"])
+        self.assertEqual(len(ET.fromstring(action.text).findall(".//n")),7)
+
+    def test_missing_selection_does_not_select_document(self):
+        for node in self.request.findall("scene/object"):
+            node.set("selected","false")
+        self.request.find("prompt").text="删除选中的原子"
+        with self.assertRaisesRegex(ValueError,"先选中"):
+            ai.run(self.request)
+
+
 class ReferenceRouting(unittest.TestCase):
     def test_imine_donors_point_into_scandium(self):
         root = ET.fromstring('<fragment><n id="m" Element="21"/><n id="n" Element="7"/>'
@@ -50,6 +103,157 @@ class ReferenceRouting(unittest.TestCase):
                 self.assertIsNone(ai.single_structure_upload(request, prompt))
         ET.SubElement(request, "image", path="second.png")
         self.assertIsNone(ai.single_structure_upload(request, "把这个也画出来"))
+
+
+class ReferenceReaction(unittest.TestCase):
+    def test_reference_row_keeps_locally_detected_phrase_color(self):
+        from ai_plugins import draw_plugin
+        draw_plugin.install_plugin(vars(ai))
+        engine=ai.DrawingTools({})
+        engine.call("draw_reaction",{"reactants":["smiles:C"],"products":["smiles:CO"],
+            "conditions_below":"N2, 24 h, Cyan LEDs","condition_colors":[{"text":"Cyan LEDs","color":"#00FFFF"}]})
+        tint=next(node for node in engine.actions if node.tag=="edit_text")
+        self.assertEqual((tint.get("substring"),tint.get("color")),("Cyan LEDs","#00FFFF"))
+        caption=next(node for node in engine.actions if node.tag=="add_text" and "LEDs" in node.text)
+        self.assertTrue(any(run.get("flags")=="8" for run in caption.findall("run")))
+
+    def test_plain_reference_row_printed_groups_and_maps(self):
+        args={"reactants":["smiles:[Me:3]C([R:2])C[TMS]"],"products":["smiles:[R:1]C=C"]}
+        corrected=ai.reference_row_arguments(args)
+        self.assertEqual(corrected["reactants"],["smiles:[CH3]C(*)C[Si](C)(C)C"])
+        self.assertEqual(corrected["products"],["smiles:*C=C"])
+        with self.assertRaisesRegex(ValueError,r"products\[1\]"):
+            ai.reference_row_arguments({"products":["smiles:C1("]})
+
+    def test_reaction_r_group_survives_stereo_roundtrip(self):
+        from chemistry_open import Chem, identity, one_molecule
+        engine=ai.DrawingTools({})
+        smiles="CN1C(=O)C[C@H](C(=C)*)C1"
+        engine.call("draw_smiles",{"smiles":smiles})
+        xml=engine.actions[0].text
+        group=ET.fromstring(xml).find(".//n[@NodeType='GenericNickname']")
+        self.assertEqual(group.findtext("t/s"),"R")
+        self.assertNotIn("Element",group.attrib)
+        self.assertEqual(identity(one_molecule(xml,allow_queries=True)),identity(Chem.MolFromSmiles(smiles)))
+        with self.assertRaises(ValueError):
+            one_molecule(xml)
+
+    def test_read_draw_correct_and_report(self):
+        from PIL import Image
+        args={"reactants":["smiles:CCO"],"products":["smiles:CC=O"],"conditions":"rt"}
+        def reply(content="", parameters=None):
+            message={"role":"assistant","content":content}
+            if parameters is not None:
+                message["tool_calls"]=[{"id":"row","type":"function","function":{
+                    "name":"draw_reaction","arguments":json.dumps(parameters)}}]
+            return {"choices":[{"message":message}]}
+        scenarios=[
+            ([reply(parameters=args)],True),
+            ([reply("已读图"),reply(json.dumps(args))],True),
+            ([ValueError("工具不受支持（HTTP 400）"),reply(json.dumps(args))],True),
+            ([reply(parameters={"reactants":["smiles:CCO"]}),reply(parameters=args)],True),
+            ([reply(parameters={}) for _ in range(3)],False)]
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"test.png"
+            Image.new("RGB",(80,40),"white").save(path)
+            for responses,success in scenarios:
+                req=ET.fromstring('<request><key>offline</key><model>offline</model><prompt>绘制这个反应式</prompt><plugins><plugin module="ai_plugins" entry="install_plugin"/></plugins></request>')
+                for role in ("canvas","upload"):
+                    ET.SubElement(req,"image",kind=role,path=str(path))
+                with self.subTest(success=success),patch("ai_attachments.structure_label_evidence",return_value=[]),patch("ai_ocsr_bridge.recognize_regions",side_effect=ValueError("本地识别不可用")) as scan,patch.object(ai,"request_json",side_effect=responses) as api:
+                    result=ai.run(req)
+                    if len(responses)==1:
+                        scan.assert_not_called()
+                    else:
+                        scan.assert_called_once()
+                        self.assertEqual(scan.call_args.args[2],{"attachment":2,"stage":False})
+                    first=api.call_args_list[0].args[1]
+                    self.assertEqual(first["tool_choice"]["function"]["name"],"draw_reaction")
+                    schema=first["tools"][0]["function"]["parameters"]
+                    self.assertEqual(schema["required"],["reactants","products"])
+                    self.assertNotIn("electron_moves",schema["properties"])
+                    self.assertEqual(sum(b["type"]=="image_url" for b in first["messages"][1]["content"]),1)
+                    tags=[node.tag for node in result.find("actions")]
+                    if success:
+                        self.assertEqual((tags.count("molecule"),tags.count("draw_arrow")),(2,1))
+                    else:
+                        self.assertEqual(tags,[])
+                        self.assertIn("绘图工具未能执行",result.findtext("message"))
+                    self.assertEqual(api.call_count,len(responses))
+
+
+class DrawingOutcome(unittest.TestCase):
+    def run_messages(self, *messages):
+        request=ET.fromstring("<request><key>offline</key><model>offline</model><prompt>画一个结构</prompt></request>")
+        with patch.object(ai,"request_json",side_effect=[{"choices":[m]} for m in messages]):
+            return ai.run(request)
+
+    def test_provider_rejects_large_output_budget(self):
+        from urllib.error import HTTPError
+        from unittest.mock import MagicMock
+        url="https://example.invalid/chat/completions"
+        failure=HTTPError(url,400,"Bad Request",{},io.BytesIO(b'{"error":"max_tokens exceeds model limit"}'))
+        opener=MagicMock()
+        opener.open.side_effect=[failure,io.BytesIO(b'{"choices":[]}')]
+        with patch.object(ai.urllib.request,"build_opener",return_value=opener):
+            ai.request_json(url,{"model":"offline","max_tokens":ai.DEFAULT_OUTPUT_TOKENS})
+        sent=[json.loads(call.args[0].data) for call in opener.open.call_args_list]
+        self.assertEqual(sent,[{"model":"offline","max_tokens":100_000},{"model":"offline"}])
+
+    def test_no_actions_and_provider_stops(self):
+        for message,stop,reason in [("已完成","stop","没有提交"),("","content_filter","内容过滤")]:
+            with self.subTest(stop=stop):
+                r=self.run_messages({"message":{"role":"assistant","content":message},"finish_reason":stop})
+                self.assertIn(reason,r.findtext("message"))
+                self.assertEqual(r.get("partial"),"true")
+
+    def test_truncated_drawing_retries_without_applying_partial_calls(self):
+        call={"id":"a","function":{"name":"add_text","arguments":'{"text":"A","x":0,"y":0}'}}
+        truncated={"message":{"role":"assistant","tool_calls":[call]},"finish_reason":"length"}
+        r=self.run_messages(truncated,{"message":{"role":"assistant","tool_calls":[call]}},
+                            {"message":{"role":"assistant","content":"完成"}})
+        self.assertEqual(len(r.find("actions")),1)
+        r=self.run_messages(truncated,truncated)
+        self.assertEqual(len(r.find("actions")),0)
+        self.assertIn("自动重试",r.findtext("message"))
+        self.assertEqual(r.get("partial"),"true")
+
+    def test_image_drawing_recovers_from_empty_length_reply(self):
+        from PIL import Image
+        request=ET.fromstring('<request><key>offline</key><model>deepseek/deepseek-v4.1-flash</model><endpoint>https://api.commandcode.ai/provider/v1</endpoint><prompt>绘制一下这个结构式</prompt><plugins><plugin module="ai_plugins" entry="install_plugin"/></plugins></request>')
+        call={"id":"row","function":{"name":"draw_reaction","arguments":json.dumps(
+            {"reactants":["smiles:CCO"],"products":["smiles:CC=O"]})}}
+        responses=[{"choices":[{"finish_reason":"length","message":{"role":"assistant","content":""}}]},
+                   {"choices":[{"message":{"role":"assistant","tool_calls":[call]}}]},
+                   {"choices":[{"message":{"role":"assistant","content":"完成"}}]}]
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"reference.png"
+            Image.new("RGB",(100,40),"white").save(path)
+            for kind in ("canvas","upload"):
+                ET.SubElement(request,"image",kind=kind,path=str(path))
+            with patch.object(ai,"request_json",side_effect=responses) as api:
+                result=ai.run(request)
+                budgets=[c.args[1]["max_tokens"] for c in api.call_args_list]
+                self.assertEqual(budgets, [100_000] * len(responses))
+                tags=[n.tag for n in result.find("actions")]
+                self.assertEqual((tags.count("molecule"),tags.count("draw_arrow")),(2,1))
+
+    def test_tool_failure_preserves_reason_and_other_actions(self):
+        calls=[{"id":"a","function":{"name":"add_text","arguments":'{"x":0,"y":0,"text":"A"}'}},
+               {"id":"b","function":{"name":"unknown_test_tool","arguments":"{}"}}]
+        for subset in [calls,calls[1:]]:
+            r=self.run_messages({"message":{"role":"assistant","tool_calls":subset}},
+                                {"message":{"role":"assistant","content":"已完成"}})
+            self.assertIn("unknown_test_tool",r.findtext("message"))
+            self.assertNotIn("已完成",r.findtext("message"))
+            self.assertEqual(len(r.find("actions")),len(subset)-1)
+
+    def test_advanced_empty_plan_and_read_only_answer(self):
+        e=ai.DrawingTools({"selected":0})
+        q=ET.fromstring("<request><prompt>绘制结构</prompt></request>")
+        self.assertIn("没有提交",ai._advanced_result(q,e,[],"已完成").findtext("message"))
+        q.find("prompt").text="解释这张图"
+        self.assertEqual(ai._advanced_result(q,e,[],"箭头表示反应方向。").findtext("message"),"箭头表示反应方向。")
 
 
 class BaseTools(unittest.TestCase):

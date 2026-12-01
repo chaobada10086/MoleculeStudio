@@ -1,0 +1,69 @@
+{
+  "scope": "MoleculeStudio physicochemical properties runtime (Windows x64)",
+  "components": [
+    {
+      "name": "EPAM Indigo",
+      "version": "1.49.0",
+      "license": "Apache-2.0",
+      "scope": "pKa \u00b7 Python bindings and native indigo.dll",
+      "upstream": "https://pypi.org/project/epam-indigo/1.49.0/",
+      "notices": [
+        "Indigo-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "thermo / Joback",
+      "version": "0.6.1",
+      "license": "MIT",
+      "scope": "Joback SMARTS and group contributions extracted into joback.json",
+      "upstream": "https://pypi.org/project/thermo/0.6.1/",
+      "notices": [
+        "Joback-LICENSE.txt",
+        "thermo-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "RDKit",
+      "version": "2024.09.6",
+      "license": "BSD-3-Clause",
+      "scope": "Existing local chemistry engine for descriptors and fragment matching",
+      "upstream": "https://github.com/rdkit/rdkit/tree/Release_2024_09_6",
+      "notices": [
+        "RDKit-LICENSE.txt"
+      ]
+    },
+    {
+      "name": "Microsoft Visual C++ runtime",
+      "version": "14.51.36247.0",
+      "license": "Microsoft proprietary",
+      "scope": "msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll",
+      "upstream": "https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files",
+      "notices": [
+        "Microsoft-runtime.txt"
+      ]
+    }
+  ],
+  "indigo_core_notices": [
+    "indigo-licenses/InChI.txt",
+    "indigo-licenses/cppcodec.txt",
+    "indigo-licenses/libpng.txt",
+    "indigo-licenses/object_threadsafe.txt",
+    "indigo-licenses/rapidjson.txt",
+    "indigo-licenses/tinyxml2.txt",
+    "indigo-licenses/zlib.txt"
+  ],
+  "notice_sha256": {
+    "indigo-licenses/InChI.txt": "041c100ae2d59b8593320a361d31266ca71a57a07c80a9a782b1ad845fb2ab37",
+    "indigo-licenses/cppcodec.txt": "c076970c8139ffd5b28d788ef62421d1f019581e24bc5e1e754103631e9fc192",
+    "indigo-licenses/libpng.txt": "bdb0a645ea18c60507d0368379b1ac5474b92255fcc2d115e07486a7672ba526",
+    "indigo-licenses/object_threadsafe.txt": "2d81ea060825006fc8f3fe28aa5dc0ffeb80faf325b612c955229157b8c10dc0",
+    "indigo-licenses/rapidjson.txt": "a140e5d46fe734a1c78f1a3c3ef207871dd75648be71fdda8e309b23ab8b1f32",
+    "indigo-licenses/tinyxml2.txt": "9332252e9b9e46db8285d4a3f0bf25f139bf1dca6781b956d57f2302efca6432",
+    "indigo-licenses/zlib.txt": "02421fcfbfb1d656ef0b6ff4cd3c39f2946f08c3219fa42db482add7ce1f53ea",
+    "Indigo-LICENSE.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "Joback-LICENSE.txt": "9589b83b3da556d7377df637c273c6fa4e7327c1f1f100e32c52ae3a239d24d1",
+    "thermo-LICENSE.txt": "8344e0d86815be0032066b1df801611bfc860806d00461a2c4520dc1334f8f40",
+    "RDKit-LICENSE.txt": "daeb8d194502cbcf34c05c39541a0d02be65bc9bada5b891c1974cd24e9fca30",
+    "Microsoft-runtime.txt": "32e700d83cdad7bd53695697215f994ef6178b60bab596b7b3f98f4cdaf17817"
+  }
+}

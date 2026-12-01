@@ -1,3 +1,4 @@
+#include "inset_ring.hpp"
 #include "engine/projection_molecule.hpp"
 #include "engine/atom_runs.hpp"
 #include "engine/metal_labels.hpp"
@@ -21,8 +22,56 @@ using namespace core;
 inline const char* electronMarkerKey(bool radical){
     return radical?"pst.attr.MoleculeStudioRadicalPosition":"pst.attr.MoleculeStudioChargePosition";
 }
+// Follow the styled ring, using live coordinates so charge placement follows
+// edits, translation and rotation. A standalone dashed double is excluded.
+inline bool insetChargeCenter(const Document& doc,ObjectId owner,Vec2* result){
+    auto atom=doc.atoms().alive(owner);
+    if(!atom||std::abs(int(atom->semantics.charge))!=1)return false;
+    const auto ring=studio_inset::chargedRing(doc,owner);
+    if(!ring.empty()){
+        if(result){
+            Vec2 sum;int charged=0;
+            for(auto id:ring){auto a=doc.atoms().alive(id);sum=sum+a->position;if(a->semantics.charge)++charged;}
+            *result=sum*(1./ring.size());
+            if(charged>1)*result=*result+(atom->position-*result)*.45;
+        }
+        return true;
+    }
+    std::vector<ObjectId> path{owner};
+    std::set<ObjectId> seen{owner};
+    Vec2 sum,inward;
+    unsigned ends=0,charged=0;
+    for(size_t i=0;i<path.size();++i){
+        auto at=path[i];
+        auto a=doc.atoms().alive(at);
+        sum=sum+a->position;
+        if(a->semantics.charge)++charged;
+        unsigned degree=0;
+        for(auto id:doc.incidentBonds(at)){
+            auto style=doc.extensions(ObjectRef(ObjectKind::Bond,id)).findValue("pst.attr.MoleculeStudioInsetDash");
+            if(!style||(*style!="1"&&*style!="-1"))continue;
+            ++degree;
+            auto b=doc.bonds().alive(id);
+            auto next=b->beginAtom==at?b->endAtom:b->beginAtom;
+            if(seen.insert(next).second)path.push_back(next);
+            if(at==b->beginAtom){
+                Vec2 axis=doc.atoms().alive(next)->position-a->position;
+                inward=inward+Vec2(-axis.y,axis.x)*(*style=="1"?1.:-1.);
+            }
+        }
+        if(degree==0||degree>2)return false;
+        if(degree==1)++ends;
+    }
+    if(path.size()<2)return false;
+    if(result){
+        *result=sum*(1./path.size());
+        if(ends)*result=*result+inward*(.27/(path.size()-1));
+        if(charged>1)*result=*result+(atom->position-*result)*.45;
+    }
+    return true;
+}
 inline bool attachedElectronMarker(const Document& doc,ObjectId id,bool radical){
-    return doc.extensions(ObjectRef(ObjectKind::Atom,id)).findValue(electronMarkerKey(radical))!=nullptr;
+    return doc.extensions(ObjectRef(ObjectKind::Atom,id)).findValue(electronMarkerKey(radical))!=nullptr||(!radical&&insetChargeCenter(doc,id,nullptr));
 }
 inline bool circledElectronCharge(const Document& doc,ObjectId id){
     return doc.extensions(ObjectRef(ObjectKind::Atom,id)).findValue("pst.attr.MoleculeStudioChargeCircle")!=nullptr;

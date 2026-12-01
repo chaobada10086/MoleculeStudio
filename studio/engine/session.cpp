@@ -128,7 +128,7 @@ static Error fixedLengthDrag(Document& d,const std::vector<ObjectRef>& refs,Vec2
         double c=std::cos(angle),s=std::sin(angle);
         for(auto id:selectedAtoms){Vec2 q=original[id]-pivot;pos[id]=pivot+Vec2(q.x*c-q.y*s,q.x*s+q.y*c);}
     }else if(boundary.empty()){
-        for(auto id:selectedAtoms)pos[id]=original[id]+delta;
+        return translateDocumentObjects(d,refs,delta);
     }else{
         // Multiple attachments, including rings: hold the dragged atoms at the
         // requested offset and relax connected atoms against every bond length.
@@ -514,6 +514,10 @@ Error Session::buildScene(){
         if(b.display==BondDisplay::Bold&&!data.shapes.empty())data.shapes.front().strokeWidth=widthOf(b);
         bonds::RenderAdapterOptions opts;opts.style.width=opts.viewDefaultWidth=doc.defaultLineWidth();
         if(auto c=static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Bond,b.id)).findValue("studio.color"))opts.color=uint32_t(std::strtoull(c->c_str(),0,10));
+        const auto& displayDoc=static_cast<const Document&>(doc);
+        const auto& appearance=displayDoc.extensions(ObjectRef(ObjectKind::Bond,b.id));
+        if(auto overrideInk=appearance.findValue("studio.color.override"))
+            opts.color=uint32_t(std::strtoull(overrideInk->c_str(),nullptr,10));
         std::vector<render::Primitive> bondPrimitives;
         bonds::toPrimitives(data,ObjectRef(ObjectKind::Bond,b.id),opts,&bondPrimitives);
         if(b.display==BondDisplay::Bold&&!bondPrimitives.empty()&&bondPrimitives.front().points.size()==2){
@@ -523,7 +527,37 @@ Error Session::buildScene(){
             auto l=offset(b.beginAtom,b.endAtom,p,q),r=offset(b.endAtom,b.beginAtom,q,p);
             ink.kind=render::PrimKind::Polygon;ink.points={p+l,q-r,q+r,p-l};ink.style.fill=ink.style.stroke;ink.style.stroke.enabled=false;ink.bounds=render::geom::computeBounds(ink,.6);
         }
-        ps.insert(ps.end(),bondPrimitives.begin(),bondPrimitives.end());
+        auto flag=appearance.findValue("pst.attr.ShowPerspective");
+        auto depthOf=[&](ObjectId id){const auto& bag=displayDoc.extensions(ObjectRef(ObjectKind::Atom,id));auto z=bag.findValue("studio.atom.z");if(!z)z=bag.findValue("pst.attr.MoleculeStudioDisplayZ");return z?z:bag.findValue("pst.attr.MoleculeStudioPerspectiveZ");};
+        auto za=(!flag||*flag=="yes")?depthOf(b.beginAtom):nullptr;
+        auto zb=za?depthOf(b.endAtom):nullptr;
+        if(!zb){ps.insert(ps.end(),bondPrimitives.begin(),bondPrimitives.end());continue;}
+        double front=std::atof(za->c_str()),back=std::atof(zb->c_str());
+        Vec2 axis=z->position-a->position;
+        auto fadeAt=[&](Vec2 point){
+            Vec2 delta=point-a->position;
+            double t=std::max(0.,std::min(1.,(delta.x*axis.x+delta.y*axis.y)/std::max(1e-12,axis.x*axis.x+axis.y*axis.y)));
+            return .36+.36*std::tanh((front+(back-front)*t)/std::max(.01,doc.defaultBondLength()*.36));
+        };
+        auto tint=[](render::Paint& paint,double fade){
+            auto c=paint.rgba;
+            auto channel=[&](int shift){int v=(c>>shift)&255;return uint32_t(std::lround(v+(255-v)*fade))<<shift;};
+            paint.rgba=channel(24)|channel(16)|channel(8)|(c&255);
+        };
+        for(auto& ink:bondPrimitives){
+            if(ink.kind==render::PrimKind::Polyline&&ink.points.size()==2&&ink.style.dash.solid()&&ink.style.wavyAmplitude==0){
+                Vec2 start=ink.points[0],span=ink.points[1]-start;
+                int count=1+int(24*std::abs(fadeAt(start)-fadeAt(start+span)));
+                for(int i=0;i<count;++i){
+                    auto piece=ink;piece.points={start+span*(double(i)/count),start+span*(double(i+1)/count)};
+                    tint(piece.style.stroke,fadeAt(start+span*((i+.5)/count)));
+                    piece.bounds=render::geom::computeBounds(piece,.6);ps.push_back(std::move(piece));
+                }
+            }else{
+                double fade=fadeAt((ink.bounds.min+ink.bounds.max)*.5);
+                tint(ink.style.stroke,fade);tint(ink.style.fill,fade);ps.push_back(std::move(ink));
+            }
+        }
     }
     stamp(2);
     const double tBondStage=traceNow()-tScene0;
@@ -649,7 +683,10 @@ Error Session::buildScene(){
         const bool shapeFill=p.source.kind==ObjectKind::Arrow && p.style.fill.enabled &&
             static_cast<const Document&>(doc).extensions(p.source).find("gfx.shape.params.1");
         if(p.source.kind==ObjectKind::Arrow){auto c=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.color");if(c){uint32_t rgba=uint32_t(std::strtoull(c->c_str(),0,10));p.style.stroke.rgba=rgba;if(!shapeFill)p.style.fill.rgba=rgba;}}
-        if(!((p.source.kind==ObjectKind::Atom&&p.z==kAtomLabelZ)||(p.source.kind==ObjectKind::Text&&p.z==10))||elementpalette::settings().colors.empty())if(auto color=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.color.override")){uint32_t value=uint32_t(std::strtoull(color->c_str(),0,10));p.style.stroke.rgba=value;if(!shapeFill&&p.source.kind!=ObjectKind::Path&&(p.source.kind!=ObjectKind::Symbol||(!experimental::isFigureObject(doc,p.source)&&p.style.fill.rgba!=0xFFFFFFFFu)))p.style.fill.rgba=value;}
+        // Bond generation already applied the explicit ink before depth shading.
+        // Replaying it here would flatten every shaded segment to the base color.
+        const bool labelInk=(p.source.kind==ObjectKind::Atom&&p.z==kAtomLabelZ)||(p.source.kind==ObjectKind::Text&&p.z==10);
+        if(p.source.kind!=ObjectKind::Bond&&(!labelInk||elementpalette::settings().colors.empty()))if(auto color=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.color.override")){uint32_t value=uint32_t(std::strtoull(color->c_str(),0,10));p.style.stroke.rgba=value;if(!shapeFill&&p.source.kind!=ObjectKind::Path&&(p.source.kind!=ObjectKind::Symbol||(!experimental::isFigureObject(doc,p.source)&&p.style.fill.rgba!=0xFFFFFFFFu)))p.style.fill.rgba=value;}
         if(p.source.kind!=ObjectKind::Bond)if(auto width=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.graphics.width")){double value=std::atof(width->c_str());if(value>0){p.style.strokeWidth=value;p.bounds=render::geom::computeBounds(p,value);}}
         auto z=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.z");if(z)p.z+=std::atoi(z->c_str());
         auto rotation=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.text.RotationAngle");

@@ -1,0 +1,13 @@
+Indigo: https://github.com/epam/Indigo (Apache-2.0). Windows runtime and wrappers from the epam-indigo wheel.
+Joback SMARTS and Tm/Tb/Hvap/Tc/Pc group contributions: thermo/group_contribution/joback.py, https://github.com/CalebBell/thermo (MIT).
+Upstream PyPI wheels (SHA-256):
+epam_indigo-1.49.0-py3-none-win_amd64.whl 29dd5dc6e4a4d8545087e8950f4a59c7665352074574ae953ee41926704b3f1f
+thermo-0.6.1-py3-none-any.whl 0c16937885feddcb0d4d1589b4ebdef22c186302a83fbac7ed51fc252a451048
+
+Indigo: Copyright (C) from 2009 to Present EPAM Systems. Apache-2.0.
+Indigo core and bundled third-party license files: https://github.com/epam/Indigo/tree/indigo-1.49.0/third_party
+indigo-licenses/zlib.txt reproduces the license header of third_party/zlib/include/zlib.h.
+RapidJSON license: https://github.com/Tencent/rapidjson/blob/v1.1.0/license.txt
+thermo-LICENSE.txt is the original wheel license; Joback-LICENSE.txt preserves the module attribution.
+RDKit 2024.09.6: https://github.com/rdkit/rdkit/blob/Release_2024_09_6/license.txt
+Windows runtime libraries: see Microsoft-runtime.txt.

@@ -76,7 +76,7 @@ inline bool apply(Document& doc,const Request& request,const std::string& xml,st
     Document candidate=doc;double motion=0;const double unit=doc.defaultBondLength();for(auto id:request.scope.movable){auto next=points.at(id)+offset;double distance=length(next-doc.atoms().alive(id)->position);if(distance>unit*3)return reject("motion limit");motion+=distance;if(!candidate.setAtomPosition(id,next).ok())return false;}if(motion<1e-5)return false;
     for(const auto& b:doc.bonds().records())if(b.isAlive()&&(request.scope.movable.count(b.beginAtom)||request.scope.movable.count(b.endAtom))){double old=length(doc.atoms().alive(b.beginAtom)->position-doc.atoms().alive(b.endAtom)->position),span=length(candidate.atoms().alive(b.beginAtom)->position-candidate.atoms().alive(b.endAtom)->position);if(span<unit*.6||span>std::max(old+1e-4,unit*1.8))return reject("bond length limit");}
     auto before=quality(doc,request.scope),after=quality(candidate,request.scope);if(after.crowd>before.crowd+1e-6){if(reason)*reason="crowd worse "+std::to_string(before.crowd)+" -> "+std::to_string(after.crowd);return false;};if(after.crowd>=before.crowd-1e-6&&after.shape>=before.shape-1e-3){if(reason)*reason="shape not improved "+std::to_string(before.shape)+" -> "+std::to_string(after.shape);return false;};
-    for(auto id:request.scope.movable){doc.setAtomPosition(id,candidate.atoms().alive(id)->position);auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.atom.z");bag.erase("pst.attr.xyz");}return true;
+    for(auto id:request.scope.movable){doc.setAtomPosition(id,candidate.atoms().alive(id)->position);auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");}return true;
 }
 // A constrained depiction can be impossible with two separately anchored rings.
 // Refine the remaining small tree branches by exact angular candidates instead;
@@ -93,7 +93,7 @@ inline bool relax(Document& doc,const Scope& local){
         }
         if(!found)break;for(auto id:local.movable)doc.setAtomPosition(id,winner.atoms().alive(id)->position);current=best;changed=true;
     }
-    if(changed)for(auto id:local.movable){auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.atom.z");bag.erase("pst.attr.xyz");}return changed;
+    if(changed)for(auto id:local.movable){auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");}return changed;
 }
 // Close a new small cycle around an unchanged fused edge. The pre-existing
 // aromatic polygon stays exact; new cycle atoms and their small outer branches
@@ -236,7 +236,7 @@ inline bool regularizeNewAlkenes(Document& doc,const Document& source,const std:
             for(size_t i=0;i<winner.size();++i){
                 doc.setAtomPosition(arms[i],winner[i]);
                 auto& bag=doc.extensions(ObjectRef(ObjectKind::Atom,arms[i]));
-                bag.erase("studio.atom.z");bag.erase("pst.attr.xyz");
+                bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");
                 changed=true;
             }
         }

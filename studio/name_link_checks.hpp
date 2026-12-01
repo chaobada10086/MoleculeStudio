@@ -1,5 +1,4 @@
-// Task 3 acceptance: 结构转命名 auto-groups the caption with its structure and
-// raises a red frame + hover message once that structure changes.
+// Generated captions can be edited independently while tracking structure changes.
 {
     auto reset=[this](Session& session){
         session.cancel();session.doc=Document();drawingSettings.apply(session.doc);
@@ -63,25 +62,17 @@
     require(caption!=kInvalidObjectId,("structure-to-name inserts a caption: "+status).c_str());
     require(namelink::hasLink(s.doc,caption),"the caption stores its structure link");
     require(!namelink::stale(s.doc,caption),"a fresh caption is not stale");
-    const ObjectId group=owningGroup(s,caption);
-    require(group!=kInvalidObjectId,"the caption and its structure share a GroupRecord");
-    require(!s.doc.groups().get(group)->members.empty()&&s.doc.groups().get(group)->members.size()>=7,"the naming group holds the six atoms and the caption");
-    bool atomMember=false;for(size_t k=0;k<s.doc.groups().get(group)->members.size();++k)if(s.doc.groups().get(group)->members[k].kind==ObjectKind::Atom)atomMember=true;
-    require(atomMember,"the naming group contains its structure");
-    require(!selection::groupsContaining(s.doc,ObjectRef(ObjectKind::Text,caption)).empty(),"selecting the caption resolves to the naming group");
-
-    // Moving the pair is not a structural change.
+    require(owningGroup(s,caption)==kInvalidObjectId,"caption is independently selectable");
+    const ObjectId linkedAtom=namelink::linkRefs(s.doc,caption).front().id;
+    const Vec2 atomPosition=s.doc.atoms().alive(linkedAtom)->position;
     const Vec2 captionPosition=s.doc.texts().get(caption)->position;
     const uint64_t digestBeforeMove=s.doc.digest();
-    require(s.move({ObjectRef(ObjectKind::Group,group)},Vec2(10,5)).ok(),"move the naming group as one unit");
-    require(core::length(s.doc.texts().get(caption)->position-captionPosition-Vec2(10,5))<1e-6,"the caption moves with the structure");
-    require(!namelink::stale(s.doc,caption),"moving the pair keeps the link current");
-    require(s.undo().ok()&&s.doc.digest()==digestBeforeMove,"the group move is one undo step");
+    require(s.move({ObjectRef(ObjectKind::Text,caption)},Vec2(10,5)).ok(),"move only the caption");
+    require(core::length(s.doc.texts().get(caption)->position-captionPosition-Vec2(10,5))<1e-6,"caption moves");
+    require(core::length(s.doc.atoms().alive(linkedAtom)->position-atomPosition)<1e-6,"structure stays in place");
+    require(!namelink::stale(s.doc,caption),"moving the caption keeps its link current");
+    require(s.undo().ok()&&s.doc.digest()==digestBeforeMove,"undo caption movement");
 
-    // ---- Editing the structure: red frame + hover message. ------------------
-    ObjectId linkedAtom=kInvalidObjectId;
-    for(size_t k=0;k<s.doc.groups().get(group)->members.size();++k)if(s.doc.groups().get(group)->members[k].kind==ObjectKind::Atom){linkedAtom=s.doc.groups().get(group)->members[k].id;break;}
-    require(linkedAtom!=kInvalidObjectId,"the naming group exposes a structure atom");
     require(s.submit(commands::setElements({linkedAtom},7),"naming structure edit").ok(),"edit the linked structure");
     require(namelink::stale(s.doc,caption),"editing the structure marks the caption stale");
     s.refresh();
@@ -95,9 +86,18 @@
     require(redFrames(s,&zoomedFrame)>=1&&std::abs(zoomedFrame.min.x-redFrame.min.x)<1e-6&&std::abs(zoomedFrame.max.y-redFrame.max.y)<1e-6,"the red frame is document-space and follows zoom");
     view.scale/=3;s.setView(view);
     const Vec2 hoverPoint=(captionBox.min+captionBox.max)*.5;
-    require(nameLinkTipAt(hoverPoint)==std::string(namelink::staleMessage()),"hovering the stale caption reports the change");
+    require(nameLinkTipAt(hoverPoint).find(namelink::staleMessage())==0,"hovering the stale caption reports the change");
     updateNameLinkTip(hoverPoint);
-    require(nameLinkTipText==W(namelink::staleMessage()),"the canvas tooltip is wired to the stale caption");
+    require(nameLinkTipText==W(nameLinkTipAt(hoverPoint)),"the canvas tooltip is wired to the stale caption");
+    require(staleNameAt(hoverPoint)==caption,"context menu targets the stale caption");
+    ignoreNameChange(caption);
+    require(redFrames(s,0)==0&&nameLinkTipAt(hoverPoint).empty()&&nameLinkTipText.empty(),"dismiss current frame and tooltip");
+    require(s.save(testOut+"/ignored-name.r62doc").ok(),"save dismissed warning");
+    Session ignored;
+    require(ignored.open(testOut+"/ignored-name.r62doc").ok()&&!namelink::stale(ignored.doc,caption),"dismissal survives reload");
+    require(s.submit(commands::setElements({linkedAtom},8),"second change").ok()&&namelink::stale(s.doc,caption),"later change warns again");
+    require(s.undo().ok()&&!namelink::stale(s.doc,caption),"undo second change");
+    require(s.undo().ok()&&namelink::stale(s.doc,caption),"undo dismissal restores warning");
     updateNameLinkTip(Vec2(1e6,1e6));
     require(nameLinkTipText.empty(),"moving away hides the change message");
     require(s.undo().ok()&&!namelink::stale(s.doc,caption),"undo clears the stale state");
@@ -119,13 +119,10 @@
     require(s.undo().ok(),"re-name undo");
     {const ObjectId restored=linkedCaption(s);require(restored!=kInvalidObjectId&&!namelink::stale(s.doc,restored),"undo restores the previous caption and its current link");}
 
-    // ---- Deleting the group deletes the pair as one unit. -------------------
     ObjectId pairCaption=buildPair(s);
-    ObjectId pairGroup=owningGroup(s,pairCaption);
-    require(pairGroup!=kInvalidObjectId,"the pair group exists");
-    require(s.submit(commands::deleteObjects({ObjectRef(ObjectKind::Group,pairGroup)}),"delete naming group").ok(),"delete the naming group");
-    require(s.doc.stats().aliveAtoms==0&&s.doc.stats().aliveTexts==0,"deleting the naming group deletes the structure and caption");
-    require(s.undo().ok()&&s.doc.stats().aliveAtoms==2&&s.doc.stats().aliveTexts==1,"deleting the naming group is one undo step");
+    require(s.submit(commands::deleteObjects({ObjectRef(ObjectKind::Text,pairCaption)}),"delete caption").ok(),"delete caption independently");
+    require(s.doc.stats().aliveAtoms==2&&s.doc.stats().aliveTexts==0,"deleting caption preserves structure");
+    require(s.undo().ok()&&s.doc.stats().aliveTexts==1,"undo caption deletion");
 
     // ---- Persistence: native and CDXML reload keep the association. ---------
     pairCaption=linkedCaption(s);
@@ -135,7 +132,7 @@
     const ObjectId nativeCaption=linkedCaption(native);
     require(nativeCaption!=kInvalidObjectId,"the structure link survives a native reload");
     require(!namelink::stale(native.doc,nativeCaption),"the reloaded link is current");
-    require(owningGroup(native,nativeCaption)!=kInvalidObjectId,"the naming group survives a native reload");
+    require(owningGroup(native,nativeCaption)==kInvalidObjectId,"caption stays independent after a native reload");
     ObjectId nativeAtom=kInvalidObjectId;
     for(const auto& atom:native.doc.atoms().records())if(atom.isAlive()){nativeAtom=atom.id;break;}
     require(native.submit(commands::setElements({nativeAtom},8),"native link edit").ok()&&namelink::stale(native.doc,nativeCaption),"a structure edit after a native reload marks the caption stale");
@@ -146,14 +143,16 @@
     const ObjectId cdxmlCaption=linkedCaption(cdxml);
     require(cdxmlCaption!=kInvalidObjectId,"the structure link survives a CDXML round trip");
     require(!namelink::stale(cdxml.doc,cdxmlCaption),"the CDXML link is current");
-    require(owningGroup(cdxml,cdxmlCaption)!=kInvalidObjectId,"the naming group is rebuilt after a CDXML import");
+    require(owningGroup(cdxml,cdxmlCaption)==kInvalidObjectId,"caption stays independent after a CDXML import");
     ObjectId cdxmlAtom=kInvalidObjectId;
     for(const auto& atom:cdxml.doc.atoms().records())if(atom.isAlive()){cdxmlAtom=atom.id;break;}
     require(cdxml.submit(commands::setElements({cdxmlAtom},8),"cdxml link edit").ok()&&namelink::stale(cdxml.doc,cdxmlCaption),"a structure edit after a CDXML import marks the caption stale");
 
     // ---- Ungrouping dissolves the association and clears the frame. ---------
-    pairCaption=linkedCaption(s);pairGroup=owningGroup(s,pairCaption);
-    require(pairGroup!=kInvalidObjectId,"pair group before ungroup");
+    pairCaption=linkedCaption(s);
+    selection::GroupReport legacyGroup;
+    require(selection::createGroup(s.doc,s.all(),namelink::groupLabel(),&legacyGroup).ok(),"create legacy naming group");
+    const ObjectId pairGroup=legacyGroup.group;require(pairGroup!=kInvalidObjectId,"pair group before ungroup");
     s.selected={ObjectRef(ObjectKind::Group,pairGroup)};
     require(arrangeAction("ungroup"),"ungroup the naming pair");
     require(!namelink::hasLink(s.doc,pairCaption),"ungrouping clears the structure link");
@@ -161,5 +160,12 @@
     require(nameLinkTipAt(textBox(s,pairCaption).min).empty(),"no hover message after ungrouping");
     require(s.save(testOut+"/name_link_ungrouped.r62doc").ok()&&!namelink::hasLink(s.doc,pairCaption),"the cleared link is what a later save stores");
 
-    std::ofstream(testOut+"/name-link-checks.json")<<"{\"auto_group\":true,\"link_digest\":true,\"group_move\":true,\"red_frame\":true,\"tooltip\":true,\"zoom_stable\":true,\"undo_redo\":true,\"rename_replaces\":true,\"delete_group\":true,\"native_reload\":true,\"cdxml_reload\":true,\"ungroup_clears\":true}";
+    reset(s);
+    ObjectId source;
+    require(s.doc.addText(Vec2(),12,"ethanol",&source).ok(),"create source name");
+    s.selected={ObjectRef(ObjectKind::Text,source)};s.refresh();
+    require(chemistryAction("nameToStructure")&&s.doc.stats().aliveAtoms==3,"generate structure from selected name");
+    require(s.doc.texts().alive(source)&&owningGroup(s,source)==kInvalidObjectId,"source name stays independent");
+    require(s.undo().ok()&&s.doc.stats().aliveAtoms==0&&s.doc.texts().alive(source),"undo generated structure independently");
+    std::ofstream(testOut+"/name-link-checks.json")<<R"({"independent_names":true,"native_reload":true,"cdxml_reload":true})";
 }

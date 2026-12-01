@@ -841,6 +841,8 @@ bool emitPreservedIfUnchanged(Writer& writer, const ObjectRef& ref,
         if(!mechanism::genericRole(writer.document,ref.id).empty()||
            (atom&&atom->semantics.charge))return regenerate();
     }
+    if(ref.kind==ObjectKind::Bond && writer.document.extensions(ref).findValue("pst.attr.ShowPerspective"))
+        return regenerate();
     if(writer.document.extensions(ref).findValue("studio.text.rotation.edited"))return regenerate();
     if (!bytes || bytes->empty()) return false;
     if (!objectUnchanged(writer.document, ref, currentSignature)) return regenerate();
@@ -1467,8 +1469,9 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
 // touching any other source group or fragment.
 std::string wrapProjectionGroups(Writer& writer,const std::string& bytes){
     auto projection=[](const std::string& n){return n=="Fischer projection"||n=="Sawhorse projection"||n=="Newman projection";};
-    bool needed=bytes.find(" projection\"")!=std::string::npos;
-    for(const auto& g:writer.document.groups().records())if(g.isAlive()&&projection(g.label))needed=true;
+    bool needed=bytes.find(" projection\"")!=std::string::npos || bytes.find("MoleculeStudioRepeatMembers=")!=std::string::npos;
+    for(const auto& g:writer.document.groups().records())
+        if(g.isAlive() && (projection(g.label)||g.label=="Repeat unit"))needed=true;
     if(!needed)return bytes;
     tinyxml2::XMLDocument xml;if(xml.Parse(bytes.c_str())!=tinyxml2::XML_SUCCESS)return bytes;
     std::function<void(XMLElement*)> flatten=[&](XMLElement* parent){
@@ -1482,6 +1485,32 @@ std::string wrapProjectionGroups(Writer& writer,const std::string& bytes){
     };flatten(xml.RootElement());
     std::map<int,XMLElement*> nodes;
     std::function<void(XMLElement*)> scan=[&](XMLElement* e){if(e->Attribute("id"))nodes[e->IntAttribute("id")]=e;for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())scan(c);};scan(xml.RootElement());
+    // Repeat atoms belong to their chemical fragment; captions belong to the
+    // page. Store membership on the count rather than moving chemical nodes.
+    for(const auto& item:nodes)item.second->DeleteAttribute("MoleculeStudioRepeatMembers");
+    for(const auto& group:writer.document.groups().records()){
+        if(!group.isAlive()||group.label!="Repeat unit"||group.members.empty()||
+           group.members.back().kind!=ObjectKind::Text)continue;
+        std::ostringstream refs;
+        XMLElement* count=nullptr;
+        for(const auto& member:group.members){
+            const auto found=writer.fileId.find(member);
+            int file=found==writer.fileId.end()?sourceIdOf(writer.document,member):found->second;
+            if(member.kind==ObjectKind::Atom){
+                auto id=writer.atomFileId.find(member.id);if(id!=writer.atomFileId.end())file=id->second;
+            }
+            const auto node=nodes.find(file);
+            if(node==nodes.end())continue;
+            if(member.kind==ObjectKind::Text){
+                if(auto offset=writer.document.extensions(member).findValue("pst.attr.MoleculeStudioRepeatOffset"))
+                    node->second->SetAttribute("MoleculeStudioRepeatOffset",offset->c_str());
+                else node->second->DeleteAttribute("MoleculeStudioRepeatOffset");
+            }
+            refs<<file<<" ";
+            if(member==group.members.back())count=node->second;
+        }
+        if(count)count->SetAttribute("MoleculeStudioRepeatMembers",refs.str().c_str());
+    }
     for(const auto& g:writer.document.groups().records())if(g.isAlive()&&projection(g.label)){
         std::vector<XMLElement*> members;for(auto ref:g.members){auto id=writer.fileId.find(ref);int file=id==writer.fileId.end()?sourceIdOf(writer.document,ref):id->second;auto node=nodes.find(file);if(node!=nodes.end())members.push_back(node->second);}
         if(members.size()<2)continue;auto parent=members.front()->Parent();bool same=true;for(auto e:members)same&=e->Parent()==parent;if(!same)continue;

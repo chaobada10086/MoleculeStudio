@@ -177,6 +177,25 @@ inline void bondHydrogenCheck(const std::string& dir){
         require(v.undo(true).ok()&&v.valenceWarnings().count(center)==1,"redo immediately restores the warning");
         ++cases;
     }
+    {
+        Session v;v.doc.setDefaultBondLength(30);
+        const double w=std::sqrt(3.)*15;
+        const Vec2 points[]={Vec2(0,0),Vec2(0,-30),Vec2(-w,-15),Vec2(-w,15),Vec2(-2*w,0),Vec2(0,30)};
+        std::vector<ObjectId> ids;
+        for(const auto& p:points){ObjectId id;v.doc.addAtom(p,6,&id);ids.push_back(id);}
+        const int edges[][2]={{0,1},{1,2},{2,4},{4,3},{3,2},{2,0},{0,3},{3,5},{5,0}};
+        for(const auto& edge:edges){ObjectId id;v.doc.addBond(ids[edge[0]],ids[edge[1]],&id);}
+        v.refresh();auto view=v.view();view.scale=5;v.setView(view);
+        v.activateCommand("chooseRingTool_Benzene");Vec2 mid(0,-15);
+        auto before=v.doc.digest();
+        v.gesture(PointerPhase::Down,mid);v.gesture(PointerPhase::Move,mid);
+        auto placed=v.gesture(PointerPhase::Up,mid);
+        require(placed.ok()&&v.doc.stats().aliveAtoms==10&&v.doc.stats().aliveBonds==14,"benzene fused at saturated carbon");
+        require(v.valenceWarnings().count(ids[0])==1,"fused ring draws valence warning");
+        require(v.undo().ok()&&v.doc.digest()==before&&v.valenceWarnings().empty(),"undo fused ring clears warning");
+        require(v.undo(true).ok()&&v.valenceWarnings().count(ids[0])==1,"redo fused ring restores warning");
+        ++cases;
+    }
     for(bool charged:{false,true})for(const auto* tag:{"化学键级","化学键属性","hotspot bond order"}){
         Session v;ObjectId c,o,edge;
         v.doc.addAtom(Vec2(0,30),6,&c);v.doc.addAtom(Vec2(0,0),8,&o);v.doc.addBond(c,o,&edge);

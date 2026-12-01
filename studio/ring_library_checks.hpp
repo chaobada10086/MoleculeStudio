@@ -6,6 +6,183 @@ static void CALLBACK closeRingCheckMenu(HWND owner,UINT,UINT_PTR timer,DWORD){
 }
 void App::ringLibraryCheck(const std::string& dir){
     auto require=[](bool ok,const std::string& reason){if(!ok)throw std::runtime_error(reason);};
+    for(int n:{3,4,5,6,8,12}){
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());
+        std::vector<ObjectId> ids;
+        for(int i=0;i<n;++i){ObjectId id;auto pos=Vec2(70,70)+core::direction(i*360./n)*40;
+            require(s.doc.addAtom(pos,6,&id).ok(),"create ring atom");ids.push_back(id);}
+        for(int i=0;i<n;++i){ObjectId bond;require(s.doc.addBond(ids[i],ids[(i+1)%n],&bond).ok(),"create ring bond");}
+        s.refresh();s.selected=s.all();Button button("@insetDash","离域虚线","insetDash","@insetDash");execute(button);
+        auto verify=[&](const Document& doc){
+            Vec2 center;for(const auto& a:doc.atoms().records())if(a.isAlive())center=center+a.position;center=center*(1./n);
+            integration::RingGeometry ring(doc);for(const auto& bond:doc.bonds().records()){
+                auto ink=ring.build(bond);int inner=0;
+                for(auto& shape:ink.shapes)if(shape.points.size()==2&&shape.kind==bonds::BondShapeKind::Stroke){
+                    auto m=(shape.points[0]+shape.points[1])*.5;
+                    auto mid=(doc.atoms().alive(bond.beginAtom)->position+doc.atoms().alive(bond.endAtom)->position)*.5;
+                    if(dot(m-mid,center-mid)>0.01)++inner;
+                }require(inner>=2,"multiple inward dashes per edge");
+            }};
+        verify(s.doc);
+        execute(button);
+        s.selected={{ObjectKind::Bond,0},{ObjectKind::Bond,1}};
+        execute(button);
+        for(const auto& bond:s.doc.bonds().records()){
+            auto mark=s.doc.extensions({ObjectKind::Bond,bond.id}).findValue("pst.attr.MoleculeStudioInsetDash");
+            require(bool(mark)==(bond.id==0||bond.id==1),"only selected ring edges are marked");
+        }
+        // Compare the actual strokes against the unstyled molecule before
+        // restoring the complete-ring fixture for the persistence checks.
+        require(s.undo().ok(),"undo partial dashes");
+        integration::RingGeometry plainGeometry(s.doc);
+        std::map<ObjectId,size_t> plainCounts;for(const auto& bond:s.doc.bonds().records())plainCounts[bond.id]=plainGeometry.build(bond).shapes.size();
+        require(s.undo(true).ok(),"redo partial dashes");
+        for(const auto& bond:s.doc.bonds().records()){
+            auto ink=integration::RingGeometry(s.doc).build(bond);
+
+            if(bond.id>1){require(ink.shapes.size()==plainCounts.at(bond.id),"unselected ring bond retains its strokes");continue;}
+            int inner=0;
+            auto mid=(s.doc.atoms().alive(bond.beginAtom)->position+s.doc.atoms().alive(bond.endAtom)->position)*.5;
+            for(const auto& shape:ink.shapes)if(shape.points.size()==2&&dot((shape.points[0]+shape.points[1])*.5-mid,Vec2(70,70)-mid)>.01)++inner;
+            require(inner>=2,"partial ring dashes face inward");
+        }
+        s.selected={{ObjectKind::Bond,0},{ObjectKind::Bond,1}};execute(button);s.selected=s.all();execute(button);
+        auto styled=s.doc.digest();std::string file=dir+"/inset-"+std::to_string(n)+".cdxml";
+        require(s.save(file,true).ok(),"save decorated ring");Session reopened;require(reopened.open(file).ok(),"reopen decorated ring");verify(reopened.doc);
+        execute(button);for(const auto& edge:s.doc.bonds().records())require(!s.doc.extensions(ObjectRef(ObjectKind::Bond,edge.id)).findValue("pst.attr.MoleculeStudioInsetDash"),"toggle off");
+        require(s.undo().ok()&&s.doc.digest()==styled,"undo toggle");
+    }
+    for(int n:{5,6}){
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());
+        std::vector<ObjectId> ids;
+        for(int i=0;i<n;++i){ObjectId id;s.doc.addAtom(Vec2(70,70)+core::direction(i*360./n)*20,6,&id);ids.push_back(id);}
+        for(int i=0;i<n;++i){ObjectId id;s.doc.addBond(ids[i],ids[(i+1)%n],&id);if(i%2==1||n==6&&i==n-1)s.doc.setBondOrder(id,BondOrder::Double);}
+        int sign=n==6?1:-1;
+        if(n==6){auto sem=s.doc.atoms().alive(ids[0])->semantics;sem.aromatic=true;s.doc.setAtomSemantics(ids[0],sem);}
+        s.refresh();s.selected={{ObjectKind::Atom,ids[0]}};
+        execute(Button("","","",sign>0?"@mechanismPositive":"@mechanismNegative"));
+        require(s.doc.atoms().alive(ids[0])->semantics.charge==sign,"ring atom accepts formal charge");
+        auto outside=arrows::chargeMarkerCenter(s.doc,*s.doc.atoms().alive(ids[0]),10,nullptr);
+        s.selected=s.all();Button dash("","","","@insetDash");execute(dash);
+        require(length(arrows::chargeMarkerCenter(s.doc,*s.doc.atoms().alive(ids[0]),10,nullptr)-Vec2(70,70))<1e-6,"charge moved to ring centroid");
+        auto file=dir+"/charged-"+std::to_string(n)+".cdxml";require(s.save(file,true).ok(),"save charged ring");
+        Session back;require(back.open(file).ok(),"load charged ring");Vec2 sum;const AtomRecord* charged=nullptr;
+        for(const auto& a:back.doc.atoms().records())if(a.isAlive()){sum=sum+a.position;if(a.semantics.charge==sign)charged=&a;}
+        require(charged&&length(arrows::chargeMarkerCenter(back.doc,*charged,10,nullptr)-sum*(1./n))<1e-6,"charge centered after reopen");
+        execute(dash);require(length(arrows::chargeMarkerCenter(s.doc,*s.doc.atoms().alive(ids[0]),10,nullptr)-outside)<1e-6,"toggle restores atom placement");
+    }
+    {
+        s.cancel();s.doc=Document();s.history.clear();s.input.bindDocument(s.doc.id());
+        ObjectId a,b,c,ab,bc;s.doc.addAtom(Vec2(0,0),6,&a);s.doc.addAtom(Vec2(0,15),6,&b);s.doc.addAtom(Vec2(15,23),6,&c);
+        s.doc.addBond(a,b,&ab);s.doc.addBond(b,c,&bc);s.doc.setBondOrder(bc,BondOrder::Double);s.refresh();s.selected=s.all();
+        auto before=s.doc.digest();execute(Button("","","","@insetDash"));
+        require(s.doc.bonds().alive(bc)->order==BondOrder::Double&&integration::RingGeometry(s.doc).build(*s.doc.bonds().alive(bc)).shapes.size()>2,"acyclic dashed double");
+        require(s.doc.extensions({ObjectKind::Bond,ab}).findValue("pst.attr.MoleculeStudioInsetDash")&&integration::RingGeometry(s.doc).build(*s.doc.bonds().alive(ab)).shapes.size()>2,"selected allylic single has companion dashes");
+        require(s.save(dir+"/dashed-double.cdxml",true).ok(),"save dashed double");
+        require(s.undo().ok()&&s.doc.digest()==before,"undo dashed double");
+    }
+    {
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());
+        std::vector<ObjectId> atoms;
+        std::vector<ObjectRef> both;
+        for(int charge:{1,-1}){
+            s.activateCommand("chooseRingTool_Benzene");
+            Vec2 at(charge*100.,0);
+            s.gesture(PointerPhase::Down,at,0);s.gesture(PointerPhase::Up,at,0);
+            ObjectId id=s.doc.atoms().records().back().id;
+            s.selected={{ObjectKind::Atom,id}};
+            execute(Button("","","",charge>0?"@mechanismPositive":"@mechanismNegative"));
+            updateInfo();
+            require(info.valid&&info.plain==(charge>0?"C6H5 (1+)":"C6H5 (1−)")&&info.mass=="77.1","charged benzene formula and mass: "+info.plain+" "+info.note);
+            both.push_back({ObjectKind::Atom,id});
+        }
+        s.selected=both;updateInfo();
+        require(info.valid&&info.components==2&&info.plain=="C12H10"&&info.mass=="154.2","both charged structures in selection card");
+    }
+    {
+        s.cancel();s.doc=Document();s.history.clear();s.input.bindDocument(s.doc.id());
+        std::vector<ObjectId> ids(6),ring(6);
+        for(int i=0;i<6;++i)s.doc.addAtom(core::direction(i*60.)*30,6,&ids[i]);
+        for(int i=0;i<6;++i)s.doc.addBond(ids[i],ids[(i+1)%6],&ring[i]);
+        s.doc.setBondOrder(ring[1],BondOrder::Double);s.doc.setBondOrder(ring[4],BondOrder::Double);
+        auto sem=s.doc.atoms().alive(ids[3])->semantics;sem.charge=1;s.doc.setAtomSemantics(ids[3],sem);
+        s.refresh();s.selected=s.all();execute(Button("","","","@insetDash"));
+        auto verify=[&](){
+            integration::RingGeometry geometry(s.doc);
+            for(int i=0;i<6;++i){
+                int strokes=0;
+                for(auto& shape:geometry.build(*s.doc.bonds().alive(ring[i])).shapes)
+                    if(shape.kind==bonds::BondShapeKind::Stroke&&shape.points.size()==2)++strokes;
+                require((i==0||i==5)?strokes==1:strokes>2,"only the two bonds at the saturated carbon omit their dashes");
+            }
+        };
+        verify(); // CH2 between the two double bonds
+        ObjectId methyl,h;s.doc.addAtom(Vec2(55,15),6,&methyl);s.doc.addBond(ids[0],methyl,nullptr);
+        verify(); // implicit H and one substituent
+        s.doc.addAtom(Vec2(55,-15),1,&h);s.doc.addBond(ids[0],h,nullptr);
+        verify(); // explicit H and one substituent
+    }
+    {
+        s.cancel();s.doc=Document();s.history.clear();s.input.bindDocument(s.doc.id());
+        s.activateCommand("chooseRingTool_Benzene");
+        s.gesture(PointerPhase::Down,Vec2(),0);s.gesture(PointerPhase::Up,Vec2(),0);
+        Vec2 center;
+        for(auto& a:s.doc.atoms().records())center=center+a.position;
+        center=center*(1./6);
+        auto root=s.doc.atoms().records().front().id;
+        auto edge=s.doc.bonds().alive(s.doc.incidentBonds(root).front());
+        auto owner=edge->beginAtom==root?edge->endAtom:edge->beginAtom;
+        for(Vec2 at:{Vec2(-35,40),Vec2(0,45)}){
+            ObjectId sub;s.doc.addAtom(at,6,&sub);s.doc.addBond(root,sub,nullptr);
+        }
+        s.selected={{ObjectKind::Atom,owner}};
+        execute(Button("","","","@mechanismPositive"));
+        s.refresh();s.selected=s.all();execute(Button("","","","@insetDash"));
+        auto verifyIon=[&](Session& session){
+            auto& doc=session.doc;
+            ObjectId charge=kInvalidObjectId;
+            for(auto& a:doc.atoms().records())if(a.isAlive()&&a.semantics.charge)charge=a.id;
+            require(charge!=kInvalidObjectId,"ion retains charge");
+            require(length(arrows::chargeMarkerCenter(doc,*doc.atoms().alive(charge),10,nullptr)-center)<.01,"charge centered in branched ring");
+            auto f=studio::analyze(doc,session.all());
+            require(f.valid&&f.plain=="C8H11 (1+)"&&f.mass=="107.2","branched dienyl ion: "+f.plain+" "+f.note);
+        };
+        verifyIon(s);updateInfo();require(info.valid&&info.mass=="107.2","selection card shows ion mass");
+        require(s.save(dir+"/branched-ion.r62doc").ok(),"save branched ion");
+        Session back;require(back.open(dir+"/branched-ion.r62doc").ok(),"reload branched ion");verifyIon(back);
+        // The same image can be drawn by styling only the four visible edges.
+        for(auto id:s.doc.incidentBonds(root)){
+            auto ref=ObjectRef(ObjectKind::Bond,id);
+            s.doc.extensions(ref).erase("pst.attr.MoleculeStudioInsetDash");
+            s.doc.noteTouchedExtensions(ref,false);
+        }
+        s.refresh();verifyIon(s);
+    }
+    {
+        s.cancel();s.doc=Document();s.history.clear();s.input.bindDocument(s.doc.id());
+        std::vector<Vec2> points={{-19,-21},{-31,-4},{-20,17},{0,10},{0,-10},
+                                  {19,-22},{39,-10},{43,8},{28,23},{11,23}};
+        std::vector<ObjectId> ids;
+        for(auto pos:points){ObjectId id;s.doc.addAtom(pos,6,&id);ids.push_back(id);}
+        for(int i=0;i<5;++i)s.doc.addBond(ids[i],ids[(i+1)%5],nullptr);
+        std::vector<int> seven={4,5,6,7,8,9,3};
+        for(int i=1;i<7;++i)s.doc.addBond(ids[seven[i-1]],ids[seven[i]],nullptr);
+        for(auto pair:std::vector<std::pair<int,int>>{{0,-1},{9,1}}){
+            s.selected={{ObjectKind::Atom,ids[pair.first]}};
+            execute(Button("","","",pair.second<0?"@mechanismNegative":"@mechanismPositive"));
+        }
+        s.refresh();s.selected=s.all();
+        bool found=false;
+        for(auto& group:makeMechanismTools())if(group.name=="机理辅助")for(auto& button:group.items)
+            if(button.label=="离域虚线"&&button.cmd=="@insetDash"){execute(button);found=true;}
+        require(found,"mechanism tab has delocalization tool");
+        Vec2 fiveCenter,sevenCenter;
+        for(int i=0;i<5;++i)fiveCenter=fiveCenter+points[i];
+        for(int i:seven)sevenCenter=sevenCenter+points[i];
+        require(length(arrows::chargeMarkerCenter(s.doc,*s.doc.atoms().alive(ids[0]),10,nullptr)-fiveCenter*(1./5))<1e-6,"negative charge centered in five-membered ring");
+        require(length(arrows::chargeMarkerCenter(s.doc,*s.doc.atoms().alive(ids[9]),10,nullptr)-sevenCenter*(1./7))<1e-6,"positive charge centered in seven-membered ring");
+    }
+    if(std::getenv("MOLECULE_STUDIO_INSET_CHECK")){s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;}
     require(ring_library::parentCount==129&&ring_library::variantCount==132,"complete parent and variant counts");std::map<std::string,int> counts;
     for(const auto& p:ring_library::parents){++counts[p.category];require(p.firstVariant>=0&&p.firstVariant+p.variantCount<=ring_library::variantCount,"parent variant range");}
     int expected[]={35,12,6,5,6,6,20,20};for(int i=0;i<8;++i)require(counts[ring_library::categories[i]]==expected[i],"category counts match reviewed list");

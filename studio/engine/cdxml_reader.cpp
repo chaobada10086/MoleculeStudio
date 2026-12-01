@@ -760,7 +760,7 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
 
     const ObjectRef ref(ObjectKind::Atom, id);
     if(const char* type=element->Attribute("NodeType"))ctx.document.extensions(ref).set("studio.cdxml.NodeType",type);
-    for(const char* key:{"ElementList","GenericNickname","GenericList","SubstituentsUpTo","SubstituentsExactly","UnsaturatedBonds","RingBondCount","IgnoreWarnings"})
+    for(const char* key:{"MoleculeStudioRepeatShape","ElementList","GenericNickname","GenericList","SubstituentsUpTo","SubstituentsExactly","UnsaturatedBonds","RingBondCount","IgnoreWarnings"})
         if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
     // These atom-owned semantics must not remain only in the document-wide
     // unknown-attribute bag created before the atom id was allocated.
@@ -770,7 +770,7 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
     }
     if(const char* value=element->Attribute("MoleculeStudioPerspectiveZ"))ctx.document.extensions(ref).set("pst.attr.MoleculeStudioPerspectiveZ",value);
     if(const char* role=element->Attribute("MoleculeStudioRole"))ctx.document.extensions(ref).set("pst.attr.MoleculeStudioRole",role);
-    for(const char* key:{"MoleculeStudioChargePosition","MoleculeStudioRadicalPosition","MoleculeStudioLiteralLabel",
+    for(const char* key:{"MoleculeStudioDisplayZ","MoleculeStudioChargePosition","MoleculeStudioRadicalPosition","MoleculeStudioLiteralLabel",
                         "MoleculeStudioLonePairColor","MoleculeStudioLonePairPositions","MoleculeStudioChargeCircle","MoleculeStudioProjection","MoleculeStudioCatalyticMetal","MoleculeStudioCatalyticOxidation","MoleculeStudioCatalyticLigands","MoleculeStudioCatalyticNumerals","MoleculeStudioCatalyticFormat","MoleculeStudioCatalyticExcited"})
         if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
 
@@ -988,7 +988,7 @@ Error resolveBond(ReaderContext& ctx, const XMLElement* element, RawRegion* regi
     const ObjectRef ref(ObjectKind::Bond, id);
     if(order==core::BondOrder::Double && element->Attribute("MoleculeStudioUnspecifiedEZ","yes"))
         ctx.document.extensions(ref).set("studio.bond.unspecifiedEZ","yes");
-    for(const char* key:{"DoublePosition","DoubleBondSpacing","LineWidth","BoldWidth","HashSpacing","Visible","MoleculeStudioBridgeLayer","MoleculeStudioPerspectiveFront","MoleculeStudioProjectionBegin","MoleculeStudioProjectionEnd"})if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
+    for(const char* key:{"MoleculeStudioInsetDash","MoleculeStudioRepeatBegin","MoleculeStudioRepeatEnd","ShowPerspective","DoublePosition","DoubleBondSpacing","LineWidth","BoldWidth","HashSpacing","Visible","MoleculeStudioBridgeLayer","MoleculeStudioPerspectiveFront","MoleculeStudioProjectionBegin","MoleculeStudioProjectionEnd"})if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
     sourceAppearance(ctx,element,ref);
     if (region) {
         region->ref = ref;
@@ -1047,6 +1047,8 @@ Error readFreeText(ReaderContext& ctx, const XMLElement* element) {
     const ObjectRef ref(ObjectKind::Text, id);
     if (piece.hasWidth && piece.width > 0.0 && std::isfinite(piece.width))
         ctx.document.extensions(ref).set("studio.text.width", std::to_string(piece.width));
+    if(const char* offset=element->Attribute("MoleculeStudioRepeatOffset"))
+        ctx.document.extensions(ref).set("pst.attr.MoleculeStudioRepeatOffset",offset);
     // Caption intent must survive copying and text edits as well as raw replay.
     if(const char* interpret=element->Attribute("InterpretChemically"))
         ctx.document.extensions(ref).set("pst.attr.InterpretChemically",interpret);
@@ -1890,7 +1892,7 @@ Error readInto(const std::string& bytes, core::Document& document,
 // ---------------------------------------------------------------------------
 // The writer stores "digest;a1,b2" as MoleculeStudioNameLink. Members are CDXML
 // file ids, so they are translated back to document ObjectIds here (after every
-// object and its source id exists) and the caption's group is rebuilt. A file
+// object and its source id exists). A file
 // whose members no longer resolve keeps no link rather than a dangling one.
 static void resolveNameLinks(core::Document& document) {
     std::map<int, core::ObjectRef> bySourceId;
@@ -1928,21 +1930,6 @@ static void resolveNameLinks(core::Document& document) {
         if (digest.empty() || resolved.empty()) continue;
         mutableBag.set("studio.nameLink.digest", digest);
         mutableBag.set("studio.nameLink.refs", namelink::encodeRefs(resolved));
-        bool grouped = false;
-        for (const auto& group : document.groups().records()) {
-            if (!group.isAlive()) continue;
-            for (size_t i = 0; i < group.members.size(); ++i) if (group.members[i] == textRef) { grouped = true; break; }
-            if (grouped) break;
-        }
-        if (grouped) continue;
-        std::vector<core::ObjectRef> members = namelink::topLevelMembers(document, resolved);
-        members.push_back(textRef);
-        if (members.size() < 2) continue;
-        core::GroupRecord group;
-        group.members = members;
-        group.label = namelink::groupLabel();
-        core::ObjectId groupId = core::kInvalidObjectId;
-        document.addGroup(group, &groupId);
     }
 }
 
@@ -1955,8 +1942,24 @@ static void resolveProjectionGroups(const std::string& bytes, core::Document& do
     for(const auto& t:document.texts().records())if(t.isAlive()&&t.sourceId>0)ids[t.sourceId]=core::ObjectRef(core::ObjectKind::Text,t.id);
     for(const auto& p:document.paths().records())if(p.isAlive()&&p.sourceId>0)ids[p.sourceId]=core::ObjectRef(core::ObjectKind::Path,p.id);
     for(const auto& a:document.symbols().records())if(a.isAlive()&&a.sourceId>0)ids[a.sourceId]=core::ObjectRef(core::ObjectKind::Symbol,a.id);
+    for(const auto& a:document.atoms().records())if(a.isAlive()&&a.sourceId>0)ids[a.sourceId]=core::ObjectRef(core::ObjectKind::Atom,a.id);
+    for(const auto& b:document.bonds().records())if(b.isAlive()&&b.sourceId>0)ids[b.sourceId]=core::ObjectRef(core::ObjectKind::Bond,b.id);
     std::function<void(const tinyxml2::XMLElement*)> visit=[&](const tinyxml2::XMLElement* e){
         if(!e)return;const std::string name=e->Attribute("Name")?e->Attribute("Name"):"";
+        if(std::string(e->Name())=="t" && e->Attribute("MoleculeStudioRepeatMembers")){
+            core::GroupRecord group;group.label="Repeat unit";
+            std::istringstream refs(e->Attribute("MoleculeStudioRepeatMembers"));
+            int file=0;
+            while(refs>>file){
+                auto found=ids.find(file);
+                if(found==ids.end()){group.members.clear();break;}
+                group.members.push_back(found->second);
+            }
+            auto count=ids.find(e->IntAttribute("id",0));
+            if(group.members.size()>=4 && count!=ids.end() && group.members.back()==count->second){
+                core::ObjectId id;document.addGroup(group,&id);
+            }
+        }
         if(std::string(e->Name())=="group"&&(name=="Fischer projection"||name=="Sawhorse projection"||name=="Newman projection")){
             core::GroupRecord g;g.label=name;g.sourceId=e->IntAttribute("id",0);
             std::function<void(const tinyxml2::XMLElement*)> members=[&](const tinyxml2::XMLElement* n){for(;n;n=n->NextSiblingElement()){auto found=ids.find(n->IntAttribute("id",0));if(found!=ids.end())g.members.push_back(found->second);else members(n->FirstChildElement());}};

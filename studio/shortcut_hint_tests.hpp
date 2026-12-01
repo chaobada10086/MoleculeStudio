@@ -4,20 +4,23 @@
     ShortcutConfig config;config.reset();auto tools=makeTools();
     auto button=[&](const std::string& command){for(const auto& group:tools)for(const auto& item:group.items)if(item.cmd==command)return item;for(const auto& item:chemistryQuick)if(item.cmd==command)return item;throw std::runtime_error("missing hint test tool: "+command);};
     auto has=[&](const Button& tool,int scope,const std::string& text){return shortcut_hints::describe(config,tool,scope).text.find(text)!=std::string::npos;};
+    const auto lasso=button("chooseSelectionTool_Lasso");
+    for(int scope:{1,2,3})require(shortcut_hints::describe(config,lasso,scope).badge=="Alt" && has(lasso,scope,"框选时按住"),"temporary lasso gesture has an Alt badge");
+    require(hint(lasso).find("松开恢复框选")!=std::string::npos && hint(lasso).find("快捷键：Alt")!=std::string::npos,"lasso hover explains modifier");
     auto benzene=button("chooseRingTool_Benzene"),wedge=button("chooseBondTool_Wedged"),hashed=button("chooseBondTool_Hashed_Wedged"),doubleBond=button("chooseMultipleBondsTool_DoubleBond");
     require(has(benzene,1,"j  选择苯环工具")&&has(benzene,2,"3 / a")&&has(benzene,3,"a  在该键上稠合苯环"),"benzene tool/sprout/fuse contexts show native keys");
     require(!has(benzene,2,"j  选择"),"atom j is not falsely advertised as the benzene tool");
     require(has(wedge,2,"4  添加实楔")&&has(wedge,3,"w  改为实楔"),"wedge hints distinguish atom and bond actions");
     require(has(hashed,2,"5  添加虚楔")&&has(hashed,3,"h / Shift+W"),"hashed wedge aliases preserve Shift and case");
     require(has(doubleBond,2,"在原碳上添加 =O")&&has(doubleBond,3,"2  改为双键")&&has(doubleBond,3,"双键居中"),"double bond atom 2 and bond 2 have different purposes");
-    require(has(button("chooseRingTool_Chair_Cyclohexane1"),3,"9")&&has(button("chooseRingTool_Chair_Cyclohexane2"),3,"0"),"both chair fuse hotkeys are annotated");
+    require(has(button("chooseRingTool_Chair_Cyclohexane1"),3,"9")&&has(Button("chooseRingTool_Chair_Cyclohexane1","椅式 Ⅱ","chair2","chooseRingTool_Chair_Cyclohexane2"),3,"0"),"both chair fuse hotkeys are annotated");
     require(has(button("chooseArrowTool_Large_Solid"),1,"e  选择箭头工具")&&!has(button("chooseArrowTool_Large_Solid"),2,"e  选择"),"atom e overrides generic arrow shortcut");
     require(has(button("chooseEdittingTool_Text"),2,"t  选择文字工具"),"unshadowed generic tool key falls back over an atom");
     require(has(button("chooseDrawingTool_Circle_Hollow"),1,"无可用快捷键"),"no invented shortcut for a tool without a native binding");
     require(has(button("@clean"),1,"Ctrl+Shift+K")&&has(button("@structureToName"),1,"Ctrl+Alt+N"),"menu shortcuts also follow the current catalog");
     size_t drawing=0;std::ofstream report(testOut+"/drawing_shortcuts.tsv");report<<"icon\tno_hotspot\tatom\tbond\n";
     for(const auto& group:tools)for(const auto& tool:group.items){if(tool.cmd.compare(0,6,"choose")!=0)continue;++drawing;report<<tool.label;
-        for(int scope=1;scope<=3;++scope){auto context=shortcut_hints::describe(config,tool,scope);require(!context.text.empty()&&!context.badge.empty(),"every drawing icon has all three context descriptions");for(const auto& entry:context.entries){bool effective=false;for(const auto& row:config.rows)if(row.key&&shortcut_hints::keyText(row)==entry.key&&shortcut_hints::effective(config,row.key,row.modifiers,scope)==&row)effective=true;require(effective,"every advertised chord resolves in its advertised context");}report<<'\t'<<context.text;}report<<'\n';
+        for(int scope=1;scope<=3;++scope){auto context=shortcut_hints::describe(config,tool,scope);require(!context.text.empty()&&!context.badge.empty(),"every drawing icon has all three context descriptions");for(const auto& entry:context.entries){bool effective=tool.cmd=="chooseSelectionTool_Lasso"&&entry.key=="Alt";for(const auto& row:config.rows)if(row.key&&shortcut_hints::keyText(row)==entry.key&&shortcut_hints::effective(config,row.key,row.modifiers,scope)==&row)effective=true;require(effective,"every advertised chord resolves in its advertised context");}report<<'\t'<<context.text;}report<<'\n';
     }
     // Native j remapped to F12 must update both the footer and the icon badge.
     for(auto& row:config.rows)if(auto hotkey=shortcut_hints::catalog(row))if(std::string(hotkey->object)=="Generic"&&std::string(hotkey->key)=="j"){row.key=VK_F12;row.modifiers=0;}

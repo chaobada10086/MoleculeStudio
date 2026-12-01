@@ -53,6 +53,8 @@ inline std::string bondAction(const Button& button,const keymap::Hotkey& h){
 }
 inline Context describe(const ShortcutConfig& config,const Button& button,int scope,const std::string& arrowCommand=std::string(),const std::string& arrowName=std::string()){
     Context result;
+    if(button.cmd=="chooseSelectionTool_Lasso")
+        result.entries.emplace_back("Alt","Alt","框选时按住临时切换到套索，松开恢复框选",false);
     for(const auto& row:config.rows){
         if(!row.key||effective(config,row.key,row.modifiers,scope)!=&row)continue;
         std::string action;bool related=false;

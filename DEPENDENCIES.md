@@ -1,5 +1,7 @@
 # 依赖关系与第三方组件
 
+1.0.7.0 理化性质模块的新增依赖、版本与许可见[补充清单](studio/property_runtime/inventory.json)和[许可原文入口](studio/property_runtime/NOTICES.html)。以下数字对应原绿色版清单。
+
 MoleculeStudio 0.95 绿色版（Windows x64，2026-11-01）
 
 本文件说明运行包的模块分层、主要第三方组件、许可证类别和对应源码位置。

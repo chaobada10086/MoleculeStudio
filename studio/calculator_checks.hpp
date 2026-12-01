@@ -32,6 +32,11 @@ static void checkCalculator(App& app,const std::string& dir){
     require(yieldcalc::insert(s,rows,0).ok()&&s.doc.stats().aliveTexts==2,"repeat insertion updates captions");
     for(const char* ext:{"r62doc","cdxml"}){auto path=dir+"/calculator-annotations."+ext;require(s.save(path,std::string(ext)=="cdxml").ok(),"save annotations");Session reopened;require(reopened.open(path).ok()&&reopened.doc.stats().aliveTexts==2,"reopen editable captions");bool found=false;for(const auto& t:reopened.doc.texts().records())if(t.isAlive()&&reopened.doc.plainText(t.id)=="100.0 mg\nYield = 88 %")found=true;require(found,"two-line text survives save");}
     while(s.history.cursor()>cursor)require(s.undo().ok(),"undo caption fixture");require(s.doc.digest()==before,"restore fixture for UI test");s.selected=s.all();s.save(dir+"/calculator-reaction-fixture.cdxml",true);
+    auto chip=app.infoRect;
+    SendMessageW(app.h,WM_MOUSEMOVE,0,MAKELPARAM(int((chip.X+12)*app.scale),int((chip.Y+8)*app.scale)));
+    app.showToolTip();
+    require(app.hover=="molecule-info"&&app.toolTip&&app.toolTipText==studio_i18n::tr(L"点击打开计算器"),"formula card hover opens calculator hint");
+    app.hideToolTip();
     CalculatorDialog dialog;SetPropW(app.h,L"calculator.test.dir",(HANDLE)&dir);
     SetTimer(app.h,9191,50,[](HWND owner,UINT,UINT_PTR timer,DWORD){
         HWND popup=GetWindow(owner,GW_ENABLEDPOPUP);if(popup==owner||!GetDlgItem(popup,700))return;KillTimer(owner,timer);
@@ -74,6 +79,46 @@ static void checkCalculator(App& app,const std::string& dir){
             SendMessageW(d->massPage,WM_COMMAND,506,0);ok(ListView_GetItemCount(d->mass.list)==8,"expand all negative ions");
             ok(IsWindowEnabled(GetDlgItem(d->massPage,505)),"exact mass copy button enabled");
             SendMessageW(popup,WM_COMMAND,710,0);ok(d->mass.formula.plain=="C7H8","previous structure wraps");SendMessageW(popup,WM_COMMAND,711,0);ok(d->mass.formula.plain=="C6H6","next structure wraps");SendMessageW(popup,WM_COMMAND,711,0);ok(d->mass.formula.plain=="C7H8"&&d->massThumbnail->source==d->rows[1].preview,"structure preview and mass switch together");
+            notify(d->tabs,popup,2);
+            auto report=GetDlgItem(popup,723);
+            ok(IsWindowVisible(report)&&!IsWindowVisible(d->massPage)&&ListView_GetItemCount(report)==14,"properties tab computes selected structure");
+            UpdateWindow(report);
+            HDC reportDc=GetDC(report);
+            auto stripe=[&](int index){
+                RECT r={};ListView_GetItemRect(report,index,&r,LVIR_BOUNDS);
+                return GetPixel(reportDc,d->px(180),(r.top+r.bottom)/2);
+            };
+            auto first=stripe(0),second=stripe(1),third=stripe(2);
+            ReleaseDC(report,reportDc);
+            ok(first!=CLR_INVALID&&second!=CLR_INVALID&&first==third&&first!=second,"alternating property row backgrounds");
+            auto value=[&](int row){wchar_t buf[128]={};LVITEMW item={};item.iSubItem=1;item.pszText=buf;item.cchTextMax=128;
+                SendMessageW(report,LVM_GETITEMTEXTW,row,(LPARAM)&item);return std::wstring(buf);};
+            auto independent=ListView_GetItemCount(report);
+            SetWindowTextW(d->propertyField(721),L"5.5");
+            ok(ListView_GetItemCount(report)==independent&&value(d->logDRow)==L"—","editing pH preserves independent properties");
+            SendMessageW(popup,WM_COMMAND,722,0);
+            ok(ListView_GetItemCount(report)==independent&&value(d->logDRow)!=L"—"&&d->text(GetDlgItem(popup,727)).find(L"Joback")!=std::wstring::npos,"recalculate properties at specified pH");
+            auto pressure=d->propertyField(730);
+            auto previous=value(d->boilingRow);
+            SetWindowTextW(pressure,L"50");
+            ok(value(d->boilingRow)==L"—","clear stale boiling point");
+            SendMessageW(popup,WM_COMMAND,732,0);
+            ok(value(d->boilingRow)!=previous&&value(d->boilingRow).find(L"°C")!=std::wstring::npos,"pressure changes boiling point");
+            auto unit=d->propertyField(733);
+            for(int i=1;i<int(d->pressureUnits().size());++i){
+                SendMessageW(unit,CB_SETCURSEL,i,0);
+                SendMessageW(report,WM_COMMAND,MAKEWPARAM(733,CBN_SELCHANGE),(LPARAM)unit);
+                ok(std::abs(d->propertyInput(pressure)*d->pressureUnits()[i].kPa-50)<1e-7,"unit change preserves pressure");
+            }
+            SetWindowTextW(pressure,L"50"); // psi, above one atmosphere
+            SendMessageW(report,WM_COMMAND,732,0);
+            ok(value(d->boilingRow).find(L"°C")!=std::wstring::npos&&IsWindowVisible(unit),"high-pressure calculation in table");
+            RECT rr,uu;ListView_GetItemRect(report,d->boilingRow,&rr,LVIR_BOUNDS);GetWindowRect(unit,&uu);
+            MapWindowPoints(nullptr,report,(POINT*)&uu,2);
+            ok(uu.top>=rr.top&&uu.bottom<=rr.bottom+2&&d->logDRow+3==d->boilingRow,"conditions aligned with property rows");
+            SetWindowTextW(pressure,L"-10");
+            SendMessageW(popup,WM_COMMAND,732,0);
+            ok(value(d->boilingRow).find(L"P > 0")!=std::wstring::npos&&ListView_GetItemCount(report)==independent,"invalid pressure preserves unrelated properties");
             notify(d->tabs,popup,0);ok(std::abs(product.yield-88)<1e-7,"yield tab values survive tab switching");
             SendMessageW(popup,WM_COMMAND,703,0);ok(d->session->doc.stats().aliveTexts==2,"one click annotates reaction");
             std::ofstream(*output+"/calculator-ui-checks.json")<<"{\"default_yield_tab\":true,\"default_keyboard\":true,\"separate_compound_cards\":true,\"bidirectional_conversion\":true,\"unit_changes_preserve_quantity\":true,\"invalid_input_clears_results\":true,\"stoichiometry\":true,\"automatic_mmol_mol\":true,\"soft_keyboard\":true,\"mass_tabs_positive_negative\":true,\"four_common_ions\":true,\"expand_ions\":true,\"exact_mass_copy_button\":true,\"one_click_annotations\":true}";

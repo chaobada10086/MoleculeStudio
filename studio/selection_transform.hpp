@@ -263,7 +263,7 @@ void App::cancelSelectionTransform(){
     if(GetCapture()==canvas)ReleaseCapture();invalidate();
 }
 const render::Scene& App::selectionTransformScene(){
-    if(perspectiveDragging&&perspectivePreview)return perspectivePreview->gpuScene;
+    if(perspectiveDragging&&perspectivePreview)return perspectiveScene();
     if(!bondRotationAtoms.empty()){
         if(length(bondRotationDelta)<1e-8)return s.gpuScene;
         if(!bondRotationPreview)bondRotationPreview.reset(new Session());

@@ -1,0 +1,8 @@
+Microsoft Visual C++ runtime libraries
+Copyright Microsoft Corporation. All rights reserved.
+
+File version 14.51.36247.0, from the epam-indigo 1.49.0 Windows x64 wheel.
+Files in indigo/lib/windows-x86_64/: msvcp140.dll, vcruntime140.dll, vcruntime140_1.dll.
+These proprietary binaries are subject to applicable Microsoft Visual Studio license and redistribution terms.
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+https://visualstudio.microsoft.com/license-terms/
