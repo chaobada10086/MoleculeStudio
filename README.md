@@ -1,38 +1,76 @@
 # MoleculeStudio
-Windows x64 分子结构绘图工具，支持化学式、CDXML、模板、本地化学计算，以及可选 AI 和图片转结构（OCSR）。
+
+MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画布上绘制分子和反应式，将文献中的结构图识别为可编辑的原子与键，或把二维结构转到三维窗口调整键长、键角和二面角。软件内置本地化学计算工具，也支持连接自己的 AI 服务辅助绘图。
 
 ## 下载与安装
-0、已上架微软商店，推荐微软商店下载，微软商店搜索
-MoleculeStudio
-Release 手工上传四个 ZIP。四个 ZIP 都包含同名 `MoleculeStudio/` 根目录。
-1. **Core-win64**：必选。解压后运行 `MoleculeStudio.exe`。含基础绘图、本地化学运行时、内置 AI 绘图 Skill 与手动更新下载器。
-2. **AIBasic-addon-win64**（AI 基础）：可选。解压合并到核心包同名目录，获得 AI 助手、检索和对话画图；需自行配置服务地址、模型和 API Key。服务商可能收费，AI 读取的提示和附件可能发送到配置的服务商。
-3. **AIAdvanced-addon-win64**（AI 高级）：可选。仅高级绘图插件，必须已安装 AI 基础与核心；解压合并到同一目录。
-4. **OCSR-addon-win64**：可选。解压合并到核心包同名目录，获得本地图片/PDF 转结构；无需 AI 包。AI 识别图片功能需要同时安装 AI 基础与 OCSR。
 
-不要把插件解压成 `MoleculeStudio/MoleculeStudio/`。四个包版本必须一致；AI 高级依赖 AI 基础。模型识别会出错，应核对键级、手性和电荷。
-`legal/<包名>/third-party-sources/` 是随包的第三方对应源码，运行时不加载，可归档但再分发时必须保留获取方式及许可资料。
+| 方式 | 适用场景 | 安装方法 |
+| --- | --- | --- |
+| Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
+| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.0.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.0.0/MoleculeStudio-1.1.0.0-win64.zip)（约 870 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 下载器 | 希望选择安装目录、创建桌面快捷方式 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.0.0/MoleculeStudio-OnlineSetup.exe)。下载器获取同一份 ZIP，核对 SHA-256 后安装。 |
 
-## 微软商店版
+**从旧版升级**　1.1.0.0 已将绘图、化学运行时、AI 绘图插件和本地图片识别整合进一个 ZIP。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.0.0 发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.0.0)
 
-商店版以 MSIX 分发，由 Microsoft Store 托管下载与更新，与绿色版/安装器版是两条独立渠道（设置不共享，商店版数据在 `%LOCALAPPDATA%\MoleculeStudio`）。
-打包与提交步骤见 [docs/STORE_PUBLISH.md](docs/STORE_PUBLISH.md)，提交材料（清单模板、隐私声明、商店文案、受限能力理由）见 [installer/store/](installer/store/)。
+## 1.1.0.0 更新亮点
+
+- **首次使用**。首次启动时按 Windows 用户语言选择界面。四页欢迎速查和 21 页图文教程均提供 15 种语言，示例分子可以直接编辑。
+- **绘图与锁定**。矢量描图收进曲线工具菜单，文字颜色和字号移到工具栏上方，用色块选色。锁定骨架后，拖动和删除都会受到保护。尝试删除时会弹出提示，界面自动切到“开始”选项卡，解锁按钮闪动两次。勾选“以后不再显示”后，再尝试移动或删除时，指针旁仍有锁形提示。
+- **三维编辑与保存**。三维视图左侧增加常用工具。使用平移工具时，单击可选原子，拖动可平移模型。点击已测出的键长、键角或二面角，会进入数值编辑框并选中原值。首次保存默认使用三维 SDF，也可以选择 MOL2 等分子格式。
+- **系统命名与设置**。生成系统名称时会显示进度，失败时给出提示。修改结构后，可以从旧名称的右键菜单重新命名。设置中可搜索歧义官能团、逐项选择画布右键命令，并从“更新与关于”进入教程和微软商店。
+- **发行包精简**。本地图片识别和 AI 绘图改用较小的随包组件，移除了旧版识别运行时和 DSH 高级绘图运行时。使用 DSH 作为外部 MCP 客户端的接入方式保留在教程中。
+
+## 第一次绘图
+
+欢迎页打开后，先看左上角的第一张速查页。**滚动滚轮**缩放，**按住滚轮拖动**平移画布，按 **空格或 Esc** 回到框选工具。缩小后可看到其余三页，分别介绍官能团、AI 与结构导入、结构整理与分析。
+
+可以在空白文档中用三个快捷键画一个乙醇分子。
+
+1. 把指针放在空白处，按 **x** 切到单键工具，拖出一根单键。
+2. 把指针移到右端碳原子上，按 **1** 延长碳链。
+3. 把指针移到新生成的末端原子上，按小写字母 **o**。末端变为氧，标签显示为 OH。按 **空格** 回到框选，再用 **Ctrl+S** 保存。
+
+同一个按键在空白处、原子上和键上可能执行不同操作。完整示例可在 **设置 → 更新与关于 → 打开简易图文教程** 中查看。教程由 21 张横向页面自上而下排列，配有截图、箭头和可编辑的练习结构。
+
+## 绘图、命名与分析
+
+| 想完成的任务 | 在软件中怎么做 |
+| --- | --- |
+| 重复使用常见基团 | 在键端输入缩写，例如 `tbu`。在“设置 → 基团补齐”中可搜索并启用所需条目。选中 OMe 等标签后点“官能团展开”，即可编辑其中的原子和键，也可将匹配的结构收起。 |
+| 从文献图中提取分子 | 用“图片转结构”打开结构图，在审核窗口对照原图检查键级、电荷和立体键，再插入画布。图片识别在本机运行。要提取插图的可编辑轮廓时，打开曲线工具菜单并选择“矢量描图”。 |
+| 在名称与结构之间转换 | 用“命名转结构”输入英文名称，或选中画布上的名称文本。反向操作时，选中分子点“结构转命名”。之后修改了分子，可右键单击标红的旧名称，选择“重新命名”。 |
+| 整理结构并检查立体化学 | 选中分子或局部原子后使用“结构整理”。需要固定骨架时先锁定相应部分。使用“构型标注”查看立体标记，或点“三维显示”观察构象。 |
+| 计算与预测 | 产率计算器可结合起始用量、产物质量和化学计量系数计算产率。还可使用质谱计算、理化性质预测，或选中分子点“预测核磁”查看预测谱图。 |
+| 排版反应图与实验图表 | 用箭头、曲线、文字和表格组织反应步骤。字体、键长和线宽可在“设置 → 绘图样式”中统一调整，并另存为可复用模板。 |
+
+### 保存二维文档与三维模型
+
+二维画布可保存为 MoleculeStudio 文档（`.molstudio`）或 CDXML（`.cdxml`）。需要保留三维坐标时，在**三维标签页**按 **Ctrl+S**，首次保存默认选中 **3D SDF**。习惯用 **Tripos MOL2** 的用户可在文件类型中选择 `.mol2`。三维另存为还提供 MDL MOL/V3000、PDB、XYZ、CIF、mmCIF、CML、Gaussian 笛卡尔坐标和 CombiChem TPL。格式之间保留的信息不同，例如 XYZ 主要记录元素和坐标。
+
+### 自动保存与恢复
+
+在 **设置 → 自动保存** 中启用功能并保存设置。默认间隔为 10 分钟，有改动的文档会生成恢复副本。要找回某一版，点击“打开自动保存文件夹”，按时间选取 `.r62doc` 在软件中打开，核对后另存为 `.molstudio` 或 `.cdxml`。副本数量、总容量和保留天数均可调整。
+
+## AI 助手与外部 MCP
+
+**在软件内绘图**　打开 **设置 → AI 与 API**，填写服务地址、模型名称和自己的 API Key，点击“测试连接”并保存。进入 AI 助手，可以试试“画出阿司匹林，在结构下方添加名称”。点“发送并绘制”后可继续编辑画布上的结果，按 **Ctrl+Z** 可撤销本轮绘图。使用在线服务时，提示词以及选择附加的截图或图片可能发送给配置的服务商，费用取决于服务商。
+
+**从外部助手调用本机工具**　打开 **AI → 接入 MCP** 复制本机配置提示词。其中的路径对应当前安装位置。详细教程第 15–16 页说明如何准备 MCP 服务和 Python 环境，第 17 页介绍 DSH，第 18 页介绍 Codex，第 19 页介绍 Claude Code 和 Claude Desktop。接入后可先调用 `catalog` 检查工具，再生成一份 CDXML 并在软件中打开。软件也附带可供外部助手使用的 [moleculestudio-draw Skill](skills/moleculestudio-draw/SKILL.md)。
 
 ## 从源码构建
-安装 Python 3 和 MinGW-w64 g++ / windres（包含 Direct3D 11 开发头文件）。
-运行 `python studio/build.py --dx11 --compiler C:/tools/mingw64/bin/g++.exe --exe MoleculeStudio.exe`。
-输出位于 `out/Studio/`。构建编辑器不需要 API Key，也不下载 OCR 权重。
-运行时依赖可从同版本三个发布包提取。`chemistry_backend.ini` 使用相对路径 `Python=python\python.exe`，不要提交个人配置。
-问题二修复包另设 `ChemistryPython=chemistry_python\python.exe`，仅供化学/核磁/三维后端使用；AI 继续使用 `Python`。未设置该项时兼容原配置。修复包的独立 3.10 运行时随 Core 提供，不依赖 OCSR 插件。
-源码布局：`studio/` 为产品界面和后端；`studio/engine/` 为引擎覆盖实现；`engine/` 为基础引擎及第三方源码。构建脚本按清单选择链接文件。
 
-## 开源与安全
-自有代码沿用 Apache-2.0；第三方组件、运行时、字体、模型保留原许可证。参见 LICENSE、NOTICE、licenses/、PROVENANCE.md 和 docs/RELEASE.md。
-历史来源说明保留，不作独立净室实现认证。不要把整个已使用的绿色版目录上传到 GitHub。
-安全反馈请按 SECURITY.md 操作。贡献说明见 CONTRIBUTING.md。
+准备 Python 3、MinGW-w64 的 `g++` 和 `windres`，以及 Direct3D 11 开发头文件。在仓库根目录运行以下命令，并按本机安装位置调整编译器路径。
 
-## 外部 AI 绘图 skill
-不使用内置 AI 时，可使用 [moleculestudio-draw](skills/moleculestudio-draw/SKILL.md) 生成可编辑 CDXML。基础文件绘图只需 Core；参见 [安装与使用说明](docs/EXTERNAL_AI_SKILL.md)。
-## 字体与系统 API
+```powershell
+python studio/build.py --dx11 --compiler C:/tools/mingw64/bin/g++.exe --exe MoleculeStudio.exe
+```
 
-软件不内置、不分发任何字体文件。界面与画布文字使用系统已安装字体，通过 GDI+ 按字体族名调用（默认 Arial 10，与 ChemDraw 默认一致），避免字体再分发与侵权风险；用户系统缺少指定字体时由系统字体回退，文档仍保留原字体名。
+输出目录为 `out/Studio/`。编译编辑器无需 API Key。要运行完整的本地化学计算，可从同版本绿色版取得运行时并保持目录结构。1.1.0.0 绿色版的 `chemistry_backend.ini` 中，`Python` 和 `ChemistryPython` 均指向相对路径 `chemistry_python\python.exe`。
+
+界面和后端位于 `studio/`，引擎实现在 `engine/` 和 `studio/engine/`，发布工具位于 `tools/`。商店清单及提交材料见 [installer/store](installer/store/) 和 [商店发布说明](docs/STORE_PUBLISH.md)。
+
+## 许可、字体与反馈
+
+项目自有代码采用 Apache-2.0。第三方组件、模型及运行时遵循各自许可，对应说明和源码材料随包存放在 `legal/` 中。界面和画布文字使用系统已安装的字体，缺少指定字体时由系统回退，文档保留原字体名。[许可证](LICENSE) · [NOTICE](NOTICE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码来源](PROVENANCE.md)
+
+提交问题时请附上版本号、复现步骤和必要的示例文件。常规反馈可使用 [GitHub Issues](https://github.com/chaobada10086/MoleculeStudio/issues)，安全问题请按 [安全反馈说明](SECURITY.md) 提交。参与开发请参阅 [贡献指南](CONTRIBUTING.md)。
