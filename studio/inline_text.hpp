@@ -56,7 +56,7 @@ struct InlineTextEditor {
         // silently select English when applying our Latin chemical fonts.
         HIMC context=ImmGetContext(hwnd);if(context)ImmReleaseContext(hwnd,context);else ImmAssociateContextEx(hwnd,nullptr,IACE_DEFAULT);
         auto language=studio_i18n::sendMessage(hwnd,EM_GETLANGOPTIONS,0,0);
-        studio_i18n::sendMessage(hwnd,EM_SETLANGOPTIONS,0,(language|IMF_AUTOFONT|IMF_DUALFONT)&~IMF_AUTOKEYBOARD);
+        studio_i18n::sendMessage(hwnd,EM_SETLANGOPTIONS,0,(language|IMF_DUALFONT)&~(IMF_AUTOKEYBOARD|IMF_AUTOFONT));
         studio_i18n::sendMessage(hwnd,EM_SETEDITSTYLE,SES_USECTF,SES_USECTF|SES_NOIME);studio_i18n::sendMessage(hwnd,EM_SETTARGETDEVICE,0,1);
         acceptButton=studio_i18n::createWindow(L"BUTTON",L"保存",WS_CHILD|BS_PUSHBUTTON,0,0,1,1,owner,(HMENU)304,GetModuleHandleW(0),0);
         cancelButton=studio_i18n::createWindow(L"BUTTON",L"取消",WS_CHILD|BS_PUSHBUTTON,0,0,1,1,owner,(HMENU)305,GetModuleHandleW(0),0);
@@ -139,10 +139,11 @@ struct InlineTextEditor {
         if(t!=kInvalidObjectId){const auto& bag=static_cast<const Document&>(session->doc).extensions(ObjectRef(ObjectKind::Text,t));if(auto width=bag.findValue("studio.text.width"))widthLimit=std::max(0.,std::atof(width->c_str()));}
         if(t!=kInvalidObjectId||a!=kInvalidObjectId){auto& bag=static_cast<const Document&>(session->doc).extensions(editingObject());if(auto colors=bag.findValue("studio.text.colors")){std::istringstream in(*colors);uint32_t c;while(in>>c)initialColors.push_back(c);}if(auto color=bag.findValue("studio.color"))format.colorRGBA=uint32_t(std::strtoull(color->c_str(),0,10));}
         if(t!=kInvalidObjectId||a!=kInvalidObjectId){const auto& bag=static_cast<const Document&>(session->doc).extensions(editingObject());if(auto color=bag.findValue("studio.color.override")){format.colorRGBA=uint32_t(std::strtoull(color->c_str(),0,10));initialColors.assign(initial.size(),format.colorRGBA);}}
-        contentWidth=12;contentHeight=20;lastX=lastY=lastW=lastH=0;active=loading=true;session->selected.clear();studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);studio_i18n::setWindowText(hwnd,L"");TextRun base;base.flags=format.flags;base.fontName=family;base.size=size;auto cf=style(base);studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_ALL,(LPARAM)&cf);
+        contentWidth=12;contentHeight=20;lastX=lastY=lastW=lastH=0;active=loading=true;session->selected.clear();studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);studio_i18n::setWindowText(hwnd,L"");TextRun base;base.flags=format.flags;base.fontName=family;base.size=size;auto cf=style(base);studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_DEFAULT,(LPARAM)&cf);studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_ALL,(LPARAM)&cf);
         PARAFORMAT2 pf={};pf.cbSize=sizeof(pf);pf.dwMask=PFM_ALIGNMENT|PFM_SPACEBEFORE|PFM_SPACEAFTER|PFM_LINESPACING;pf.wAlignment=format.align==1?PFA_CENTER:format.align==2?PFA_RIGHT:format.align==3?PFA_JUSTIFY:PFA_LEFT;pf.bLineSpacingRule=0;pf.dyLineSpacing=0;studio_i18n::sendMessage(hwnd,EM_SETPARAFORMAT,0,(LPARAM)&pf);
         for(size_t ri=0;ri<initial.size();++ri){auto r=initial[ri];auto w=W(r.utf8);std::wstring normalized;for(auto c:w){if(c==L'\n')normalized+=L'\r';else if(c!=L'\r')normalized+=c;}LONG start=LONG(value().size());select(start,start);auto cs=style(r);if(ri<initialColors.size()){auto color=initialColors[ri];cs.crTextColor=RGB((color>>24)&255,(color>>16)&255,(color>>8)&255);}studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&cs);studio_i18n::sendMessage(hwnd,EM_REPLACESEL,FALSE,(LPARAM)normalized.c_str());if(r.flags&kFormula){select(start,start+LONG(normalized.size()));toggle(kFormula);}}
         if(atom!=kInvalidObjectId)select(0,-1);else if(atEnd)select(LONG(value().size()),LONG(value().size()));else select(0,0);
+        if(initial.empty())studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&cf);
         studio_i18n::sendMessage(hwnd,EM_EMPTYUNDOBUFFER,0,0);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);loading=false;applyCanvasLineSpacing();session->input.setFocus(interaction::InputFocus::TextEntry);studio_i18n::setWindowText(help,a!=kInvalidObjectId?L"Enter 保存 · Esc 保存":L"Enter 保存 · Shift+Enter 换行 · Esc 保存");resize();ShowWindow(hwnd,SW_SHOW);for(auto control:{help,acceptButton,cancelButton})ShowWindow(control,chromeVisible()?SW_SHOW:SW_HIDE);SetFocus(hwnd);InvalidateRect(hwnd,0,TRUE);InvalidateRect(canvas,0,FALSE);
     }
     // First-line baseline distance from the editor's client top. The COM
@@ -397,7 +398,7 @@ struct InlineTextEditor {
             studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);
             applyCanvasLineSpacing();resize();
         }
-        auto r=runs();std::ostringstream colorsOut;for(auto color:runColors)colorsOut<<color<<' ';auto colors=colorsOut.str();std::string plain;for(auto& part:r)plain+=part.utf8;const bool automaticChanged=autoLayout&&(matchedCaption||!chemcompletion::knownSpelling(plain).empty())&&(plain!=originalPlain||!textbackup::sameRuns(originalRuns,r));auto t=text,a=atom;auto p=anchor;auto f=format;double sz=size,wrap=widthLimit;Error e;
+        auto r=runs();std::ostringstream colorsOut;for(auto color:runColors)colorsOut<<color<<' ';auto colors=colorsOut.str();std::string plain;for(auto& part:r)plain+=part.utf8;const bool automaticChanged=autoLayout&&(matchedCaption||!chemcompletion::knownSpelling(plain).empty())&&(plain!=originalPlain||!textbackup::sameRuns(originalRuns,r));auto t=text,a=atom;auto p=anchor;auto f=format;if(!r.empty())f.fontName=r.front().fontName.empty()?family:r.front().fontName;double sz=size,wrap=widthLimit;Error e;
         if(accept&&!typedElement&&a!=kInvalidObjectId&&!choice.empty()&&groupchoice::standaloneChoice(choice)&&!session->doc.incidentBonds(a).empty()){
             p=session->doc.atoms().alive(a)->position+Vec2(0,2*session->doc.defaultBondLength());a=kInvalidObjectId;
         }

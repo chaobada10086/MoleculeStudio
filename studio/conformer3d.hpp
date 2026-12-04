@@ -67,7 +67,7 @@ void App::checkEdited3D(ObjectId target,bool reset){
     }
     tracked3DAtoms.swap(next);tracked3DRevision=doc.revision();tracked3DDocument=doc.id();
 }
-bool App::conformer3D(const std::vector<ObjectRef>* automatic,bool optimize){
+bool App::conformer3D(const std::vector<ObjectRef>* automatic,bool optimize,bool showProgress){
     auto refs=automatic?*automatic:chemicalScope();std::vector<ObjectId> atoms,bondIds;std::map<ObjectId,int> index;Box bounds;
     if(modelPanel.hwnd){modelPanel.updateGroups();modelPanel.cancelOptimization();}
     Document& inputDoc=modelPanel.hwnd?*modelPanel.doc:s.doc;
@@ -98,7 +98,23 @@ bool App::conformer3D(const std::vector<ObjectRef>* automatic,bool optimize){
     if(modelPanel.hwnd)input<<"MODEL_UNITS\n";
     if(!optimize)input<<"EMBED_ONLY\n";
     std::string output;status="正在生成三维构象…（RDKit）";invalidate(false);UpdateWindow(h);
-    if(!chemservice::run(h,input.str(),"text/plain","text/plain","conformer3d",&output)){status=output;return false;}
+    HWND progress=nullptr;
+    auto showNotice=[&](const wchar_t* message){
+        auto label=studio_i18n::tr(message);
+        if(progress)SetWindowTextW(progress,label.c_str());
+        else{
+            RECT area;GetClientRect(h,&area);
+            int w=std::min(int(480*scale),int(area.right)),height=int(64*scale);
+            progress=CreateWindowExW(WS_EX_CLIENTEDGE,L"STATIC",label.c_str(),WS_CHILD|WS_VISIBLE|SS_CENTER,
+                (area.right-w)/2,(area.bottom-height)/2,w,height,h,nullptr,GetModuleHandleW(nullptr),nullptr);
+        }
+        if(progress){SetWindowPos(progress,HWND_TOP,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE);UpdateWindow(progress);}
+    };
+    if(showProgress)showNotice(L"正在生成三维构象…");
+    bool okResult=chemservice::run(h,input.str(),"text/plain","text/plain","conformer3d",&output,nullptr,
+        [&](){showNotice(ModelPanel::largeOptimizationNotice());});
+    if(progress)DestroyWindow(progress);
+    if(!okResult){status=output;return false;}
     std::istringstream result(output);std::string ok;size_t n;result>>ok>>n;
     if(ok!="OK"||n!=atoms.size()){status="三维整理返回了无效的原子映射";return false;}
     Vec2 center=(bounds.min+bounds.max)*.5;std::vector<Vec2> positions;std::vector<double> depths;

@@ -279,7 +279,7 @@ PLUGIN_TOOLS = [
         "一次绘制完整反应式：反应物 + 反应箭头 + 产物 + 条件 + 可选名称，自动横向排版并留出间距。反应物/产物项支持 name:名称、smiles:SMILES、cid:CID；中文常用名可直接写；可用 reactant_labels/product_labels 指定 1a 等编号。优先用它画反应式，不要逐个手摆分子和箭头。",
         {
             "reactants": {"type": "array", "items": STR, "minItems": 1, "maxItems": 8,
-                          "description": "反应物从左到右。接受 smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"},
+                          "description": "反应物从左到右。接受裸 SMILES、smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"},
             "products": {"type": "array", "items": STR, "minItems": 1, "maxItems": 8,
                          "description": "产物，从左到右；语法同 reactants。给电子移动并推演时省略；普通反应式填写。"},
             "conditions": {"type": "string", "description": "箭头上方条件，支持换行；临摹图片时按原图逐行填写，上下方各行会自动居中，箭头按最长行伸展"},
@@ -1013,6 +1013,13 @@ def _dispatch(engine, name, args):
 def _prepare(engine, name, args):
     if name not in ("draw_smiles", "draw_compound"):
         return args
+    if name == "draw_smiles":
+        value = args["smiles"].strip()
+        if value.lower().startswith("smiles:"):
+            value = value[7:].strip()
+            if not value:
+                raise ValueError("smiles: 后没有结构")
+        args = dict(args, smiles=value)
     x = args.get("x")
     y = args.get("y")
     if x is not None and y is not None:
@@ -1219,7 +1226,14 @@ def _spec_list(args, key):
             raise ValueError(key + " 中的每一项都必须是非空字符串")
         if len(item) > 400:
             raise ValueError(key + " 中的结构描述过长")
-        result.append(item.strip())
+        spec = item.strip()
+        if (not spec.lower().startswith(("smiles:", "name:", "cid:", "product:", "previous:", "step:"))
+                and spec.lower() not in ALIASES and spec.isascii() and not any(c.isspace() for c in spec)):
+            from rdkit import Chem, rdBase
+            with rdBase.BlockLogs():
+                if Chem.MolFromSmiles(spec) is not None:
+                    spec = "smiles:" + spec
+        result.append(spec)
     return result
 
 

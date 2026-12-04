@@ -10,7 +10,13 @@
     ULONGLONG optimizeAfter=0;
     std::future<OptimizedGeometry> optimization;
     std::shared_ptr<std::atomic<bool>> stopOptimization;
+    static const wchar_t* largeOptimizationNotice(){return L"分子超过 100 个原子，力场优化可能需要较长时间。";}
+    std::shared_ptr<std::atomic<bool>> largeOptimization;
+    bool showingLargeOptimization=false;
     void cancelOptimization(){
+        if(showingLargeOptimization&&hwnd)InvalidateRect(hwnd,nullptr,FALSE);
+        showingLargeOptimization=false;
+        largeOptimization.reset();
         pendingAtoms.clear();++editVersion;optimizeAfter=0;
         if(stopOptimization)stopOptimization->store(true);
     }
@@ -20,7 +26,7 @@
         optimizeAfter=GetTickCount64()+220;
         SetTimer(hwnd,3,50,nullptr);
     }
-    static OptimizedGeometry optimizeSnapshot(Document base,Document model,const std::set<ObjectId>& scope,const std::atomic<bool>* cancel){
+    static OptimizedGeometry optimizeSnapshot(Document base,Document model,const std::set<ObjectId>& scope,const std::atomic<bool>* cancel,std::atomic<bool>& large){
         OptimizedGeometry result;
         std::map<ObjectId,size_t> indices;
         std::vector<ObjectId> ids;
@@ -44,7 +50,7 @@
         }
         input<<"MODEL_UNITS\n";
         std::string output;
-        if(!chemservice::run(nullptr,input.str(),"text/plain","text/plain","conformer3d",&output,cancel)){result.error=output;return result;}
+        if(!chemservice::run(nullptr,input.str(),"text/plain","text/plain","conformer3d",&output,cancel,[&large](){large.store(true);})){result.error=output;return result;}
         std::istringstream stream(output);std::string tag;size_t count=0;
         if(!(stream>>tag>>count)||tag!="OK"||count!=ids.size()){result.error="构象原子映射无效";return result;}
         Vec2 center=(bounds.min+bounds.max)*.5;
@@ -63,7 +69,11 @@
     void advanceOptimization(){
         updateGroups();if(geoDrag)return;
         if(optimization.valid()){
+            if(!showingLargeOptimization&&largeOptimization&&largeOptimization->load()){
+                showingLargeOptimization=true;InvalidateRect(hwnd,nullptr,FALSE);
+            }
             if(optimization.wait_for(std::chrono::milliseconds(0))!=std::future_status::ready)return;
+            showingLargeOptimization=false;
             OptimizedGeometry result;
             try{result=optimization.get();}catch(const std::exception& e){result.error=e.what();}
             if(runningVersion==editVersion){
@@ -80,8 +90,9 @@
         if(GetTickCount64()<optimizeAfter||GetCapture())return;
         optimizeAfter=0;runningVersion=editVersion;
         auto stop=std::make_shared<std::atomic<bool>>(false);stopOptimization=stop;
+        auto large=std::make_shared<std::atomic<bool>>(false);largeOptimization=large;
         Document base=*doc,model=modelDocument();
-        optimization=std::async(std::launch::async,[base=std::move(base),model=std::move(model),scope=pendingAtoms,stop]()mutable{
-            return optimizeSnapshot(std::move(base),std::move(model),scope,stop.get());
+        optimization=std::async(std::launch::async,[base=std::move(base),model=std::move(model),scope=pendingAtoms,stop,large]()mutable{
+            return optimizeSnapshot(std::move(base),std::move(model),scope,stop.get(),*large);
         });
     }

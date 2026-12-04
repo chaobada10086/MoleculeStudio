@@ -32,8 +32,9 @@ struct Edge{Vec2 a,b;bool incident;};
 struct Environment{
     std::vector<AtomObstacle> atoms;std::vector<Edge> edges;
     std::vector<std::vector<Vec2>> faces;
-    Environment(const Document& doc,ObjectId source){
-        const Vec2 origin=doc.atoms().get(source)->position;const double unit=std::max(1e-6,doc.defaultBondLength());
+    Environment(const Document& doc,ObjectId source):Environment(doc,source,doc.atoms().get(source)->position){}
+    Environment(const Document& doc,ObjectId source,Vec2 origin){
+       const double unit=std::max(1e-6,doc.defaultBondLength());
         std::map<ObjectId,Vec2> positions;std::map<ObjectId,std::vector<ObjectId>> adjacent;
         for(const auto& a:doc.atoms().records())if(a.isAlive()){
             Vec2 p=(a.position-origin)*(1./unit);

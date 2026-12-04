@@ -154,6 +154,43 @@ inline bool hydrideLabel(int element,const std::string& label,bool* hydrogenFirs
     *elementChars=std::string(elementSymbol(element)).size();
     return true;
 }
+inline std::string displayedLabel(const Document& doc,const AtomRecord& a){
+    std::string label=doc.atomLabel(a.id);if(label.empty())label=elementSymbol(a.element);
+    if(doc.extensions(ObjectRef(ObjectKind::Atom,a.id)).findValue("studio.hydrogens.manual")&&a.semantics.implicitHydrogens>=0){int h=a.semantics.implicitHydrogens;label=std::string(elementSymbol(a.element))+(h?"H"+(h>1?std::to_string(h):std::string()):std::string());}
+    // Standard CDXML NumHydrogens is chemical semantics, not a manual label
+    // override.  Heteroatoms imported with NumHydrogens must display their
+    // hydrogens (OH, NH, NH2, NH4+) or the review picture would show a bare
+    // O/N while the underlying molecule still has the hydrogens.  Carbon
+    // stays skeletal UNLESS it carries an important isotope/charge; then
+    // its hydrogen count is part of the label too (13CH4, CH3+), otherwise
+    // the renderer would show 13C or C+ and silently hide H3/H4.  Alias /
+    // nickname labels are intentionally untouched.
+    else if(label==elementSymbol(a.element)&&(a.element>1||a.semantics.isotope||a.semantics.charge)){
+        const int h=labelHydrogenCount(doc,a);
+        if(h>0)label+=std::string("H")+(h>1?std::to_string(h):std::string());
+    }
+    bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="H"||label=="D"||label=="T");
+    if(hydrogenAlias)label=a.semantics.isotope==2?"D":"T";
+    return label;
+}
+inline std::vector<TextRun> labelRuns(const Document& doc,const AtomRecord& a,const std::string& label,const std::string& labelFont){
+    auto runs=studioatom::runs(doc,a.id);std::string content;for(auto& r:runs)content+=r.utf8;
+    if(content!=label)runs.clear();
+    if(runs.empty()){
+        TextRun r;r.flags=kFormula;r.utf8=label;r.size=setting(doc,"LabelSize",10);r.fontName=labelFont;
+        // A hydride count is never a charge magnitude. Keep it explicitly
+        // subscript when a separate superscript charge run follows (CH3-).
+        bool first=false;size_t letters=0;
+        const auto digit=label.find_first_of("0123456789");
+        if(hydrideLabel(a.element,label,&first,&letters)&&digit!=std::string::npos){
+            auto end=digit;while(end<label.size()&&label[end]>='0'&&label[end]<='9')++end;
+            r.utf8=label.substr(0,digit);if(!r.utf8.empty())runs.push_back(r);
+            r.utf8=label.substr(digit,end-digit);r.flags=kSubscript;runs.push_back(r);
+            r.utf8=label.substr(end);r.flags=kFormula;if(!r.utf8.empty())runs.push_back(r);
+        }else runs.push_back(r);
+    }
+    return runs;
+}
 inline void orientHydride(Label& placed,const AtomRecord& atom,const Document& doc,const std::string& label,size_t baseGlyphs,Vec2 shift,double size,bool rightBlocked){
     bool first=false;size_t letters=0;if(!hydrideLabel(atom.element,label,&first,&letters))return;
     auto align=doc.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("studio.text.LabelAlignment");
@@ -214,42 +251,14 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
     }
     const double tBonds=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
     for(auto& a:doc.atoms().records())if(a.isAlive()&&(!affected||affected->count(a.id)||degree[a.id]==0)){
-        std::string label=doc.atomLabel(a.id);if(label.empty())label=elementSymbol(a.element);
+        std::string label=displayedLabel(doc,a);
         // Connected skeletal carbons omit their label. A detached carbon
         // fragment needs its C/H label as well as its charge or radical marker.
-        if(a.element==6&&(label.empty()||label=="C")&&!a.semantics.showLabel&&!a.semantics.isotope&&std::abs(int(a.semantics.charge))<=1&&
+        if(a.element==6&&(doc.atomLabel(a.id).empty()||doc.atomLabel(a.id)=="C")&&!a.semantics.showLabel&&!a.semantics.isotope&&std::abs(int(a.semantics.charge))<=1&&
            degree[a.id]!=0)continue;
-        if(doc.extensions(ObjectRef(ObjectKind::Atom,a.id)).findValue("studio.hydrogens.manual")&&a.semantics.implicitHydrogens>=0){int h=a.semantics.implicitHydrogens;label=std::string(elementSymbol(a.element))+(h?"H"+(h>1?std::to_string(h):std::string()):std::string());}
-        // Standard CDXML NumHydrogens is chemical semantics, not a manual label
-        // override.  Heteroatoms imported with NumHydrogens must display their
-        // hydrogens (OH, NH, NH2, NH4+) or the review picture would show a bare
-        // O/N while the underlying molecule still has the hydrogens.  Carbon
-        // stays skeletal UNLESS it carries an important isotope/charge; then
-        // its hydrogen count is part of the label too (13CH4, CH3+), otherwise
-        // the renderer would show 13C or C+ and silently hide H3/H4.  Alias /
-        // nickname labels are intentionally untouched.
-        else if(label==elementSymbol(a.element)&&(a.element>1||a.semantics.isotope||a.semantics.charge)){
-            const int h=labelHydrogenCount(doc,a);
-            if(h>0)label+=std::string("H")+(h>1?std::to_string(h):std::string());
-        }
-        bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="H"||label=="D"||label=="T");
-        if(hydrogenAlias)label=a.semantics.isotope==2?"D":"T";
+        bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="D"||label=="T");
         if(label.empty())continue;
-        auto runs=studioatom::runs(doc,a.id);std::string content;for(auto& r:runs)content+=r.utf8;
-        if(content!=label)runs.clear();
-        if(runs.empty()){
-            TextRun r;r.flags=kFormula;r.utf8=label;r.size=setting(doc,"LabelSize",10);r.fontName=labelFont;
-            // A hydride count is never a charge magnitude. Keep it explicitly
-            // subscript when a separate superscript charge run follows (CH3-).
-            bool first=false;size_t letters=0;
-            const auto digit=label.find_first_of("0123456789");
-            if(hydrideLabel(a.element,label,&first,&letters)&&digit!=std::string::npos){
-                auto end=digit;while(end<label.size()&&label[end]>='0'&&label[end]<='9')++end;
-                r.utf8=label.substr(0,digit);if(!r.utf8.empty())runs.push_back(r);
-                r.utf8=label.substr(digit,end-digit);r.flags=kSubscript;runs.push_back(r);
-                r.utf8=label.substr(end);r.flags=kFormula;if(!r.utf8.empty())runs.push_back(r);
-            }else runs.push_back(r);
-        }
+        auto runs=labelRuns(doc,a,label,labelFont);
         const bool metalAttached=studio::metal_labels::active(doc,a.id);
         if(metalAttached)runs=studio::metal_labels::scripted(runs);
         text::LayoutOptions opt;opt.triangulateGlyphs=false;opt.defaultFont=labelFont;opt.defaultSize=setting(doc,"LabelSize",10);

@@ -400,7 +400,8 @@ void emitAtom(Writer& writer, const core::AtomRecord& atom) {
     std::vector<core::TextRun> runs = studioatom::runs(document,atom.id);
     std::string labelFont=document.defaultFont();if(auto f=document.documentExtensions().findValue("studio.style.LabelFontName"))labelFont=*f;
     double labelSize=10;if(auto v=document.documentExtensions().findValue("studio.style.LabelSize")){double n=std::atof(v->c_str());if(std::isfinite(n)&&n>0)labelSize=n;}
-    std::string drawn;for(const auto& run:runs)drawn+=run.utf8;if(drawn!=label)runs.clear();
+    std::string drawn;for(const auto& run:runs)drawn+=run.utf8;if(!runs.empty()&&drawn==integration::molecular::displayedLabel(document,atom))label=drawn;
+    if(drawn!=label)runs.clear();
     if (label.empty() || (atom.element==6&&!atom.semantics.showLabel&&(atom.semantics.radical||atom.semantics.charge)&&document.incidentBonds(atom.id).size()>=2&&label=="C")) { out << "/>"; return; }
     out << ">";
     if(!role.empty()){

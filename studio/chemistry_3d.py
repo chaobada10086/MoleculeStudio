@@ -1,7 +1,53 @@
 """Local 3D conformer backend using RDKit ETKDG/MMFF."""
 import sys, math
 from pathlib import Path
-def run(source):
+from time import monotonic
+
+CONFORMER_SECONDS = 30.0
+
+
+def minimize_conformers(work, ids, deadline):
+    from rdkit.Chem import AllChem
+
+    if AllChem.MMFFHasAllMoleculeParams(work):
+        properties = AllChem.MMFFGetMoleculeProperties(work)
+        fields = [(cid, AllChem.MMFFGetMoleculeForceField(work, properties, confId=cid)) for cid in ids]
+    elif AllChem.UFFHasAllMoleculeParams(work):
+        fields = [(cid, AllChem.UFFGetMoleculeForceField(work, confId=cid)) for cid in ids]
+    else:
+        raise ValueError("力场缺少该结构所需的参数")
+
+    converged = []
+    batch = 32
+    while fields:
+        pending = []
+        for cid, field in fields:
+            start = monotonic()
+            remaining = deadline - start
+            if remaining <= 0:
+                if converged:
+                    return min(converged)[1]
+                raise ValueError("三维计算达到 30 秒时限，力场优化未收敛")
+            status = field.Minimize(maxIts=batch)
+            elapsed = max(monotonic() - start, 1e-6)
+            # Keep native calls short enough to check the shared deadline.
+            next_seconds = min(0.15, remaining - elapsed)
+            batch = max(1, min(512, int(batch * next_seconds / elapsed)))
+            energy = field.CalcEnergy()
+            if math.isfinite(energy):
+                if status == 0:
+                    converged.append((energy, cid))
+                elif status == 1:
+                    pending.append((cid, field))
+        if converged:
+            return min(converged)[1]
+        fields = pending
+    raise ValueError("力场优化未收敛")
+
+
+def run(source, deadline=None, notify_large=None):
+    if deadline is None:
+        deadline = monotonic() + CONFORMER_SECONDS
     import numpy as np
     from rdkit import Chem
     from rdkit.Chem import AllChem
@@ -10,6 +56,8 @@ def run(source):
     flags = set(lines[2+n+m:])
     optimize = 'EMBED_ONLY' not in flags
     model_units = 'MODEL_UNITS' in flags
+    if optimize and monotonic() >= deadline:
+        raise ValueError("三维计算达到 30 秒时限")
     length=float(lines[1]); mol=Chem.RWMol(); positions=[]; depths=[]
     if not 1<=n<=1000: raise ValueError('三维整理支持 1–1000 个原子')
     for line in lines[2:2+n]:
@@ -41,7 +89,7 @@ def run(source):
                 a, b, order, wedge = map(int, lines[2+n+bond.GetIdx()].split())
                 sub.append(f'{local[a]} {local[b]} {order} {wedge}')
             sub.extend(flags)
-            result = run('\n'.join(sub)).splitlines()
+            result = run('\n'.join(sub), deadline, notify_large).splitlines()
             points = xy[list(fragment)]
             offset = (points.min(axis=0) + points.max(axis=0)) / 2 - center
             for i, atom in enumerate(fragment):
@@ -75,28 +123,24 @@ def run(source):
         for i, point in enumerate(target * (1.5 / (length if model_units else mean_length(target)))):
             seed.SetAtomPosition(i, point)
     work = Chem.AddHs(mol, addCoords=bool(refine))
+    if optimize and notify_large and work.GetNumAtoms() > 100:
+        notify_large()
     if refine:
         ids = [0]
     else:
         params = AllChem.ETKDGv3()
         params.randomSeed = 0x52CD
         params.numThreads = 1
+        if optimize:
+            params.timeout = max(1, math.ceil(deadline - monotonic()))
         count = 6 if n <= 50 and mol.GetRingInfo().NumRings() else 1
         ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=params))
         if not ids:
+            if optimize and monotonic() >= deadline:
+                raise ValueError("三维计算达到 30 秒时限")
             raise ValueError('无法为该结构生成三维构象')
-    if not optimize:
-        scores=[(0,0.)]*len(ids)
-    elif AllChem.MMFFHasAllMoleculeParams(work):
-        scores = AllChem.MMFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=400)
-    elif AllChem.UFFHasAllMoleculeParams(work):
-        scores = AllChem.UFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=400)
-    else:
-        raise ValueError("力场缺少该结构所需的参数")
-    best = min(range(len(ids)), key=lambda i: (scores[i][0], scores[i][1]))
-    if optimize and scores[best][0] != 0:
-        raise ValueError("力场优化未收敛")
-    xyz = work.GetConformer(ids[best]).GetPositions()[:n]
+    best_id = minimize_conformers(work, ids, deadline) if optimize else ids[0]
+    xyz = work.GetConformer(best_id).GetPositions()[:n]
     xyz -= xyz.mean(axis=0)
     # Fit by a proper rotation so screen orientation is stable and chirality survives.
     u, _, vt = np.linalg.svd(xyz.T @ target)
@@ -125,6 +169,8 @@ def run(source):
         updates.append((bond.GetIdx(),a,b,code))
     return 'OK\n'+str(n)+'\n'+'\n'.join(' '.join(format(float(v),'.12g') for v in row) for row in rows)+'\nBONDS\n'+str(m)+'\n'+'\n'.join(' '.join(map(str,row)) for row in updates)+'\n'
 if __name__=='__main__':
-    try: result=run(Path(sys.argv[1]).read_text(encoding='utf-8'));code=0
+    marker = Path(sys.argv[2] + '.large')
+    try: result=run(Path(sys.argv[1]).read_text(encoding='utf-8'), notify_large=marker.touch);code=0
     except Exception as exc: result='三维整理失败：'+str(exc);code=2
+    finally: marker.unlink(missing_ok=True)
     Path(sys.argv[2]).write_text(result,encoding='utf-8');sys.exit(code)

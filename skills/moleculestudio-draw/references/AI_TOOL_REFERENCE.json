@@ -392,7 +392,8 @@
         "type": "object",
         "properties": {
           "smiles": {
-            "type": "string"
+            "type": "string",
+            "description": "SMILES 字符串，可带 smiles: 前缀。"
           },
           "keep_explicit_hydrogens": {
             "type": "boolean",
@@ -1786,7 +1787,7 @@
             },
             "minItems": 1,
             "maxItems": 8,
-            "description": "反应物从左到右。接受 smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"
+            "description": "反应物从左到右。接受裸 SMILES、smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"
           },
           "products": {
             "type": "array",
@@ -2468,7 +2469,7 @@
                   },
                   "minItems": 1,
                   "maxItems": 8,
-                  "description": "反应物从左到右。接受 smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"
+                  "description": "反应物从左到右。接受裸 SMILES、smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"
                 },
                 "products": {
                   "type": "array",
@@ -2795,7 +2796,7 @@
                   },
                   "minItems": 1,
                   "maxItems": 8,
-                  "description": "反应物从左到右。接受 smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"
+                  "description": "反应物从左到右。接受裸 SMILES、smiles:、name:、cid: 或同一轮工具返回的 next_reactant（product:new:…）；draw_scheme 中 previous:N 引用上一行产物，step:R:N 引用前面第 R 行第 N 个产物。"
                 },
                 "products": {
                   "type": "array",

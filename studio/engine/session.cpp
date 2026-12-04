@@ -327,6 +327,89 @@ void Session::setView(const ViewTransform& x){renderView.transform=x;++viewSeria
     // while preserving the identical document <-> device transform.
     auto inputView=x;inputView.scale*=x.dpiScale;inputView.dpiScale=1;
     input.setView(inputView);input.notifyViewChanged(viewSerial);}
+void Session::syncBondDirections(bool restoring,size_t previousCursor){
+    if(directionDocument!=doc.id()){directionVotes.clear();directionDocument=doc.id();}
+    if(!bondDirectionBalance||previousCursor==history.cursor())return;
+    for(auto& vote:directionVotes){
+        // History edits can reuse both a bond ID and its endpoint IDs. Associate
+        // each vote with its creation/deletion interval as well as its endpoints.
+        if(!restoring){
+            if(vote.created>previousCursor)vote.created=SIZE_MAX;
+            if(vote.removed>previousCursor)vote.removed=0;
+        }
+        auto cursor=history.cursor();
+        const auto* bond=doc.bonds().alive(vote.bond);
+        bool present=cursor>=vote.created&&(!vote.removed||cursor<vote.removed)&&
+                     bond&&bond->beginAtom==vote.anchor&&bond->endAtom==vote.tip;
+        if(vote.present==present)continue;
+        if(!present&&!restoring)vote.removed=cursor;
+        vote.present=present;vote.retry=!present;
+        int sign=vote.side>0?1:-1;
+        bondDirectionBalance(std::abs(vote.side),present?sign:-sign);
+    }
+}
+
+rings_chains::SproutDirection Session::autoBondDirection(ObjectId anchor,Vec2 point,int& side,const double* drawnAngle){
+    side=0;
+    const bool blank=anchor==kInvalidObjectId;
+    rings_chains::SproutDirection result;
+    if(blank){result.ok=true;result.directionDeg=-30.;}
+    else result=sprout_layout::resolve(doc,anchor);
+    if(!result.ok||!bondDirectionBalance)return result;
+    std::vector<double> neighbours;
+    if(!blank)neighbours=rings_chains::buildSproutEnvironment(doc,anchor,25.).neighbourDirectionsDeg;
+    // Change only the two ordinary zigzag choices. Preserve linear continuations,
+    // chair projections, multi-bond junctions and obstacle-driven free angles.
+    double first=-30.,second=30.;
+    if(neighbours.size()==1){first=neighbours[0]-120.;second=neighbours[0]+120.;}
+    else if(neighbours.size()==2){
+        auto axis=std::find_if(neighbours.begin(),neighbours.end(),[&](double n){
+            return sprout_layout::gap(result.directionDeg,n-120.)<1e-5||sprout_layout::gap(result.directionDeg,n+120.)<1e-5;
+        });
+        if(axis==neighbours.end()||chair_layout::target(doc,anchor,Vec2(),true).recognized)return result;
+        first=*axis-120.;second=*axis+120.;
+    }else if(!neighbours.empty())return result;
+    if(sprout_layout::gap(result.directionDeg,first)>1e-5&&sprout_layout::gap(result.directionDeg,second)>1e-5)return result;
+    auto diff=core::direction(first)-core::direction(second);
+    int axis=std::abs(diff.x)>std::abs(diff.y)?1:2;
+    int firstSide=(axis==1?diff.x:diff.y)>0?axis:-axis;
+    if(drawnAngle){
+        // A drag is never redirected. Learn only an intentional, comparable zigzag.
+        if(sprout_layout::gap(*drawnAngle,first)<=15.)side=firstSide;
+        else if(sprout_layout::gap(*drawnAngle,second)<=15.)side=-firstSide;
+        return result;
+    }
+    int preferred=bondDirectionBalance(axis,0);
+    if(directionDocument==doc.id())for(auto it=directionVotes.rbegin();it!=directionVotes.rend();++it){
+        if(it->retry&&std::abs(it->side)==axis&&
+           ((!blank&&anchor==it->anchor)||(blank&&length(point-it->point)<doc.defaultBondLength()*.2))){
+            preferred=-it->side;break;
+        }
+    }
+    bool chooseFirst=sprout_layout::gap(result.directionDeg,first)<1e-5;
+    if(preferred!=0){
+        bool wantFirst=(preferred>0)==(firstSide>0);
+        if(wantFirst!=chooseFirst){
+            sprout_layout::Environment environment(doc,anchor,point);double score=0;
+            if(environment.score(wantFirst?first:second,neighbours,&score))chooseFirst=wantFirst;
+        }
+    }
+    result.directionDeg=chooseFirst?first:second;side=chooseFirst?firstSide:-firstSide;
+    return result;
+}
+
+void Session::rememberBondDirection(ObjectId id,int side){
+    if(!side||!bondDirectionBalance)return;
+    const auto* bond=doc.bonds().alive(id);if(!bond)return;
+    if(directionDocument!=doc.id()){directionVotes.clear();directionDocument=doc.id();}
+    auto point=doc.atoms().alive(bond->beginAtom)->position;
+    for(auto& old:directionVotes)if(old.anchor==bond->beginAtom||length(point-old.point)<doc.defaultBondLength()*.2)old.retry=false;
+    // Discard unreachable history after the next choice consumes its retry.
+    directionVotes.erase(std::remove_if(directionVotes.begin(),directionVotes.end(),
+        [](const DirectionVote& old){return old.created==SIZE_MAX&&!old.retry;}),directionVotes.end());
+    directionVotes.push_back({id,bond->beginAtom,bond->endAtom,point,side,true,false,history.cursor(),0});
+    bondDirectionBalance(std::abs(side),side>0?1:-1);
+}
 Error Session::submit(const Command& c,const std::string& tag){
     const bool orderOnly=tag=="堆叠顺序";
     std::map<ObjectRef,int> oldOrder;
@@ -362,7 +445,7 @@ Error Session::submit(const Command& c,const std::string& tag){
         });command=&effective;
     }
     CommandContext ctx(doc);ctx.view=&renderView.transform;ctx.tag=tag;const size_t cursorBefore=history.cursor();const double tExec0=traceNow();Error e=history.execute(doc,*command,&ctx);const double tExec=traceNow()-tExec0;
-    if(e.ok()){dirty=true;
+    if(e.ok()){dirty=true;syncBondDirections(false,cursorBefore);
         if(orderOnly){
             local_scene::orderCache(*this).owner=nullptr;
             for(auto& p:scene.mutablePrimitives())if(p.source.valid()){
@@ -390,8 +473,8 @@ Error Session::undo(bool redo){
     cancel();
     // Undo moves the history cursor, so preserve the patch before moving it.
     ChangeSet change;if(!redo)change=history.lastChangeSet();
-    Error e=redo?history.redo(doc):history.undo(doc);
-    if(e.ok()){dirty=true;local_scene::refresh(*this,redo?history.lastChangeSet():change);
+    auto previousCursor=history.cursor();Error e=redo?history.redo(doc):history.undo(doc);
+    if(e.ok()){dirty=true;syncBondDirections(true,previousCursor);local_scene::refresh(*this,redo?history.lastChangeSet():change);
         if(auto nodes=dynamic_cast<arrows::CurveNodes*>(entries[activeIndex].tool.get()))nodes->historyChanged();}return e;
 }
 std::vector<ObjectRef> Session::all() const {
@@ -1020,9 +1103,12 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
             }
             return submit(bonds::applyBondPresetCommand({clickBond},e.command),"apply bond preset");
         }
-        Vec2 target=p;
-        if(click){double angle=-30;
-            if(bondOrigin.joined){auto direction=sprout_layout::resolve(doc,bondOrigin.target.id,angle);if(!direction.ok){ghost.clear();status=direction.rejectReason;if(phase==PointerPhase::Up)bondDrawing=false;return unavailable(status);}angle=direction.directionDeg;
+        Vec2 target=p;int chosenSide=0;double chosenAngle=0;
+        if(click){
+            auto choice=autoBondDirection(bondOrigin.joined?bondOrigin.target.id:kInvalidObjectId,bondOrigin.point,chosenSide);
+            if(!choice.ok){ghost.clear();status=choice.rejectReason;if(phase==PointerPhase::Up)bondDrawing=false;return unavailable(status);}
+            double angle=chosenAngle=choice.directionDeg;
+            if(bondOrigin.joined){
                 const auto& links=doc.incidentBonds(bondOrigin.target.id);
                 if((preset->axes.order==BondOrder::Double||preset->axes.order==BondOrder::Triple)&&links.size()==1){
                     const auto* old=doc.bonds().alive(links.front());
@@ -1095,7 +1181,16 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
             if(shape.wavyAmplitude>0)render::geom::applyWave(shape.points,false,shape.wavyAmplitude,shape.wavyWavelength,.1,&q.points);
             q.primitive=shape.fill?PreviewPrimitive::Polygon:PreviewPrimitive::Polyline;q.style.width=shape.strokeWidth;q.style.colorRGBA=graphicsColor;q.fillRGBA=graphicsColor;q.fillEnabled=shape.fill;ghost.add(q);}
         if(phase==PointerPhase::Up){bondDrawing=false;ghost.clear();
-            return submit(bonds::addBondFromSnapCommand(bondOrigin,bondSnap,preset->axes,6,0),"resolved bond");
+            if(!click&&bondDirectionBalance&&!bondSnap.joined&&!linearDouble&&!chairExact){
+                chosenAngle=core::angleOf(bondSnap.endpoint-bondOrigin.point);
+                autoBondDirection(bondOrigin.joined?bondOrigin.target.id:kInvalidObjectId,bondOrigin.point,chosenSide,&chosenAngle);
+            }
+            ObjectId addedBond=kInvalidObjectId;
+            auto add=submit(bonds::addBondFromSnapCommand(bondOrigin,bondSnap,preset->axes,6,&addedBond),"resolved bond");
+            if(add.ok()&&chosenSide&&!bondSnap.joined&&addedBond!=kInvalidObjectId&&
+               sprout_layout::gap(core::angleOf(bondSnap.endpoint-bondOrigin.point),chosenAngle)<1e-4)
+                rememberBondDirection(addedBond,chosenSide);
+            return add;
         }
         status=bondSnap.joined?"Snap: exact atom join (green)":"Preview: fixed length / 15 degree angle; Alt releases constraints";
         return Error();

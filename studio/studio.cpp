@@ -350,6 +350,26 @@ struct App : TextEditHost {
     int guideLanguage=-1;
     void openIllustratedTutorial();
     DrawingSettings drawingSettings;
+    void enableBondHabits(){
+        s.bondDirectionBalance=[](int axis,int delta){
+            auto file=apppaths::dataFile(L"interface.ini");
+            const wchar_t* key=axis==1?L"Horizontal":L"Vertical";
+            HANDLE lock=nullptr;
+            if(delta){
+                lock=CreateMutexW(nullptr,FALSE,L"Local\\MoleculeStudioBondDirection");
+                if(!lock)return 0;
+                auto wait=WaitForSingleObject(lock,1000);
+                if(wait!=WAIT_OBJECT_0&&wait!=WAIT_ABANDONED){CloseHandle(lock);return 0;}
+            }
+            int value=int(GetPrivateProfileIntW(L"BondDirection",key,0,file.c_str()));
+            if(delta){
+                value=std::max(-100000000,std::min(100000000,value))+delta;
+                WritePrivateProfileStringW(L"BondDirection",key,std::to_wstring(value).c_str(),file.c_str());
+                ReleaseMutex(lock);CloseHandle(lock);
+            }
+            return value;
+        };
+    }
     void applyDrawingDefaults(){drawingSettings.apply(s.doc);textEditor.nextFamily=U(drawingSettings.captionFontName);textEditor.nextSize=drawingSettings.captionFontSize;s.graphicsWidth=0;s.refresh();}
     ObjectId electronDragAtom=kInvalidObjectId;
     ObjectId electronDragText=kInvalidObjectId;
@@ -678,16 +698,11 @@ void cdxmlColorCheck(const std::string& dir);
     void openModelTab();void setupModel();
     bool runModelConformer(bool optimize){
         const wchar_t* title=optimize?L"力场优化":L"3D 结构整理";
-        RECT r;GetClientRect(h,&r);int cw=std::min(int(340*scale),int(r.right)),ch=int(54*scale);
-        HWND progress=CreateWindowExW(WS_EX_CLIENTEDGE,L"STATIC",studio_i18n::tr(L"正在生成三维构象…").c_str(),
-            WS_CHILD|WS_VISIBLE|SS_CENTER|SS_CENTERIMAGE,(r.right-cw)/2,(r.bottom-ch)/2,cw,ch,h,nullptr,GetModuleHandleW(nullptr),nullptr);
-        if(progress){SetWindowPos(progress,HWND_TOP,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOACTIVATE);UpdateWindow(progress);}
-        bool ok=conformer3D(nullptr,optimize);
-        if(progress)DestroyWindow(progress);
+        bool ok=conformer3D(nullptr,optimize,true);
         if(!ok||optimize)studio_i18n::messageBox(h,ok?L"力场优化仅为低精度近似，仅供参考。":W(status).c_str(),title,MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));
         return ok;
     }
-    bool conformer3D(const std::vector<ObjectRef>* automatic=nullptr,bool optimize=true);
+    bool conformer3D(const std::vector<ObjectRef>* automatic=nullptr,bool optimize=true,bool showProgress=false);
     void checkEdited3D(ObjectId target=kInvalidObjectId,bool reset=false);
     DocumentId tracked3DDocument=0;
     uint64_t tracked3DRevision=~uint64_t(0);
@@ -819,8 +834,8 @@ void cdxmlColorCheck(const std::string& dir);
                 groupCell=96.f;
                 for(const auto& b:g.items)groupCell=std::max(groupCell,uiTextWidth(b.label,13.f)+44.f);
             }
-            bool roleColumn=ribbonTab==6&&!g.items.empty()&&g.items.front().id=="mechanism.base";float gw=arrowCard?176.f:formatCard?236.f:float((g.items.size()+2)/3)*groupCell+10;if(textStrip && &g==&textGroups.front())gw+=fields;if(nextCard){groupCell=130.f;gw=140.f;}if(roleColumn)gw-=groupCell-36.f;float limit=!ribbonTab&&!compactQuick?w-318:(textStrip?w-168.f:w-12);if(x+gw>limit+.01f&&x>12){x=12;y+=gh+4;}
-            g.r=RectF(x,y,gw,gh);for(size_t i=0;i<g.items.size();++i){g.items[i].r=styleGrid?RectF(x+5+float(i%2)*groupCell,y+3+float(i/2)*step,groupCell-2,step-2):arrowCard?RectF(x+8,y+4,gw-16,24):formatCard?RectF(x+8+float(i)*114,y+4,106,88):nextCard?RectF(x+5,y+3+float(i)*24,groupCell-2,22):RectF(x+5+(roleColumn?(i<3?0.f:36.f+float(i/3-1)*groupCell):float(i/3)*groupCell),y+3+float(i%3)*step,(roleColumn&&i<3?36.f:groupCell)-2,step-2);}if(textStrip && &g==&textGroups.front())for(auto& item:g.items)item.r.X+=fields; x+=gw+(ribbonTab==1?8:0);}
+            bool roleColumn=ribbonTab==6&&!g.items.empty()&&g.items.front().id=="mechanism.base";float gw=arrowCard?176.f:formatCard?236.f:float((g.items.size()+2)/3)*groupCell+10;if(nextCard){groupCell=130.f;gw=140.f;}if(roleColumn)gw-=groupCell-36.f;float limit=!ribbonTab&&!compactQuick?w-318:(w-12-fields);if(x+gw>limit+.01f&&x>12){x=12;y+=gh+4;}
+            g.r=RectF(x,y,gw,gh);for(size_t i=0;i<g.items.size();++i){g.items[i].r=styleGrid?RectF(x+5+float(i%2)*groupCell,y+3+float(i/2)*step,groupCell-2,step-2):arrowCard?RectF(x+8,y+4,gw-16,24):formatCard?RectF(x+8+float(i)*114,y+4,106,88):nextCard?RectF(x+5,y+3+float(i)*24,groupCell-2,22):RectF(x+5+(roleColumn?(i<3?0.f:36.f+float(i/3-1)*groupCell):float(i/3)*groupCell),y+3+float(i%3)*step,(roleColumn&&i<3?36.f:groupCell)-2,step-2);}x+=gw+(ribbonTab==1?8:0);}
         graphicsDense=ribbonTab==1&&w<1320;graphicsAutoCompact=ribbonTab==1&&w<1040;homeAutoCompact=ribbonTab==0&&(y>groupsTop||x>w-(compactQuick?12.f:318.f));otherAutoCompact=ribbonTab>1&&ribbonTab!=3&&w<1100;
         if(ribbonTab==1&&!ribbonCompact){
             x=12;y=groupsTop;gh=112;float regular=std::min(96.f,std::max(78.f,(w-454.f)/std::max(1.f,columns-2.f)));
@@ -844,14 +859,13 @@ void cdxmlColorCheck(const std::string& dir);
             std::vector<size_t> cols(n,1);
             auto generation=[&](size_t i){return !list[i].items.empty()&&list[i].items.front().id=="mechanism.next";};
             auto styleGrid=[&](size_t i){return !list[i].items.empty()&&list[i].items.front().cmd=="@generationArrowStyle";};
-            auto groupWidth=[&](size_t i,size_t columns){if(styleGrid(i))return 60.f;if(generation(i)&&!ribbonCompact)return 134.f;bool more=columns*rows<list[i].items.size();return (i==0?fields:0.f)+std::max(std::max(50.f,std::min(100.f,uiTextWidth(list[i].name,9.f)+12.f)),float(columns)*26+8+(more?20.f:0.f));};
+            auto groupWidth=[&](size_t i,size_t columns){if(styleGrid(i))return 60.f;if(generation(i)&&!ribbonCompact)return 134.f;bool more=columns*rows<list[i].items.size();return std::max(std::max(50.f,std::min(100.f,uiTextWidth(list[i].name,9.f)+12.f)),float(columns)*26+8+(more?20.f:0.f));};
             float used=0;for(size_t i=0;i<n;++i)used+=groupWidth(i,cols[i])+6;
-            bool grew=true;while(grew){grew=false;for(size_t i=0;i<n;++i)if(!generation(i)&&cols[i]<(list[i].items.size()+rows-1)/rows){float delta=groupWidth(i,cols[i]+1)-groupWidth(i,cols[i]);if(used+delta<=w-24){++cols[i];used+=delta;grew=true;}}}
+            bool grew=true;while(grew){grew=false;for(size_t i=0;i<n;++i)if(!generation(i)&&cols[i]<(list[i].items.size()+rows-1)/rows){float delta=groupWidth(i,cols[i]+1)-groupWidth(i,cols[i]);if(used+delta<=w-24-fields){++cols[i];used+=delta;grew=true;}}}
             for(size_t index=0;index<n;++index){auto& group=list[index];bool next=generation(index)&&!ribbonCompact;bool grid=styleGrid(index);
                 float gw=groupWidth(index,cols[index]);size_t count=(next||grid)?group.items.size():std::min(group.items.size(),cols[index]*rows);
                 group.r=RectF(x,y,gw,gh);for(auto& item:group.items)item.r=RectF(-10000,-10000,1,1);
                 for(size_t i=0;i<count;++i)group.items[i].r=grid?RectF(x+4+float(i%2)*26,y+3+float(i/2)*24,24,22):next?RectF(x+4,y+3+float(i)*24,gw-8,22):RectF(x+4+float(i/rows)*26,y+3+float(i%rows)*24,24,22);
-                if(textStrip&&index==0)for(size_t i=0;i<count;++i)group.items[i].r.X+=fields;
                 if(count<group.items.size())compactMenus.push_back({RectF(x+gw-24,y+4,22,24),index});x+=gw+6;
             }
         }
@@ -899,7 +913,8 @@ void cdxmlColorCheck(const std::string& dir);
             if(compactQuick){quickRows=int((quickSlots+3)/4);quickBottom=y+gh+8+float(quickRows-1)*30+24;}
             else{quickRows=int((quickSlots+2)/3);quickBottom=groupsTop+float(quickRows-1)*30+24;}
         }
-        float canvasTop=y+gh+8;
+        bool fieldsBelow=textStrip&&ribbonVisible&&x>w-fields-12;
+        float canvasTop=y+gh+8+(fieldsBelow?30.f:0.f);
         if(quickRows>0)canvasTop=std::max(canvasTop,quickBottom+6);
         top=int(canvasTop*scale);
         layoutTabBand();int sb=GetSystemMetricsForDpi(SM_CXVSCROLL,GetDpiForWindow(h));int ch=std::max(60,height-top-int(footerHeight()*scale)-sb);int ew=int(elementpalette::Palette::width*scale);int cw=std::max(100,width-int(32*scale)-reserved-sb-ew);
@@ -958,8 +973,7 @@ void cdxmlColorCheck(const std::string& dir);
             bool show=textStrip&&ribbonVisible;
             for(HWND control:{fontBox,sizeBox,colorBox})ShowWindow(control,show?SW_SHOWNA:SW_HIDE);
             if(show){
-                const auto& card=textGroups.front().r;
-                int left=int((card.X+5)*scale),row=int((card.Y+4)*scale);
+                int left=int(std::max(4.f,w-fields-12)*scale),row=int((fieldsBelow?y+gh+4:groupsTop+4)*scale);
                 float fontWidth=fields-87;
                 MoveWindow(fontBox,left,row,int(fontWidth*scale),int(240*scale),TRUE);
                 MoveWindow(sizeBox,left+int((fontWidth+4)*scale),row,int(45*scale),int(240*scale),TRUE);
@@ -1409,7 +1423,7 @@ void cdxmlColorCheck(const std::string& dir);
         ObjectId a;
         s.doc.addText(Vec2(-46,82),11,"Benzene",&a);s.selected.push_back(ObjectRef(ObjectKind::Atom,atoms[0]));s.input.bindDocument(s.doc.id());s.refresh();s.fit();auto view=s.view();view.scale=1.3;s.setView(view);s.dirty=false;fileName="苯 · 示例";status="点选结构，右上角分子信息自动更新";}
     void initializeTextControls();
-    void syncTextControls(){if(!fontBox||syncingTextControls)return;syncingTextControls=true;std::string family=textEditor.nextFamily;double points=textEditor.nextSize;uint32_t rgba=s.graphicsColor;if(textEditor.active){CHARFORMAT2W c={};c.cbSize=sizeof(c);studio_i18n::sendMessage(edit,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);family=U(c.szFaceName);points=c.yHeight/20.0;rgba=(uint32_t(GetRValue(c.crTextColor))<<24)|(uint32_t(GetGValue(c.crTextColor))<<16)|(uint32_t(GetBValue(c.crTextColor))<<8)|255;}else{for(auto id:selectedTexts()){auto text=s.doc.texts().alive(id);if(text){rgba=text->format.colorRGBA;family=text->format.fontName.empty()?s.doc.defaultFont():text->format.fontName;points=textBaseSize(s.doc,id);auto runs=s.doc.runs(id);if(!runs.empty()&&!runs.front().fontName.empty())family=runs.front().fontName;break;}}for(auto ref:s.selected)if(ref.kind==ObjectKind::Atom&&s.doc.atoms().alive(ref.id)){family=s.doc.defaultFont();points=10;if(auto v=s.doc.documentExtensions().findValue("studio.style.LabelSize"))points=std::atof(v->c_str());auto runs=studioatom::runs(s.doc,ref.id);if(!runs.empty()){if(!runs.front().fontName.empty())family=runs.front().fontName;if(runs.front().size>0)points=runs.front().size;}break;}
+    void syncTextControls(){if(!fontBox||syncingTextControls)return;syncingTextControls=true;std::string family=textEditor.nextFamily;double points=textEditor.nextSize;uint32_t rgba=s.graphicsColor;if(textEditor.active){CHARFORMAT2W c={};c.cbSize=sizeof(c);studio_i18n::sendMessage(edit,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);family=U(c.szFaceName);points=c.yHeight/20.0;rgba=(uint32_t(GetRValue(c.crTextColor))<<24)|(uint32_t(GetGValue(c.crTextColor))<<16)|(uint32_t(GetBValue(c.crTextColor))<<8)|255;}else{for(auto id:selectedTexts()){auto text=s.doc.texts().alive(id);if(text){rgba=text->format.colorRGBA;family=text->format.fontName.empty()?s.doc.defaultFont():text->format.fontName;points=textBaseSize(s.doc,id);auto runs=s.doc.runs(id);if(!runs.empty()&&!runs.front().fontName.empty())family=runs.front().fontName;break;}}for(auto ref:s.selected)if(ref.kind==ObjectKind::Atom&&s.doc.atoms().alive(ref.id)){family=s.doc.defaultFont();if(auto f=s.doc.documentExtensions().findValue("studio.style.LabelFontName"))family=*f;points=10;if(auto v=s.doc.documentExtensions().findValue("studio.style.LabelSize"))points=std::atof(v->c_str());auto runs=studioatom::runs(s.doc,ref.id);if(!runs.empty()){if(!runs.front().fontName.empty())family=runs.front().fontName;if(runs.front().size>0)points=runs.front().size;}break;}
             for(auto ref:s.selected)if(ref.kind==ObjectKind::Text||ref.kind==ObjectKind::Atom){
                 const auto& bag=static_cast<const Document&>(s.doc).extensions(ref);
                 if(auto v=bag.findValue("studio.color.override"))rgba=uint32_t(std::strtoul(v->c_str(),nullptr,10));
@@ -1418,7 +1432,44 @@ void cdxmlColorCheck(const std::string& dir);
             }}
         if(rgba!=textSwatch){textSwatch=rgba;if(colorBox)InvalidateRect(colorBox,nullptr,FALSE);}
         wchar_t num[32];swprintf(num,32,L"%.1f",points);std::wstring number=num;if(number.size()>2&&number.substr(number.size()-2)==L".0")number.resize(number.size()-2);for(auto item:{std::make_pair(fontBox,W(family)),std::make_pair(sizeBox,number)}){COMBOBOXINFO cb={};cb.cbSize=sizeof(cb);GetComboBoxInfo(item.first,&cb);if(GetFocus()==item.first||GetFocus()==cb.hwndItem)continue;wchar_t old[256]={};studio_i18n::getWindowText(item.first,old,256);if(item.second!=old)studio_i18n::setWindowText(item.first,item.second.c_str());}syncingTextControls=false;}
-    void styleFromBox(HWND box,bool selected){if(syncingTextControls)return;syncingTextControls=true;wchar_t value[256]={};int index=int(studio_i18n::sendMessage(box,CB_GETCURSEL,0,0));if(selected&&index>=0)studio_i18n::sendMessage(box,CB_GETLBTEXT,index,(LPARAM)value);else studio_i18n::getWindowText(box,value,256);bool face=box==fontBox;std::string name=face?U(value):"";wchar_t* end=nullptr;double points=face?0:wcstod(value,&end);if((face&&name.empty())||(!face&&(!end||*end||points<4||points>200))){syncingTextControls=false;syncTextControls();return;}textEditor.setFont(name,points);if(!textEditor.active){std::vector<ObjectId> texts=selectedTexts();if(!texts.empty())error(s.submit(Command("字体与字号",kInvalidateAppearance|kInvalidateGeometry,[texts,name,points,face](CommandContext& c){for(auto id:texts){auto runs=c.document.runs(id);for(auto& run:runs)if(face)run.fontName=name;else run.size=0;auto e=c.document.setTextRuns(id,runs);if(!e.ok())return CommandResult::fail(e.code,e.message);if(face){auto f=c.document.texts().get(id)->format;f.fontName=name;e=c.document.setTextFormat(id,f);}else e=c.document.setTextSize(id,points);if(!e.ok())return CommandResult::fail(e.code,e.message);}return CommandResult::success();}),"字体与字号"));}syncingTextControls=false;invalidate();}
+    std::vector<ObjectId> selectedLabelAtoms(){
+        std::vector<ObjectId> labels;
+        for(auto ref:studioio::expanded(s.doc,s.selected))if(ref.kind==ObjectKind::Atom){
+            const auto* atom=s.doc.atoms().alive(ref.id);if(!atom)continue;
+            auto name=s.doc.atomLabel(ref.id);
+            if(atom->element==6&&(name.empty()||name=="C")&&!atom->semantics.showLabel&&
+               !atom->semantics.isotope&&!s.doc.incidentBonds(ref.id).empty())continue;
+            labels.push_back(ref.id);
+        }
+        return labels;
+    }
+    void applySelectionFont(const std::string& face,double points){
+        if(textEditor.active){textEditor.setFont(face,points);return;}
+        auto texts=selectedTexts(),atoms=selectedLabelAtoms();
+        if(texts.empty()&&atoms.empty()){textEditor.setFont(face,points);return;}
+        error(s.submit(Command("字体与字号",kInvalidateAppearance|kInvalidateGeometry,[texts,atoms,face,points](CommandContext& c){
+            auto& doc=c.document;
+            for(auto id:texts){
+                auto runs=doc.runs(id);
+                for(auto& run:runs){if(!face.empty())run.fontName=face;if(points>0)run.size=0;}
+                auto e=doc.setTextRuns(id,runs);
+                if(e.ok()&&!face.empty()){auto f=doc.texts().get(id)->format;f.fontName=face;e=doc.setTextFormat(id,f);}
+                if(e.ok()&&points>0)e=doc.setTextSize(id,points);
+                if(!e.ok())return CommandResult::fail(e.code,e.message);
+            }
+            auto labelFace=doc.documentExtensions().findValue("studio.style.LabelFontName");
+            for(auto id:atoms){
+                const auto& atom=*doc.atoms().alive(id);
+                auto label=r62::integration::molecular::displayedLabel(doc,atom);
+                auto runs=r62::integration::molecular::labelRuns(doc,atom,label,labelFace?*labelFace:doc.defaultFont());
+                for(auto& run:runs){if(!face.empty())run.fontName=face;if(points>0)run.size=points;}
+                doc.noteTouchedExtensions(ObjectRef(ObjectKind::Atom,id),false);
+                studioatom::set(doc,id,runs);
+            }
+            return CommandResult::success();
+        }),"字体与字号"));
+    }
+    void styleFromBox(HWND box,bool selected){if(syncingTextControls)return;syncingTextControls=true;wchar_t value[256]={};int index=int(studio_i18n::sendMessage(box,CB_GETCURSEL,0,0));if(selected&&index>=0)studio_i18n::sendMessage(box,CB_GETLBTEXT,index,(LPARAM)value);else studio_i18n::getWindowText(box,value,256);bool face=box==fontBox;std::string name=face?U(value):"";wchar_t* end=nullptr;double points=face?0:wcstod(value,&end);if((face&&name.empty())||(!face&&(!end||*end||points<4||points>200))){syncingTextControls=false;syncTextControls();return;}applySelectionFont(name,points);syncingTextControls=false;invalidate();}
     void execute(const Button& b);
     void fitPage(){auto p=studioio::Page::get(s.doc);auto v=s.view();v.center=Vec2(p.x+p.width*p.across*.5,p.y+p.height*p.down*.5);v.scale=.92*std::min(s.renderView.widthPx/(p.width*p.across*v.dpiScale),s.renderView.heightPx/(p.height*p.down*v.dpiScale));s.setView(v);}
     bool publishOleClipboard(const Document& subset,const std::string& native,const std::string& xml);
@@ -2118,11 +2169,11 @@ void App::execute(const Button& b){
     else if(op=="settings")settingsMenu();
     else if(op=="copy"||op=="copyxml"||op=="cut"||op=="paste"){auto e=op=="paste"?studioio::paste(s,canvas):studioio::copy(s,canvas,op=="cut");status=e.ok()?s.status:e.message;}
     else if(op=="undo"){if(modelPanel.hwnd){modelPanel.endDrag(false);modelPanel.updateGroups();modelPanel.cancelOptimization();}error(s.undo());if(modelPanel.hwnd)modelPanel.updateGroups(-1);checkEdited3D(kInvalidObjectId,true);if(IsWindowVisible(tableEditor.hwnd))tableEditor.refresh();}else if(op=="redo"){if(modelPanel.hwnd){modelPanel.endDrag(false);modelPanel.updateGroups();modelPanel.cancelOptimization();}error(s.undo(true));if(modelPanel.hwnd)modelPanel.updateGroups(1);checkEdited3D(kInvalidObjectId,true);if(IsWindowVisible(tableEditor.hwnd))tableEditor.refresh();}else if(op=="all")s.selected=s.all();else if(op=="fit")s.fit();
-    else if(op=="open"){if(host){auto p=file(false);if(!p.empty())host->newTab(p);}else if(leave()){auto p=file(false);if(!p.empty()){auto e=s.open(p);error(e);if(e.ok()){fileName=p.substr(p.find_last_of("/\\")+1);textEditor.nextFamily=s.doc.defaultFont();textEditor.nextSize=s.doc.defaultTextSize();}else studio_i18n::messageBox(h,W(e.message).c_str(),L"打开失败",MB_OK|MB_ICONINFORMATION);}}}
+    else if(op=="open"){if(host){auto p=file(false);if(!p.empty())host->newTab(p);}else if(leave()){auto p=file(false);if(!p.empty()){auto e=s.open(p);error(e);if(e.ok()){fileName=p.substr(p.find_last_of("/\\")+1);textEditor.nextFamily=U(drawingSettings.captionFontName);textEditor.nextSize=drawingSettings.captionFontSize;}else studio_i18n::messageBox(h,W(e.message).c_str(),L"打开失败",MB_OK|MB_ICONINFORMATION);}}}
     else if(op=="fileMenu")fileMenu();
     else if(op=="saveas")save(false,true);
     else if(op=="save"||op=="export")save(true,op!="save");else if(op=="demo"){if(leave())demo();}
-    else if(op=="close"){if(host){host->closeTab(this);return;}if(leave()){s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.graphicsWidth=0;s.history.clear();s.selected.clear();s.sourcePath.clear();s.input.bindDocument(s.doc.id());s.refresh();s.dirty=false;textEditor.nextFamily=s.doc.defaultFont();textEditor.nextSize=s.doc.defaultTextSize();textEditor.nextFlags=0;fileName="未命名结构";}}
+    else if(op=="close"){if(host){host->closeTab(this);return;}if(leave()){s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.graphicsWidth=0;s.history.clear();s.selected.clear();s.sourcePath.clear();s.input.bindDocument(s.doc.id());s.refresh();s.dirty=false;textEditor.nextFamily=U(drawingSettings.captionFontName);textEditor.nextSize=drawingSettings.captionFontSize;textEditor.nextFlags=0;fileName="未命名结构";}}
     else if(op=="actual"||op=="zoom"){auto v=s.view();v.scale=op=="actual"?1:std::max(.02,std::min(80.,v.scale*(b.arg>0?1.25:.8)));s.setView(v);}
     else if(op=="fixedLength"){s.dragFixedLength=!s.dragFixedLength;status=s.dragFixedLength?"锁定键长：开":"锁定键长：关";}
     else if(op=="fixedAngles"){s.fixedAngle=!s.fixedAngle;status=s.fixedAngle?"固定角度：开":"固定角度：关";}
@@ -2141,31 +2192,42 @@ void App::execute(const Button& b){
     }
     else if(op=="page"){auto p=studioio::Page::get(s.doc);s.cancel();s.input.setFocus(interaction::InputFocus::ModalDialog);if(studioio::PageDialog::show(h,&p)){error(s.submit(Command("页面设置",kInvalidateAppearance,[p](CommandContext& c){p.store(c.document);return CommandResult::success();}),"页面设置"));fitPage();}s.input.setFocus(interaction::InputFocus::Canvas);}
     else if(op=="newwindow"){if(host)host->newWindow();return;}
-    else if(op=="new"){if(host){host->newTab();return;}if(leave()){s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.graphicsWidth=0;s.history.clear();s.selected.clear();s.sourcePath.clear();s.input.bindDocument(s.doc.id());s.refresh();s.dirty=false;textEditor.nextFamily=s.doc.defaultFont();textEditor.nextSize=s.doc.defaultTextSize();textEditor.nextFlags=0;fileName="未命名结构";}}
+    else if(op=="new"){if(host){host->newTab();return;}if(leave()){s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.graphicsWidth=0;s.history.clear();s.selected.clear();s.sourcePath.clear();s.input.bindDocument(s.doc.id());s.refresh();s.dirty=false;textEditor.nextFamily=U(drawingSettings.captionFontName);textEditor.nextSize=drawingSettings.captionFontSize;textEditor.nextFlags=0;fileName="未命名结构";}}
     else {
         auto refs=s.selected;
         // Formatting acts on every selected text object, including text inside a
         // selected group, without requiring the inline editor to be open first.
         std::vector<ObjectId> texts=selectedTexts();
         if(op=="flag"||op=="size"||op=="textalign"||op=="font"||op=="color"){
-            if(texts.empty()){status="先选中文字或包含文字的组，再设置"+b.label;invalidate();return;}
+            if(texts.empty()&&op!="font"){status="先选中文字或包含文字的组，再设置"+b.label;invalidate();return;}
             uint32_t color=0;std::string face;double fontSize=0;
             std::string currentFace=s.doc.defaultFont();double currentSize=s.doc.defaultTextSize();
-            if(auto text=s.doc.texts().alive(texts.front())){
+            if(!texts.empty()){auto text=s.doc.texts().alive(texts.front());
                 currentFace=text->format.fontName.empty()?s.doc.defaultFont():text->format.fontName;
                 currentSize=textBaseSize(s.doc,texts.front());
                 auto runs=s.doc.runs(texts.front());if(!runs.empty()&&!runs.front().fontName.empty())currentFace=runs.front().fontName;
+            }
+            if(texts.empty()&&op=="font"){
+                auto atoms=selectedLabelAtoms();
+                currentFace=textEditor.nextFamily;currentSize=textEditor.nextSize;
+                if(!atoms.empty()){
+                    auto& atom=*s.doc.atoms().alive(atoms.front());
+                    auto f=s.doc.documentExtensions().findValue("studio.style.LabelFontName");
+                    auto runs=r62::integration::molecular::labelRuns(s.doc,atom,r62::integration::molecular::displayedLabel(s.doc,atom),f?*f:s.doc.defaultFont());
+                    if(!runs.empty()){currentFace=runs.front().fontName;currentSize=runs.front().size;}
+                }
             }
             if(op=="color"){CHOOSECOLORW cc={};static COLORREF custom[16]={};cc.lStructSize=sizeof(cc);cc.hwndOwner=h;cc.lpCustColors=custom;cc.Flags=CC_FULLOPEN|CC_RGBINIT;if(!studio_i18n::chooseColor(&cc))return;color=(uint32_t(GetRValue(cc.rgbResult))<<24)|(uint32_t(GetGValue(cc.rgbResult))<<16)|(uint32_t(GetBValue(cc.rgbResult))<<8)|255;}
             if(op=="font"){
                 // Start the dialog from the selection's own face and size instead
                 // of a hard-coded Arial 10, so "choose font" edits rather than resets.
                 LOGFONTW lf={};HDC screen=GetDC(h);int logpixels=screen?GetDeviceCaps(screen,LOGPIXELSY):96;if(screen)ReleaseDC(h,screen);if(logpixels<=0)logpixels=96;
-                lf.lfHeight=-LONG(std::lround(currentSize*logpixels/72.0));wcscpy(lf.lfFaceName,W(currentFace).c_str());
+                lf.lfHeight=-LONG(std::lround(currentSize*logpixels/72.0));wcsncpy(lf.lfFaceName,W(currentFace).c_str(),LF_FACESIZE-1);
                 CHOOSEFONTW cf={};cf.lStructSize=sizeof(cf);cf.hwndOwner=h;cf.lpLogFont=&lf;cf.Flags=CF_SCREENFONTS|CF_INITTOLOGFONTSTRUCT;
                 if(!ChooseFontW(&cf))return;face=U(lf.lfFaceName);fontSize=cf.iPointSize>0?cf.iPointSize/10.:currentSize;
+                applySelectionFont(face,fontSize);syncTextControls();invalidate();return;
             }
-            int arg=b.arg;error(s.submit(Command("文字格式",kInvalidateAppearance|kInvalidateGeometry,[texts,op,arg,color,face,fontSize](CommandContext& c){
+            int arg=b.arg;error(s.submit(Command("文字格式",kInvalidateAppearance|kInvalidateGeometry,[texts,op,arg,color](CommandContext& c){
                 for(auto id:texts){auto runs=c.document.runs(id);auto rec=c.document.texts().get(id);if(!rec)return CommandResult::fail(ErrorCode::NotFound,"文字对象不存在");Error e;
                     if(op=="flag"){
                         if(arg==kFormula){for(auto& r:runs){r.flags&=~(kSubscript|kSuperscript);r.flags|=kFormula;}e=c.document.setTextRuns(id,runs);}
@@ -2178,7 +2240,6 @@ void App::execute(const Button& b){
                         }
                     }
                     else if(op=="size"){double base=App::textBaseSize(c.document,id);for(auto& r:runs)r.size=0;e=c.document.setTextRuns(id,runs);if(e.ok())e=c.document.setTextSize(id,std::max(4.,base+arg));}
-                    else if(op=="font"){for(auto& r:runs){r.fontName=face;r.size=0;}e=c.document.setTextRuns(id,runs);if(e.ok())e=c.document.setTextSize(id,fontSize);}
                     else{auto fmt=rec->format;if(op=="textalign")fmt.align=uint8_t(arg);else fmt.colorRGBA=color;e=c.document.setTextFormat(id,fmt);}if(!e.ok())return CommandResult::fail(e.code,e.message);}
                 return CommandResult::success();}),"文字格式"));
             syncTextControls();
@@ -3778,6 +3839,7 @@ static void initializeReviewEditor(App& a,HWND parent){
 static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,bool demo){
     App* ap=new App();
     App& a=*ap;
+    a.enableBondHabits();
     a.tabChild=true;
     a.quitOnDestroy=false;
     HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.0.0",WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
@@ -3820,8 +3882,8 @@ static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,b
         if(e.ok())a.fileName=path.substr(path.find_last_of("/\\")+1);
         else studio_i18n::messageBox(h,W("打开失败："+e.message).c_str(),L"打开失败",MB_OK|MB_ICONINFORMATION);
     }else if(demo)a.demo();
-    a.textEditor.nextFamily=a.s.doc.defaultFont();
-    a.textEditor.nextSize=a.s.doc.defaultTextSize();
+    a.textEditor.nextFamily=U(a.drawingSettings.captionFontName);
+    a.textEditor.nextSize=a.drawingSettings.captionFontSize;
     a.updateInfo();
     for(auto* list:{&a.groups,&a.graphicsGroups,&a.textGroups})for(auto& gr:*list)for(auto& b:gr.items)if(!b.cmd.empty()&&b.cmd[0]!='@'){bool found=false;for(auto& entry:a.s.entries)if(entry.command==b.cmd&&entry.limitation.empty())found=true;b.enabled=found;}
     g_currentApp=ap;
@@ -4182,7 +4244,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
     wireTextEditor(a);
     a.initializeTextControls();
     a.createGraphics();
-    a.layout();if(clipboardCopyMode){if(argc>2)a.error(a.s.open(U(argv[2])));else a.demo();a.s.selected=a.s.all();auto copyError=studioio::copy(a.s,a.canvas,false);a.status=copyError.ok()?a.s.status:copyError.message;a.s.refresh();a.invalidate();}else if(shotMode){auto p=U(argv[2]);a.error(a.s.open(p));a.fileName=p.substr(p.find_last_of("/\\")+1);}else if(argc>1&&!embeddingMode&&!a.testing&&!a.benchmarking&&!a.closeChecking&&!probing&&!shotMode&&!perfMode&&!firstEditMode){auto p=U(argv[1]);if(p=="--demo")a.demo();else{a.error(a.s.open(p));a.fileName=p.substr(p.find_last_of("/\\")+1);}}a.textEditor.nextFamily=a.s.doc.defaultFont();a.textEditor.nextSize=a.s.doc.defaultTextSize();a.updateInfo();LocalFree(argv);
+    a.layout();if(clipboardCopyMode){if(argc>2)a.error(a.s.open(U(argv[2])));else a.demo();a.s.selected=a.s.all();auto copyError=studioio::copy(a.s,a.canvas,false);a.status=copyError.ok()?a.s.status:copyError.message;a.s.refresh();a.invalidate();}else if(shotMode){auto p=U(argv[2]);a.error(a.s.open(p));a.fileName=p.substr(p.find_last_of("/\\")+1);}else if(argc>1&&!embeddingMode&&!a.testing&&!a.benchmarking&&!a.closeChecking&&!probing&&!shotMode&&!perfMode&&!firstEditMode){auto p=U(argv[1]);if(p=="--demo")a.demo();else{a.error(a.s.open(p));a.fileName=p.substr(p.find_last_of("/\\")+1);}}a.textEditor.nextFamily=U(a.drawingSettings.captionFontName);a.textEditor.nextSize=a.drawingSettings.captionFontSize;a.updateInfo();LocalFree(argv);
     // Unknown tool names are never silently mapped to a different shape.
     for(auto* list:{&a.groups,&a.graphicsGroups,&a.textGroups})for(auto& gr:*list)for(auto& b:gr.items)if(!b.cmd.empty()&&b.cmd[0]!='@'){bool found=false;for(auto& e:a.s.entries)if(e.command==b.cmd&&e.limitation.empty())found=true;b.enabled=found;}
     static StudioOleHost oleHost;oleHost.app=&a;ole::setDefaultHost(&oleHost);

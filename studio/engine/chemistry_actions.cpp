@@ -71,12 +71,12 @@ interaction::RouterOutcome chemistryAction(Session& s,const interaction::ActionR
         break;}
     case A::SproutBond:case A::SproutWedge:case A::SproutHashWedge:{
         if(!atom)return R::Rejected;
-        auto dir=sprout_layout::resolve(s.doc,id,-30);if(!dir.ok){s.status=dir.rejectReason;return R::Rejected;}
+        int side=0;auto dir=s.autoBondDirection(id,s.doc.atoms().alive(id)->position,side);if(!dir.ok){s.status=dir.rejectReason;return R::Rejected;}
         bonds::BondEndpoint start;start.joined=true;start.target=req.hotspot.object;start.point=atom->position;
         interaction::SnapResult end;end.endpoint=start.point+core::direction(dir.directionDeg)*s.doc.defaultBondLength();
         auto chair=chair_layout::target(s.doc,id,Vec2(),true);if(chair.available)end.endpoint=chair.end;
         bonds::BondAxes axes;axes.display=req.action==A::SproutWedge?BondDisplay::Wedge:req.action==A::SproutHashWedge?BondDisplay::WedgeHash:BondDisplay::Normal;
-        err=s.submit(bonds::addBondFromSnapCommand(start,end,axes,6,0),"sprout bond");break;}
+        ObjectId added=kInvalidObjectId;err=s.submit(bonds::addBondFromSnapCommand(start,end,axes,6,&added),"sprout bond");if(err.ok()&&!chair.available)s.rememberBondDirection(added,side);break;}
     default:return R::NotHandled;
     }
     if(!tool.empty())return s.activateCommand(tool)?R::Handled:R::Unsupported;

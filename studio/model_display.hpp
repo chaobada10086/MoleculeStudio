@@ -62,6 +62,10 @@
         float scale=GetDpiForWindow(hwnd)/96.f;
         g.ScaleTransform(scale,scale);float x=w/scale-169;
         SolidBrush bg(Color(248,246,248,251));
+        if(showingLargeOptimization){
+            RectF area(8,8,std::max(1.f,w/scale-16),40);g.FillRectangle(&bg,area);
+            elementpalette::Palette::label(g,U(studio_i18n::tr(largeOptimizationNotice())),area,14,Color::Black,true,false);
+        }
         if(fast&&showTiming){std::string info=std::to_string(int(displayFps+.5))+" FPS   "+std::to_string(previewWidth)+" × "+std::to_string(previewHeight);
             RectF area(8,h/scale-32,180,25);g.FillRectangle(&bg,area);elementpalette::Palette::label(g,info,area,13,Color::Black,false,false);}
         if(drawing){

@@ -55,7 +55,7 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 
 **在软件内绘图**　打开 **设置 → AI 与 API**，填写服务地址、模型名称和自己的 API Key，点击“测试连接”并保存。进入 AI 助手，可以试试“画出阿司匹林，在结构下方添加名称”。点“发送并绘制”后可继续编辑画布上的结果，按 **Ctrl+Z** 可撤销本轮绘图。使用在线服务时，提示词以及选择附加的截图或图片可能发送给配置的服务商，费用取决于服务商。
 
-**从外部助手调用本机工具**　打开 **AI → 接入 MCP** 复制本机配置提示词。其中的路径对应当前安装位置。详细教程第 15–16 页说明如何准备 MCP 服务和 Python 环境，第 17 页介绍 DSH，第 18 页介绍 Codex，第 19 页介绍 Claude Code 和 Claude Desktop。接入后可先调用 `catalog` 检查工具，再生成一份 CDXML 并在软件中打开。软件也附带可供外部助手使用的 [moleculestudio-draw Skill](skills/moleculestudio-draw/SKILL.md)。
+**从外部助手调用本机工具**　打开 **AI → 接入 MCP** 复制接入命令，运行后将生成的完整配置交给外部助手。商店版会在首次连接前准备对应版本的化学运行时。详细教程第 15–16 页说明如何准备 MCP 服务和 Python 环境，第 17 页介绍 DSH，第 18 页介绍 Codex，第 19 页介绍 Claude Code 和 Claude Desktop。接入后可先调用 `catalog` 检查工具，再生成一份 CDXML 并在软件中打开。软件也附带可供外部助手使用的 [moleculestudio-draw Skill](skills/moleculestudio-draw/SKILL.md)。
 
 ## 从源码构建
 

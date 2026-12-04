@@ -53,6 +53,27 @@ void App::chromeCheck(const std::string& dir){
         SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"cn");require(finishText(true),"commit lower-case cyano");
         require(s.doc.atomLabel(right)=="CN","bond-end cn is auto-cased to CN");
         require(static_cast<const Document&>(s.doc).extensions(ObjectRef(ObjectKind::Atom,right)).findValue("studio.nickname.fragment")!=nullptr,"CN is recognised as a functional group");
+        s.selected={ObjectRef(ObjectKind::Atom,right)};
+        auto original=s.doc.digest();
+        SetWindowTextW(fontBox,L"Courier New");styleFromBox(fontBox,false);
+        require(studioatom::runs(s.doc,right).front().fontName=="Courier New","font dropdown formats the selected CN label");
+        require(textEditor.nextFamily=="Arial","editing a label preserves caption defaults");
+        require(s.save(dir+"/styled-cn.cdxml",true).ok(),"save selected label font");
+        Session reopened;require(reopened.open(dir+"/styled-cn.cdxml").ok(),"open selected label font");
+        bool foundCN=false;
+        for(auto& a:reopened.doc.atoms().records())if(a.isAlive()&&reopened.doc.atomLabel(a.id)=="CN"){
+            auto styled=studioatom::runs(reopened.doc,a.id);foundCN=!styled.empty()&&styled.front().fontName=="Courier New";
+        }
+        require(foundCN,"CN font survives CDXML roundtrip");
+        require(s.undo().ok()&&s.doc.digest()==original,"undo CN font");
+        auto custom=drawingSettings;custom.captionFontName=L"Microsoft YaHei";custom.captionFontSize=13;
+        custom.apply(s.doc);textEditor.nextFamily=s.doc.defaultFont();textEditor.nextSize=s.doc.defaultTextSize();
+        textEditor.begin(kInvalidObjectId,kInvalidObjectId,Vec2(35,60));
+        for(auto ch:std::wstring(L"Sample 中文"))SendMessageW(edit,WM_CHAR,ch,1);
+        require(textEditor.finish(true).ok(),"commit typed caption");
+        auto typed=s.selected.front().id;
+        require(s.doc.texts().alive(typed)&&s.doc.texts().alive(typed)->format.fontName=="Microsoft YaHei"&&std::all_of(s.doc.runs(typed).begin(),s.doc.runs(typed).end(),[](const TextRun& r){return r.fontName=="Microsoft YaHei";}),"typed caption retains configured face");
+        applyDrawingDefaults();
         auto expansion=functional_groups::prepareExpansion(s.doc,right);
         require(expansion.anchor!=kInvalidObjectId&&expansion.graph&&expansion.graph->atoms().size()>=2,"cyano expands to a nitrile");
         const std::string bare="<CDXML><page id=\"1\"><fragment id=\"2\"><n id=\"3\" p=\"0 0\" Element=\"6\"/></fragment></page></CDXML>";
@@ -183,6 +204,13 @@ void App::chromeCheck(const std::string& dir){
         scale=float(dpi);SetWindowPos(h,0,0,0,width*dpi,900*dpi,SWP_NOMOVE|SWP_NOZORDER);layout();
         for(int tab=0;tab<4;++tab){clickTab(tab);require(s.doc.digest()==digest&&s.selected==selection&&s.activeIndex==tool,"tab switch preserves document selection and tool");
             require(bool(GetWindowLongPtrW(fontBox,GWL_STYLE)&WS_VISIBLE)==(tab==2)&&bool(GetWindowLongPtrW(sizeBox,GWL_STYLE)&WS_VISIBLE)==(tab==2),"font and size controls appear only on text tab");
+            if(tab==2){
+                RECT field,swatch;GetWindowRect(fontBox,&field);GetWindowRect(colorBox,&swatch);
+                MapWindowPoints(nullptr,h,(POINT*)&field,2);MapWindowPoints(nullptr,h,(POINT*)&swatch,2);
+                require(swatch.right<=this->width&&field.left>this->width/2,"font controls dock at right");
+                for(const auto& group:visibleGroups())for(const auto& button:group.items)
+                    require(button.r.GetRight()*scale<=field.left+1||button.r.GetBottom()*scale<=field.top+1,"font controls clear text ribbon buttons");
+            }
             for(const auto& group:visibleGroups())for(const auto& b:group.items){require(b.r.GetRight()*scale<=this->width+1&&b.r.GetBottom()*scale<top,"expanded ribbon stays inside window");if(b.cmd.compare(0,6,"choose")==0)require(b.enabled,"expanded tool is implemented");}
             if(dpi==1||width==1100)screenshot(dir+"/tab-"+std::to_string(tab)+"-"+std::to_string(width)+"-dpi"+std::to_string(dpi)+".png");
         }

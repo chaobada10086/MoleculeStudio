@@ -135,6 +135,15 @@ public:
     bonds::BondEndpoint bondOrigin;
     interaction::SnapResult bondSnap;
     bool bondDrawing;
+    // UI sessions supply a profile counter. Preview and headless sessions stay deterministic.
+    std::function<int(int axis,int delta)> bondDirectionBalance;
+    rings_chains::SproutDirection autoBondDirection(ObjectId anchor,Vec2 point,int& side,const double* drawnAngle=nullptr);
+    void rememberBondDirection(ObjectId bond,int side);
+private:
+    struct DirectionVote {ObjectId bond,anchor,tip;Vec2 point;int side;bool present,retry;size_t created,removed;};
+    std::vector<DirectionVote> directionVotes;
+    DocumentId directionDocument=0;
+    void syncBondDirections(bool restoring,size_t previousCursor);
 private:
     DocumentId valenceWarningDocument=0;
     uint64_t valenceWarningSerial=0;

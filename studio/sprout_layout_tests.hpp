@@ -2,6 +2,35 @@
 static void sproutLayoutCheck(App&,const std::string& dir){
     auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     using namespace r62;
+    {
+        Session v;int balance[3]={};
+        v.bondDirectionBalance=[&](int axis,int delta){return balance[axis]+=delta;};
+        v.doc.setDefaultBondLength(24);ObjectId anchor,previous,bond;
+        v.doc.addAtom(Vec2(),6,&anchor);v.doc.addAtom(Vec2(-24,0),6,&previous);
+        v.doc.addBond(previous,anchor,&bond);v.refresh();v.activateCommand("chooseBondTool_Solid");
+        auto click=[&](Vec2 point){
+            require(v.gesture(PointerPhase::Down,point).ok(),"direction preview");
+            auto preview=v.bondSnap.endpoint;
+            require(v.gesture(PointerPhase::Up,point).ok(),"direction commit");
+            auto tip=v.doc.atoms().records().back().position;
+            require(length(preview-tip)<1e-6,"learned preview matches commit");return tip;
+        };
+        auto first=click(Vec2());auto firstBond=v.doc.bonds().records().back().id;
+        require(std::abs(balance[2])==1,"retained automatic bond counted once");
+        auto removeTip=v.doc.bonds().alive(firstBond)->endAtom;
+        require(v.submit(Command("delete tip",kInvalidateStructure,[removeTip](CommandContext& ctx){
+            auto e=ctx.document.removeObject(ObjectRef(ObjectKind::Atom,removeTip));
+            return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
+        }),"delete tip").ok()&&balance[2]==0,"delete retracts retained direction");
+        require(v.undo().ok()&&std::abs(balance[2])==1&&v.undo(true).ok()&&balance[2]==0,"undo and redo reconcile votes");
+        balance[2]=first.y>0?5:-5; // Local retry takes priority over global preference.
+        auto alternate=click(Vec2());require(first.y*alternate.y<0,"same anchor retries opposite side");
+        require(v.undo().ok(),"undo alternate");balance[2]=alternate.y>0?3:-3;
+        auto fresh=click(Vec2(150,100));require((fresh.y-100)*alternate.y>0,"new location follows retained direction");
+        require(v.undo().ok(),"undo new bond");
+        auto retry=click(Vec2(150,100));require((retry.y-100)*(fresh.y-100)<0,"retry works when undo also removed the original anchor");
+        std::ofstream(dir+"/bond-direction.txt")<<"PASS deletion, local retry, retained votes, undo/redo, fresh anchor and preview";
+    }
     for(int flip:{-1,1})for(const char* tool:{"chooseBondTool_Solid","chooseBondTool_Wedged","chooseBondTool_Hashed_Wedged"}){
         Session v;v.doc.setDefaultBondLength(20);ObjectId center;v.doc.addAtom(Vec2(),6,&center);
         for(double deg:{30.,150.,270.}){ObjectId a,b;auto p=core::direction(deg)*20;p.y*=flip;v.doc.addAtom(p,6,&a);v.doc.addBond(center,a,&b);}

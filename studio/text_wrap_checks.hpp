@@ -246,6 +246,7 @@ void App::textWrapCheck(const std::string& dir){
         std::ofstream(dir+"/ime-configuration-checks.json")<<"{\"native_context\":"<<(hasContext?"true":"false")<<",\"language_options\":"<<language<<",\"edit_style\":"<<editStyle<<",\"focus_surface_edit\":"<<(textSurface?"true":"false")<<",\"canvas_focus_redirect\":"<<(canvasRedirect?"true":"false")<<",\"shell_focus_redirect\":"<<(shellRedirect?"true":"false")<<",\"real_pinyin_input_tested\":false}";
         require(hasContext,"RichEdit retains a native IME input context");
         require((language&IMF_AUTOKEYBOARD)==0,"RichEdit does not auto-switch the user's input language");
+        require((language&IMF_AUTOFONT)==0,"typing retains the requested font across keyboard scripts");
         require((language&IMF_DUALFONT)!=0,"RichEdit retains Asian dual-font support");
         require((editStyle&SES_USECTF)!=0&&(editStyle&SES_NOIME)==0,"RichEdit enables TSF and allows IME");
         require(textSurface,"active caption is the host's focus surface");

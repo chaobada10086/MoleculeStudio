@@ -55,12 +55,13 @@ inline Placement arrange(const Document& d,ObjectId host,const std::vector<Objec
     if(chosen.empty())return result;result.arranged=true;result.positions=chosen;return result;
 }
 struct Addition {ObjectId atom=kInvalidObjectId;bool arranged=false;};
-inline Command command(ObjectId host,const std::vector<ObjectId>& recent,std::shared_ptr<Addition> added){
-    return Command("添加单键",kInvalidateStructure|kInvalidateGeometry,[host,recent,added](CommandContext& c){
+inline Command command(ObjectId host,const std::vector<ObjectId>& recent,std::shared_ptr<Addition> added,const rings_chains::SproutDirection* choice=nullptr){
+    auto chosen=choice?*choice:rings_chains::SproutDirection();
+    return Command("添加单键",kInvalidateStructure|kInvalidateGeometry,[host,recent,added,chosen](CommandContext& c){
         auto& d=c.document;const auto* a=d.atoms().alive(host);if(!a)return CommandResult::fail(ErrorCode::NotFound,"原子不存在");
         auto placement=arrange(d,host,recent);Vec2 point;
         if(placement.arranged)point=placement.positions.back();
-        else{auto chair=chair_layout::target(d,host,a->position,true);if(chair.recognized){if(!chair.available)return CommandResult::fail(ErrorCode::InvalidGeometry,"椅式环的平伏键和直立键位置已占用");point=chair.end;}else{auto dir=sprout_layout::resolve(d,host,-30);if(!dir.ok)return CommandResult::fail(ErrorCode::InvalidArgument,dir.rejectReason);point=a->position+direction(dir.directionDeg)*d.defaultBondLength();}}
+        else{auto chair=chair_layout::target(d,host,a->position,true);if(chair.recognized){if(!chair.available)return CommandResult::fail(ErrorCode::InvalidGeometry,"椅式环的平伏键和直立键位置已占用");point=chair.end;}else{auto dir=chosen.ok?chosen:sprout_layout::resolve(d,host,-30);if(!dir.ok)return CommandResult::fail(ErrorCode::InvalidArgument,dir.rejectReason);point=a->position+direction(dir.directionDeg)*d.defaultBondLength();}}
         ObjectId id,bond;auto e=d.addAtom(point,6,&id);if(e.ok())e=d.addBond(host,id,&bond);
         if(e.ok()&&placement.arranged)for(size_t i=0;i<recent.size()&&e.ok();++i)e=d.setAtomPosition(recent[i],placement.positions[i]);
         if(!e.ok())return CommandResult::fail(e.code,e.message);added->atom=id;added->arranged=placement.arranged;return CommandResult::success();

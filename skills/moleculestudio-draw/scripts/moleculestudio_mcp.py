@@ -14,34 +14,24 @@ import uuid
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve()
-def installed_paths():
-    import configparser
-    cli = HERE.with_name('draw.py')
-    app = cli.parents[3]
-    candidates = [app/'python/python.exe',app/'chemistry_python/python.exe']
-    config = app/'chemistry_backend.ini'
-    if config.exists():
-        parser=configparser.ConfigParser(interpolation=None)
-        raw=config.read_bytes()
-        parser.read_string(raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig'))
-        configured=parser.get('Backend','Python',fallback='')
-        if configured:
-            candidates.insert(0,app/configured)
-    runtime=next((p.resolve() for p in candidates if p.is_file()),None)
-    if runtime is None or not cli.is_file():
-        raise ValueError('Cannot locate installed drawing CLI and chemistry Python')
-    return str(runtime),str(cli)
-
-
-if sys.argv[1:2]==['--print-config']:
+if sys.argv[1:2] == ['--print-config']:
     from importlib.util import find_spec
+    from mcp_launch import configuration
     if find_spec('mcp') is None:
         raise SystemExit('Run with a Python environment containing mcp>=1,<2')
-    runtime,cli=installed_paths()
-    print(json.dumps({'mcpServers':{'moleculestudio':{'command':sys.executable,
-          'args':[str(HERE),runtime,cli]}}},ensure_ascii=False,indent=2))
+    try:
+        print(json.dumps(configuration(HERE), indent=2))
+    except (ValueError, OSError) as exc:
+        raise SystemExit(str(exc))
     raise SystemExit(0)
-PYTHON, CLI = sys.argv[1:3] if len(sys.argv)>=3 else installed_paths()
+
+if len(sys.argv) >= 3:
+    PYTHON, CLI = sys.argv[1:3]
+else:
+    from mcp_launch import chemistry_python
+    CLI = str(HERE.with_name('draw.py'))
+    PYTHON = str(chemistry_python(HERE.parents[3]))
+
 STATE = Path(os.getenv('LOCALAPPDATA') or tempfile.gettempdir())/'MoleculeStudio'/'MCP-jobs'
 STATE.mkdir(parents=True,exist_ok=True)
 DB = STATE/'jobs.sqlite3'

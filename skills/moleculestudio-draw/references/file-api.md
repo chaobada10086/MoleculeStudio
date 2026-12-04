@@ -69,7 +69,7 @@
 
 ## 多步机理排版（r52）
 
-使用 `tools` 调用 `draw_scheme`，每步给出 `reactants`、`products` 和可选的 `electron_moves`。文件接口使用 `smiles:` 结构。电子端点格式为“反应物序号:原子序号”或“反应物序号:原子序号-原子序号”，序号从 1 开始。独立的 [H] 原子可参与转移。以羟离子和溴甲烷为例，两支箭头可以这样写：
+使用 `tools` 调用 `draw_scheme`，每步给出 `reactants`、`products` 和可选的 `electron_moves`。`draw_smiles` 的 `smiles` 参数和 `draw_scheme` 的反应物、产物都接受裸 SMILES，也可以显式加上 `smiles:` 前缀。电子端点格式为“反应物序号:原子序号”或“反应物序号:原子序号-原子序号”，序号从 1 开始。独立的 [H] 原子可参与转移。以羟离子和溴甲烷为例，两支箭头可以这样写：
 
 ```json
 {"reactants":["smiles:[OH-]","smiles:CBr"],"products":["smiles:CO","smiles:[Br-]"],"electron_moves":[{"source":"1:1","target":"2:1"},{"source":"2:1-2","target":"2:2"}]}
@@ -110,7 +110,7 @@ set_structure_query 接受 --inspect 返回的 atom 引用。mode=atom_map 时 v
 
 ## DeepSeek Harness、ZCode 与其他本地 MCP 客户端
 
-在安装目录的 `skills/moleculestudio-draw/scripts` 运行 `.\connect-mcp.ps1 -Copy`，把生成的 JSON 合并到客户端的 MCP 服务配置，再重新加载服务。脚本从安装目录读取真实路径。首次建立 MCP 环境需要 Windows Python 启动器（Python 3.10 以上）或 uv，以及下载 SDK 的网络连接。已有 MCP 环境可用 `-Python '该环境的 python.exe 完整路径'`。客户端需要支持本地 stdio；使用不同配置格式的客户端填写相同的 command 和 args。
+在安装目录的 `skills/moleculestudio-draw/scripts` 运行 `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\connect-mcp.ps1 -Copy`，把生成的 JSON 合并到客户端的 MCP 服务配置，再重新加载服务。请完整保留 command 和 args 的三项及其顺序。Windows 接入器先验证 RDKit 和 OpenCV，再将启动脚本写入用户目录。商店版按包版本在用户目录准备完整化学运行时，首次接入或升级后首次连接可能需要稍等。重新连接时，启动脚本会查找同一商店包的当前版本，或本机 Programs 目录中最新的四段版本号桌面安装。连接超时后可先运行一次接入命令，等待复制完成再连接。各版本的包外副本位于 `%LOCALAPPDATA%\MoleculeStudio\MCP\runtimes`。自定义目录搬迁后，请从新位置重新生成配置。首次建立 MCP 环境需要 Windows Python 启动器（Python 3.10 以上）或 uv，以及下载 SDK 的网络连接。已有 MCP 环境可用 `-Python '该环境的 python.exe 完整路径'`。客户端需要支持本地 stdio；使用不同配置格式的客户端填写相同的 command 和 args。
 
 - 用 `draw(calls, source, output, overwrite, request_id)` 批量绘图。常用的 draw_scheme、draw_smiles、lookup_compound、inspect_document、render_preview、export_document 等也可直接调用。catalog 可查全部操作。首次调用超过约 6 秒会返回 running 和 job_id；用 job_status(job_id, wait_seconds=10) 查询，直到 completed 或 failed。重试时复用 request_id 和相同参数。任务回执保存七天。
 - 文件坐标以 CDXML 页面左上角为原点，单位为 pt，x 向右、y 向下。draw_scheme 的 x 是第一列布局区左边，y 是组顶部；省略 y 才自动接在已有内容下面。draw 回执中的 document.bounds 是保存文件的根 BoundingBox，page_bounds 是页面边界。内容超出页面时回执附 warnings。全文 inspect_document.bounds 使用 CDXML 包围盒；筛选结果、分组和 layout_bounds 用于布局估算。实时画布使用本轮插入点。

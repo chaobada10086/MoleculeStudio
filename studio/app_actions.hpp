@@ -116,8 +116,10 @@ void App::showSettings(int category){
     ai.context=[this](){return aiContext();};ai.apply=[this](const std::string& bytes){return applyAI(bytes);};ai.capture=[this](const std::wstring& path){screenshot(U(path),false,false);return true;};
     ai.openSettings=[this](){showSettings(1);};ai.dockChanged=[this](){if(IsWindow(h)&&canvas){layout();invalidate();}};ai.show(h,"",false,false);
     settingsWindow.drawing=&drawingSettings;settingsWindow.ai=&ai;settingsWindow.getPage=[this](){return studioio::Page::get(s.doc);};settingsWindow.getDocument=[this](){return s.doc.id();};
-    settingsWindow.applyDrawing=[this](const DrawingSettings& settings,bool apply){if(!apply)return;
-        auto e=s.submit(Command("结构绘图默认格式",kInvalidateAppearance|kInvalidateGeometry,[settings](CommandContext& c){settings.apply(c.document);return CommandResult::success();}),"结构绘图默认格式");if(!e.ok())throw std::runtime_error(e.message);textEditor.nextFamily=U(settings.captionFontName);textEditor.nextSize=settings.captionFontSize;s.graphicsWidth=0;invalidate();};
+    settingsWindow.applyDrawing=[this](const DrawingSettings& settings,bool apply){
+        textEditor.nextFamily=U(settings.captionFontName);textEditor.nextSize=settings.captionFontSize;
+        if(!apply){syncTextControls();return;}
+        auto e=s.submit(Command("结构绘图默认格式",kInvalidateAppearance|kInvalidateGeometry,[settings](CommandContext& c){settings.apply(c.document);return CommandResult::success();}),"结构绘图默认格式");if(!e.ok())throw std::runtime_error(e.message);s.graphicsWidth=0;invalidate();};
     settingsWindow.applyPage=[this](const studioio::Page& page,DocumentId id){if(s.doc.id()!=id)throw std::runtime_error("文档已切换，请重新打开设置。");auto e=s.submit(Command("页面设置",kInvalidateAppearance,[page](CommandContext& c){page.store(c.document);return CommandResult::success();}),"页面设置");if(!e.ok())throw std::runtime_error(e.message);fitPage();invalidate();};
     settingsWindow.editShortcuts=[this](){s.cancel();s.input.setFocus(interaction::InputFocus::ModalDialog);if(ShortcutDialog::show(settingsWindow.hwnd,shortcuts)){s.input.setKeymap(&shortcuts.chemistry);status="快捷键设置已保存";}s.input.setFocus(interaction::InputFocus::Canvas);};
     settingsWindow.shortcutSummary=[this](){std::wstring result;for(const auto& row:shortcuts.rows){if(row.scope!=0)continue;result+=studio_i18n::tr(W(row.label))+L"    "+ShortcutConfig::chord(row.key,row.modifiers)+L"\r\n";}return result;};

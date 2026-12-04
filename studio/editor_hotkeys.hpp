@@ -56,8 +56,9 @@ void App::editorHotkey(int index){if(index<0||size_t(index)>=sizeof(keymap::hotk
             const uint64_t now=GetTickCount64();std::vector<ObjectId> recent;
             if(rapidSprout.continues(s.doc,id,now,s.serial,s.history.cursor()))recent=rapidSprout.tips;
             auto added=std::make_shared<studio::rapid_sprout::Addition>();
-            auto e=s.submit(studio::rapid_sprout::command(id,recent,added),"添加结构片段");error(e);
-            if(e.ok()){recent.push_back(added->atom);rapidSprout.record(s.doc,id,now,s.serial,s.history.cursor(),recent);if(added->arranged)status="已按连续添键整理支链角度";}
+            int side=0;auto choice=s.autoBondDirection(id,s.doc.atoms().alive(id)->position,side);
+            auto e=s.submit(studio::rapid_sprout::command(id,recent,added,&choice),"添加结构片段");error(e);
+            if(e.ok()){if(!added->arranged)s.rememberBondDirection(s.doc.bondBetween(id,added->atom),side);recent.push_back(added->atom);rapidSprout.record(s.doc,id,now,s.serial,s.history.cursor(),recent);if(added->arranged)status="已按连续添键整理支链角度";}
             else rapidSprout.clear();return;
         }
         if(command=="SPROUT"){int recipe=atoi(value.c_str());error(s.submit(Command("添加结构片段",kInvalidateStructure|kInvalidateGeometry,[id,recipe](CommandContext& c){auto& d=c.document;auto a=d.atoms().alive(id);if(!a)return CommandResult::fail(ErrorCode::NotFound,"原子不存在");auto env=rings_chains::buildSproutEnvironment(d,id,25);auto dir=sprout_layout::resolve(d,id,-30);if(!dir.ok)return CommandResult::fail(ErrorCode::InvalidArgument,dir.rejectReason);double angle=dir.directionDeg,L=d.defaultBondLength();Error e;auto add=[&](ObjectId from,int element,double deg,BondOrder order=BondOrder::Single,BondDisplay display=BondDisplay::Normal){ObjectId to=kInvalidObjectId,b;e=d.addAtom(d.atoms().get(from)->position+core::direction(deg)*L,element,&to);if(e.ok())e=d.addBond(from,to,&b);if(e.ok())e=d.setBondOrder(b,order);if(e.ok())e=d.setBondDisplay(b,display);return to;};
