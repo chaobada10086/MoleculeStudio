@@ -1,4 +1,5 @@
 #pragma once
+#include "mcp_prompt.hpp"
 #include "app_paths.hpp"
 // Modeless UI. The worker receives its credential through an anonymous pipe;
 // only DPAPI ciphertext is persisted, and only when Remember is selected.
@@ -72,7 +73,10 @@ struct AiWindow {
     bool pasteImage(){
         if(process){log("请等待当前任务完成，再粘贴图片。");return false;}
         if(!clipboardImageAvailable()){log("剪贴板中没有图片。可复制截图或图片后再按 Ctrl+V。");return false;}
-        if(!OpenClipboard(hwnd)){log("暂时无法读取剪贴板，请稍后再试。");return false;}
+        // A clipboard viewer can briefly own the clipboard while it reads a newly published image.
+        bool opened=OpenClipboard(hwnd)!=FALSE;
+        for(int attempt=0;!opened&&attempt<10;++attempt){Sleep(12);opened=OpenClipboard(hwnd)!=FALSE;}
+        if(!opened){log("暂时无法读取剪贴板，请稍后再试。");return false;}
         IStream* stream=nullptr;std::unique_ptr<Bitmap> bitmap;HGLOBAL copy=nullptr;std::wstring path;
         try{
             HANDLE png=GetClipboardData(RegisterClipboardFormatW(L"PNG"));
@@ -98,15 +102,8 @@ struct AiWindow {
         CHARFORMAT2W fmt={};fmt.cbSize=sizeof(fmt);fmt.dwMask=CFM_COLOR|CFM_BOLD;fmt.crTextColor=text.find("你：")==0?RGB(24,117,112):RGB(48,64,76);fmt.dwEffects=text.find("你：")==0?CFE_BOLD:0;
         studio_i18n::sendMessage(box,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&fmt);studio_i18n::sendMessage(box,EM_REPLACESEL,FALSE,(LPARAM)value.c_str());studio_i18n::sendMessage(box,EM_SCROLLCARET,0,0);
     }
-    static bool advancedAvailable(){
-        wchar_t exe[32768]={};GetModuleFileNameW(0,exe,32768);std::wstring dir=exe;auto slash=dir.find_last_of(L"\\/");if(slash!=std::wstring::npos)dir=dir.substr(0,slash);
-        return GetFileAttributesW((dir+L"\\ai_assistant.py").c_str())!=INVALID_FILE_ATTRIBUTES
-            && GetFileAttributesW((dir+L"\\ai_dsh.py").c_str())!=INVALID_FILE_ATTRIBUTES;
-    }
-    void syncAdvanced(bool running){auto advanced=GetDlgItem(hwnd,725);if(!advanced)return;if(!advancedAvailable()){CheckDlgButton(hwnd,725,BST_UNCHECKED);EnableWindow(advanced,FALSE);}else EnableWindow(advanced,!running);}
     void busy(bool running){
-        for(int id:{702,704,706,707,708,712,714,716,717,718,719,724,725})EnableWindow(GetDlgItem(hwnd,id),!running);
-        syncAdvanced(running);
+        for(int id:{702,704,706,707,708,712,714,716,717,718,719,724})EnableWindow(GetDlgItem(hwnd,id),!running);
         EnableWindow(GetDlgItem(hwnd,713),running);set(712,running?"正在绘制…":"发送并绘制");
         set(715,running?"正在处理 · 你可以继续查看画布":"就绪 · 本轮绘图可按 Ctrl+Z 撤销");
         set(723,"模型 · "+get(704));if(configurationChanged)configurationChanged();
@@ -115,11 +112,11 @@ struct AiWindow {
     void stop(bool announce=true){finishElapsed();if(process){TerminateProcess(process,4);WaitForSingleObject(process,500);CloseHandle(process);process=0;if(job){CloseHandle(job);job=0;}if(IsWindow(hwnd)){KillTimer(hwnd,1);busy(false);if(announce)log("已取消，本轮没有修改画布。");}}cleanup();}
     void load(){
         if(storageOverride.empty()){wchar_t local[32768]={};GetEnvironmentVariableW(L"LOCALAPPDATA",local,32768);directory=std::wstring(local)+L"\\MoleculeStudio";CreateDirectoryW(directory.c_str(),0);directory+=L"\\AI";}else directory=storageOverride;CreateDirectoryW(directory.c_str(),0);
-        try{tinyxml2::XMLDocument xml;auto bytes=chemservice::read(directory+L"\\settings.xml");if(xml.Parse(bytes.c_str())==tinyxml2::XML_SUCCESS)if(auto root=xml.RootElement()){if(auto p=root->FirstChildElement("preset")){if(p->GetText()&&strlen(p->GetText())<=24000)preset=p->GetText();if(preset==legacyDefaultPreset())preset=defaultPreset();}if(auto e=root->Attribute("endpoint"))set(702,e);if(auto m=root->Attribute("model"))set(704,m);if(root->BoolAttribute("remember")){auto key=protect(chemservice::read(directory+L"\\credential.bin"),false);set(706,key);SecureZeroMemory(&key[0],key.size());CheckDlgButton(hwnd,707,BST_CHECKED);}if(root->BoolAttribute("advanced"))CheckDlgButton(hwnd,725,BST_CHECKED);}}catch(const std::exception&){}
+        try{tinyxml2::XMLDocument xml;auto bytes=chemservice::read(directory+L"\\settings.xml");if(xml.Parse(bytes.c_str())==tinyxml2::XML_SUCCESS)if(auto root=xml.RootElement()){if(auto p=root->FirstChildElement("preset")){if(p->GetText()&&strlen(p->GetText())<=24000)preset=p->GetText();if(preset==legacyDefaultPreset())preset=defaultPreset();}if(auto e=root->Attribute("endpoint"))set(702,e);if(auto m=root->Attribute("model"))set(704,m);if(root->BoolAttribute("remember")){auto key=protect(chemservice::read(directory+L"\\credential.bin"),false);set(706,key);SecureZeroMemory(&key[0],key.size());CheckDlgButton(hwnd,707,BST_CHECKED);}}}catch(const std::exception&){}
         refreshConfiguration();
     }
     void save(){
-        bool remember=IsDlgButtonChecked(hwnd,707)==BST_CHECKED;tinyxml2::XMLDocument xml;auto root=xml.NewElement("ai");root->SetAttribute("endpoint",get(702).c_str());root->SetAttribute("model",get(704).c_str());root->SetAttribute("remember",remember);root->SetAttribute("advanced",IsDlgButtonChecked(hwnd,725)==BST_CHECKED);auto preferences=xml.NewElement("preset");preferences->SetText(preset.c_str());root->InsertEndChild(preferences);xml.InsertEndChild(root);tinyxml2::XMLPrinter p;xml.Print(&p);chemservice::write(directory+L"\\settings.xml",p.CStr());
+        bool remember=IsDlgButtonChecked(hwnd,707)==BST_CHECKED;tinyxml2::XMLDocument xml;auto root=xml.NewElement("ai");root->SetAttribute("endpoint",get(702).c_str());root->SetAttribute("model",get(704).c_str());root->SetAttribute("remember",remember);auto preferences=xml.NewElement("preset");preferences->SetText(preset.c_str());root->InsertEndChild(preferences);xml.InsertEndChild(root);tinyxml2::XMLPrinter p;xml.Print(&p);chemservice::write(directory+L"\\settings.xml",p.CStr());
         if(remember){auto key=get(706);auto encrypted=protect(key,true);SecureZeroMemory(&key[0],key.size());chemservice::write(directory+L"\\credential.bin",encrypted);}else DeleteFileW((directory+L"\\credential.bin").c_str());
     }
     void updateModels(const tinyxml2::XMLElement* models){
@@ -159,7 +156,7 @@ struct AiWindow {
                 drawingStarted=GetTickCount64();timingDrawing=true;updateElapsed(true);
             }
             if(!testing&&!fetchingModels&&IsDlgButtonChecked(hwnd,719)==BST_CHECKED&&capture){GUID shotGuid;CoCreateGuid(&shotGuid);wchar_t shotName[64];StringFromGUID2(shotGuid,shotName,64);screenshotPath=directory+L"\\"+shotName+L".png";bool ok=false;try{ok=capture(screenshotPath);}catch(...){ok=false;}if(!ok){screenshotPath.clear();log("画布截图失败，本轮只发送文字与对象信息。");}}
-            std::string base=testing?"<request/>":context();tinyxml2::XMLDocument xml;if(xml.Parse(base.c_str())!=tinyxml2::XML_SUCCESS)throw std::runtime_error("无法生成文档概况");auto root=xml.RootElement();root->SetAttribute("mode",fetchingModels?"models":testing?"test":"draw");root->SetAttribute("advanced",IsDlgButtonChecked(hwnd,725)==BST_CHECKED?"1":"0");
+            std::string base=testing?"<request/>":context();tinyxml2::XMLDocument xml;if(xml.Parse(base.c_str())!=tinyxml2::XML_SUCCESS)throw std::runtime_error("无法生成文档概况");auto root=xml.RootElement();root->SetAttribute("mode",fetchingModels?"models":testing?"test":"draw");
             auto add=[&](const char* name,const std::string& value){auto e=xml.NewElement(name);e->SetText(value.c_str());root->InsertEndChild(e);};add("endpoint",get(702));add("model",get(704));add("key",get(706));add("prompt",pendingPrompt);add("preset",preset);if(!testing&&!fetchingModels){if(!imagePath.empty()){auto e=xml.NewElement("image");e->SetAttribute("path",U(imagePath).c_str());e->SetAttribute("mime",imageMime.empty()?"image/png":imageMime.c_str());e->SetAttribute("kind","upload");root->InsertEndChild(e);}if(!screenshotPath.empty()){auto e=xml.NewElement("image");e->SetAttribute("path",U(screenshotPath).c_str());e->SetAttribute("mime","image/png");e->SetAttribute("kind","canvas");root->InsertEndChild(e);}}
             auto past=xml.NewElement("history");root->InsertEndChild(past);for(size_t i=history.size()>10?history.size()-10:0;i<history.size();++i){auto item=xml.NewElement("message");item->SetAttribute("role",history[i].first.c_str());item->SetText(history[i].second.c_str());past->InsertEndChild(item);}tinyxml2::XMLPrinter printer;xml.Print(&printer);std::string request=printer.CStr();if(request.size()>2000000)throw std::runtime_error("对话内容过长，请开始新对话");
             save();GUID guid;CoCreateGuid(&guid);wchar_t uuid[64];StringFromGUID2(guid,uuid,64);resultPath=directory+L"\\"+uuid+L".xml";
@@ -232,8 +229,8 @@ struct AiWindow {
         int contentTop=header+configH;
         chat.scale=scale;move(730,m,contentTop,w-2*m,std::max(px(30),promptY-contentTop-px(26)));move(710,m,contentTop,w-2*m,std::max(px(30),promptY-contentTop-px(26)));ShowWindow(GetDlgItem(hwnd,710),SW_HIDE);
         move(709,m,promptY-px(23),w-2*m,px(20));move(711,m,promptY,w-2*m,promptH);
-        int attach=promptY+promptH+px(4);move(719,m,attach,px(86),px(24));move(725,m+px(90),attach,px(150),px(24));
-        int actionsX=narrow?m:m+px(GetDlgItem(hwnd,725)?244:90),actionsY=attach+(narrow?px(28):0);
+        int attach=promptY+promptH+px(4);move(719,m,attach,px(86),px(24));move(741,m+px(90),attach,px(150),px(24));
+        int actionsX=narrow?m:m+px(GetDlgItem(hwnd,741)?244:90),actionsY=attach+(narrow?px(28):0);
         move(717,actionsX,actionsY,px(48),px(24));move(724,actionsX+px(52),actionsY,px(66),px(24));move(718,actionsX+px(122),actionsY,px(44),px(24));
         int actions=h-px(58);move(714,m,actions,px(70),px(30));move(713,w-m-px(172),actions,px(64),px(30));move(712,w-m-px(100),actions,px(100),px(30));move(715,m,h-px(23),w-2*m-px(90),px(19));
         move(729,w-m-px(88),h-px(23),px(88),px(19));
@@ -298,7 +295,7 @@ struct AiWindow {
             else if(id==706&&HIWORD(w)==EN_CHANGE)self->refreshConfiguration();
             else if(id==704&&(HIWORD(w)==CBN_EDITCHANGE||HIWORD(w)==CBN_SELCHANGE))self->refreshConfiguration();
             else if(id==configButtonId){self->configurationAlert=false;self->refreshConfiguration(true);if(self->openSettings)self->openSettings();}
-            else if(id==720){if(self->openSettings)self->openSettings();}else if(id==725){if(IsDlgButtonChecked(h,725)==BST_CHECKED){int answer=studio_i18n::messageBox(h,L"高级绘图通过多轮规划与校验，处理更复杂的绘图任务。\n\n· 完成时间更长，具体取决于任务复杂度\n· token 消耗高于普通绘图\n· 使用当前 AI 设置里的服务和模型\n\n是否启用？",L"高级绘图",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2);if(answer!=IDYES)CheckDlgButton(h,725,BST_UNCHECKED);}try{self->save();}catch(...){}}
+            else if(id==741){self->log(copyMcpInstructions(h)?"已复制，可粘贴到自己的 AI 对话中。":"剪贴板忙，请重试。");}else if(id==720){if(self->openSettings)self->openSettings();}
             else if(id==726){if(!self->paneLocked&&!self->docked)self->toggleDock();self->paneLocked=!self->paneLocked;self->set(726,self->paneLocked?"已固定":"固定");self->layout();}
             else if(id==721)self->toggleDock();else if(id==722||id==IDCANCEL)self->hide();
             else if(id==716)self->start(true,true);else if(id==712)self->start(false);else if(id==708)self->start(true);else if(id==713)self->stop();else if(id==724)self->pasteImage();else if(id==717)self->chooseImage();else if(id==718)self->clearImage();
@@ -327,7 +324,7 @@ struct AiWindow {
         auto child=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int id){auto c=studio_i18n::createWindowEx(0,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,1,1,hwnd,(HMENU)(INT_PTR)id,wc.hInstance,0);if(id==704)studio_i18n::protect(c);return c;};
         child(L"STATIC",L"API 地址",0,701);child(L"EDIT",L"https://api.deepseek.com",WS_TABSTOP|ES_AUTOHSCROLL,702);child(L"STATIC",L"模型",0,703);child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_VSCROLL,704);studio_i18n::sendDlgItemMessage(hwnd,704,CB_ADDSTRING,0,(LPARAM)L"auto");set(704,"auto");studio_i18n::sendDlgItemMessage(hwnd,704,CB_LIMITTEXT,120,0);
         child(L"BUTTON",L"获取模型",WS_TABSTOP,716);child(L"STATIC",L"API Key",0,705);child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL|ES_PASSWORD,706);child(L"BUTTON",L"记住密钥",WS_TABSTOP|BS_AUTOCHECKBOX,707);child(L"BUTTON",L"测试连接",WS_TABSTOP,708);
-        child(L"STATIC",L"",SS_ENDELLIPSIS|SS_CENTERIMAGE|SS_NOPREFIX,709);child(L"BUTTON",L"附画布截图",WS_TABSTOP|BS_AUTOCHECKBOX,719);if(advancedAvailable())child(L"BUTTON",L"高级绘图",WS_TABSTOP|BS_AUTOCHECKBOX,725);
+        child(L"STATIC",L"",SS_ENDELLIPSIS|SS_CENTERIMAGE|SS_NOPREFIX,709);child(L"BUTTON",L"附画布截图",WS_TABSTOP|BS_AUTOCHECKBOX,719);child(L"BUTTON",L"接入 MCP · 复制提示词",WS_TABSTOP,741);
         child(L"RICHEDIT50W",L"",ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_VSCROLL,710);child(L"RICHEDIT50W",L"",WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL,711);
         child(L"BUTTON",L"发送并绘制",WS_TABSTOP|BS_OWNERDRAW,712);child(L"BUTTON",L"取消",WS_TABSTOP|BS_OWNERDRAW,713);child(L"BUTTON",L"新对话",WS_TABSTOP|BS_OWNERDRAW,714);child(L"BUTTON",L"上传",WS_TABSTOP|BS_OWNERDRAW,717);child(L"BUTTON",L"粘贴图片",WS_TABSTOP|BS_OWNERDRAW,724);child(L"BUTTON",L"清除",WS_TABSTOP|BS_OWNERDRAW,718);child(L"STATIC",L"",SS_ENDELLIPSIS,715);child(L"STATIC",L"",SS_RIGHT,729);
         chat.create(hwnd,730);child(L"BUTTON",L"固定",WS_TABSTOP|BS_OWNERDRAW,726);child(L"BUTTON",L"设置",WS_TABSTOP|BS_OWNERDRAW,720);child(L"BUTTON",L"停靠右侧",WS_TABSTOP|BS_OWNERDRAW,721);child(L"BUTTON",L"收起",WS_TABSTOP|BS_OWNERDRAW,722);child(L"STATIC",L"模型 · auto",SS_ENDELLIPSIS|SS_CENTERIMAGE|SS_NOPREFIX,723);

@@ -34,6 +34,10 @@
 
 namespace r62 {
 namespace text {
+#ifdef _WIN32
+bool shapeStudioScriptLine(GlyphProvider*,const std::vector<uint32_t>&,const std::vector<FontSpec>&,
+                           std::vector<size_t>&,std::vector<Glyph>&);
+#endif
 
 // ===========================================================================
 // FontSpec::describe
@@ -356,6 +360,7 @@ struct Unit {
     double   size;          // effective, document units
     int      script;        // -1 sub, 0 normal, +1 super
     bool     space;
+    bool     shaped=false;
     bool     missing;
     double   width;
     double   inkX0, inkY0, inkX1, inkY1;   // baseline-relative, y up
@@ -614,6 +619,29 @@ core::Error layoutRichText(const std::vector<core::TextRun>& runs,
             line.u16End = last.u16Index + last.u16Width;
         }
 
+#ifdef _WIN32
+        bool complex=false;
+        for(auto i:line.units){
+            auto cp=units[i].cp;
+            if(cp>=0x600&&cp<=0x97f){complex=true;break;}
+        }
+        if(complex){
+            std::vector<uint32_t> text;std::vector<FontSpec> fonts;
+            for(auto i:line.units){text.push_back(units[i].cp);fonts.push_back(units[i].font);}
+            std::vector<size_t> visual;std::vector<Glyph> shaped;
+            if(shapeStudioScriptLine(cache->provider(),text,fonts,visual,shaped)){
+                auto logical=line.units;
+                for(size_t j=0;j<visual.size();++j){
+                    line.units[j]=logical[visual[j]];
+                    auto& unit=units[line.units[j]];auto& g=shaped[visual[j]];
+                    unit.contours=std::move(g.contours);unit.hasInk=g.hasInk;unit.shaped=true;
+                    unit.width=g.advance*unit.size;unit.missing=false;
+                    unit.inkX0=g.x0*unit.size;unit.inkX1=g.x1*unit.size;
+                    unit.inkY0=g.y0*unit.size;unit.inkY1=g.y1*unit.size;
+                }
+            }
+        }
+#endif
         double x = 0.0;
         size_t k = 0;
         while (k < line.units.size()) {
@@ -793,6 +821,13 @@ core::Error layoutRichText(const std::vector<core::TextRun>& runs,
             lr.u16Begin = units[line.units[begin]].u16Index;
             lr.cpEnd = units[line.units[k - 1]].cpIndex + 1;
             lr.u16End = units[line.units[k - 1]].u16Index + units[line.units[k - 1]].u16Width;
+            if(units[line.units[begin]].shaped){
+                for(size_t j=begin;j<k;++j){
+                    const auto& u=units[line.units[j]];
+                    lr.cpBegin=std::min(lr.cpBegin,u.cpIndex);lr.cpEnd=std::max(lr.cpEnd,u.cpIndex+1);
+                    lr.u16Begin=std::min(lr.u16Begin,u.u16Index);lr.u16End=std::max(lr.u16End,u.u16Index+u.u16Width);
+                }
+            }
             lr.flags = units[line.units[begin]].flags;
             lr.size = units[line.units[begin]].size;
             lr.x = pen;
@@ -818,7 +853,7 @@ core::Error layoutRichText(const std::vector<core::TextRun>& runs,
             for (size_t j = begin; j < k; ++j) {
                 const Unit& u = units[line.units[j]];
                 double kern = 0.0;
-                if (options.applyKerning && havePrev && !u.space &&
+                if (options.applyKerning && havePrev && !u.shaped && !u.space &&
                     !units[line.units[j - 1]].space && cache->provider()) {
                     // The provider states the kern as an EM FRACTION and
                     // LayoutOptions::maxKernFraction is the same unit, so the two are

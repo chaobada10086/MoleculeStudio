@@ -53,6 +53,10 @@
 
     // ---- End to end: the real 结构转命名 action on a drawn structure. --------
     reset(s);
+    if(std::getenv("MOLECULE_STUDIO_NAME_FAILURE_CHECK")){
+        require(chemistryAction("structureToName"),"empty selection naming reports failure");
+        require(!s.doc.stats().aliveTexts,"failed naming keeps the canvas unchanged");
+    }
     s.activateCommand("chooseRingTool_Benzene");s.gesture(PointerPhase::Down,Vec2(),0);s.gesture(PointerPhase::Up,Vec2(),0);
     require(s.doc.stats().aliveAtoms==6,"structure-to-name fixture benzene");
     s.selected=s.all();s.refresh();
@@ -90,6 +94,10 @@
     updateNameLinkTip(hoverPoint);
     require(nameLinkTipText==W(nameLinkTipAt(hoverPoint)),"the canvas tooltip is wired to the stale caption");
     require(staleNameAt(hoverPoint)==caption,"context menu targets the stale caption");
+    require(chemistryAction("structureToName",0,caption),"real rename command returns");
+    require(!namelink::stale(s.doc,caption)&&s.doc.stats().aliveTexts==1&&s.doc.plainText(caption).find("pyridin")!=std::string::npos,"rename edited benzene in place");
+    require(core::length(s.doc.texts().get(caption)->position-captionPosition)<1e-6,"rename preserves caption position");
+    require(s.undo().ok()&&namelink::stale(s.doc,caption),"undo rename restores the previous caption and warning");
     ignoreNameChange(caption);
     require(redFrames(s,0)==0&&nameLinkTipAt(hoverPoint).empty()&&nameLinkTipText.empty(),"dismiss current frame and tooltip");
     require(s.save(testOut+"/ignored-name.r62doc").ok(),"save dismissed warning");

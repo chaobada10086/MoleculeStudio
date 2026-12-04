@@ -232,6 +232,8 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
             const int h=labelHydrogenCount(doc,a);
             if(h>0)label+=std::string("H")+(h>1?std::to_string(h):std::string());
         }
+        bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="H"||label=="D"||label=="T");
+        if(hydrogenAlias)label=a.semantics.isotope==2?"D":"T";
         if(label.empty())continue;
         auto runs=studioatom::runs(doc,a.id);std::string content;for(auto& r:runs)content+=r.utf8;
         if(content!=label)runs.clear();
@@ -270,7 +272,12 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
         // follows the atom and stays round at every zoom. A text run here would
         // duplicate it and sit inside the element glyph.
         double isotopeWidth=0;
-        if(a.semantics.isotope&&!(label[0]>='0'&&label[0]<='9')){TextRun r;r.utf8=std::to_string(a.semantics.isotope);r.size=size;r.fontName=opt.defaultFont;r.flags=kSuperscript;text::RichLayout isotope;text::layoutRichText({r},Vec2(),opt,&glyphs,&isotope);isotopeWidth=isotope.metrics.width;runs.insert(runs.begin(),r);}
+        // RDKit uses the wildcard isotope number to retain an R-group index.
+        // The visible nickname already includes it in labels such as R12.
+        const bool numberedRGroup = a.semantics.isotope > 0 &&
+            a.semantics.nodeType == uint8_t(NodeType::Nickname) &&
+            label == "R" + std::to_string(a.semantics.isotope);
+        if(a.semantics.isotope&&!hydrogenAlias&&!numberedRGroup&&!(label[0]>='0'&&label[0]<='9')){TextRun r;r.utf8=std::to_string(a.semantics.isotope);r.size=size;r.fontName=opt.defaultFont;r.flags=kSuperscript;text::RichLayout isotope;text::layoutRichText({r},Vec2(),opt,&glyphs,&isotope);isotopeWidth=isotope.metrics.width;runs.insert(runs.begin(),r);}
         if(runs.size()!=measuredRuns)text::layoutRichText(runs,Vec2(),opt,&glyphs,&measured);
         Vec2 shift,oldShift;
         auto bond=terminal.find(a.id);

@@ -419,7 +419,7 @@ struct CalculatorDialog {
         if(m==WM_DESTROY){if(d->font)DeleteObject(d->font);if(d->keyFont)DeleteObject(d->keyFont);return TRUE;}return FALSE;
     }
     void show(HWND owner,Session& source){session=&source;rows=yieldcalc::collect(source,source.selected);
-        struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|WS_CLIPCHILDREN;t.t.cx=1040;t.t.cy=624;
+        struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER|WS_CLIPCHILDREN;t.t.cx=1040;t.t.cy=624;
         DialogBoxIndirectParamW(GetModuleHandleW(0),&t.t,owner,proc,(LPARAM)this);
     }
 };

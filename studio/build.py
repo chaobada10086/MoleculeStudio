@@ -10,6 +10,7 @@ engine=out/'engine'; engine.mkdir(parents=True,exist_ok=True)
 (out/"ChemistryJobs").mkdir(exist_ok=True)
 shutil.copyfile(studio/'chemistry_3d.py',out/'chemistry_3d.py')
 shutil.copyfile(studio/'chemistry_open.py',out/'chemistry_open.py')
+shutil.copyfile(studio/'nmr_spin.py',out/'nmr_spin.py')
 shutil.copyfile(studio/'projection_stereo.py',out/'projection_stereo.py')
 shutil.copyfile(studio/'branched_alkyl_layout.py',out/'branched_alkyl_layout.py')
 (out/'chemistry_runtime').mkdir(exist_ok=True)
@@ -17,23 +18,23 @@ shutil.copy2(studio/'OPEN_CHEMISTRY_NOTICES.md', out/'chemistry_runtime'/'THIRD_
 shutil.copy2(studio/'physical_properties.py', out/'physical_properties.py')
 shutil.copytree(studio/'property_runtime', out/'property_runtime', dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.gitignore'))
 shutil.copyfile(studio/'ai_assistant.py',out/'ai_assistant.py')
-for name in ('ai_dsh.py','dsh_proxy.py','ai_fragment_edit.py','ai_graph_edit.py'):
+for name in ('ai_fragment_edit.py','ai_graph_edit.py'):
     shutil.copyfile(studio/name,out/name)
-if (studio/'dsh_overlay.yml').exists():
-    overlay_target=out/'ai/overlay.yml'
-    overlay_target.parent.mkdir(parents=True,exist_ok=True)
-    shutil.copyfile(studio/'dsh_overlay.yml',overlay_target)
 shutil.copyfile(studio/'ai_attachments.py',out/'ai_attachments.py')
 shutil.copyfile(studio/'ai_ocsr_bridge.py',out/'ai_ocsr_bridge.py')
+shutil.copytree(studio/'trace_runtime',out/'trace_runtime',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
+shutil.copyfile(studio/'trace_image.py',out/'trace_image.py')
+shutil.copyfile(studio/'ai_vector.py',out/'ai_vector.py')
 shutil.copyfile(studio/'ai_scene.py',out/'ai_scene.py')
 shutil.copyfile(studio/'ai_local_sources.py',out/'ai_local_sources.py')
+for name in ('ocsr_geometry.py', 'ocsr_projection.py', 'ocsr_glyphs.onnx', 'ocsr_junctions.onnx', 'ocsr_formula.onnx', 'ocsr_sequence.onnx', 'ocsr_indices.onnx', 'ocsr_salt_words.onnx', 'ocsr_salt_words.json', 'ocsr_condensed_sequence.onnx'):
+    shutil.copyfile(studio/name,out/name)
 shutil.copyfile(studio/'ocsr_service.py',out/'ocsr_service.py')
 shutil.copyfile(studio/'ocsr_client.py',out/'ocsr_client.py')
 subprocess.run([sys.executable,str(studio/'tools/export_ai_ring_catalog.py')],check=True)
 subprocess.run([sys.executable,str(studio/'tools/export_ai_tool_reference.py')],check=True)
 for name in ('ai_library.py','ai_ring_catalog.json','AI_TOOL_REFERENCE.json','AI_TOOL_API.md','AI 使用说明.md'):shutil.copyfile(studio/name,out/name)
 shutil.copyfile(studio/'nicknames.json',out/'nicknames.json')
-shutil.copyfile(studio/'nmr_hose.cjs',out/'nmr_hose.cjs')
 plugin_source=studio/'ai_plugins'
 if (studio/'bio_templates').exists():
     shutil.copytree(studio/'bio_templates',out/'bio_templates',dirs_exist_ok=True)
@@ -93,7 +94,10 @@ def compile_engine(rel):
     if 'ribbon' in rel or Path(rel).name=='window.cpp':raise RuntimeError('Old UI source: '+rel)
     src=overrides.get(rel,snap/rel); obj=engine/('_'.join(Path(rel).parts)+'.o')
     extra=(studio/'tlc_preferences.hpp').read_bytes() if rel in ('next/experimental/tools.cpp','next/integration/session.cpp','next/experimental/render_bridge.cpp') else ((studio/'tlc_cdxml_writer.inc').read_bytes() if Path(rel).name=='cdxml_writer.cpp' else b'')
+    if Path(rel).name=="cdxml_writer.cpp":extra+=(studio/"chemdraw_branch_clearance.hpp").read_bytes()
     if rel=="next/integration/session.cpp":extra+=(studio/"element_color_settings.hpp").read_bytes()
+    if Path(rel).name in ("cdxml_reader.cpp","cdxml_writer.cpp","session.cpp"):extra+=(studio/"ring_area.hpp").read_bytes()
+    if rel=="next/integration/session.cpp":extra+=(studio/"interop.hpp").read_bytes()
     digest=hashlib.sha256(src.read_bytes()+extra+header_digest.encode()+compiler.encode()).hexdigest()
     if '--clean-engine' in sys.argv or state.get(rel)!=digest or not obj.exists():
         result=subprocess.run([compiler]+flags+['-I'+str((snap/rel).parent),'-c',str(src),'-o',str(obj)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
@@ -105,17 +109,19 @@ objects=[p for p,digest in built]
 state_path.write_text(json.dumps({s:digest for s,(p,digest) in zip(sources,built)},indent=2),encoding='utf-8')
 exe=out/('MoleculeStudio-fixed.exe' if '--side-by-side' in sys.argv else ('MoleculeStudio-dx11.exe' if dx11 else 'MoleculeStudio.exe'))
 if '--exe' in sys.argv:exe=out/Path(sys.argv[sys.argv.index('--exe')+1]).name
+from tools.build_tachyon import build as build_tachyon
+objects.extend(build_tachyon(studio,out,compiler))
 obj=out/'studio.o'; source=studio/'studio.cpp'
 result=subprocess.run([compiler]+studio_flags+['-Wall','-Wextra','-Wno-misleading-indentation','-c',str(source),'-o',str(obj)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
 (out/'build.log').write_text(result.stdout,encoding='utf-8')
 if result.returncode:raise RuntimeError(result.stdout)
-libs=['-lopengl32','-lglu32','-lgdiplus','-lgdi32','-luser32','-lcomdlg32','-lcomctl32','-lshell32','-lole32','-loleaut32','-luuid','-limm32','-lcrypt32','-lversion']
+libs=['-lusp10','-lws2_32','-lopengl32','-lglu32','-lgdiplus','-lgdi32','-luser32','-lcomdlg32','-lcomctl32','-lshell32','-lole32','-loleaut32','-luuid','-limm32','-lcrypt32','-lversion']
 if dx11:libs+=['-ld3d11','-ldxgi','-ld3dcompiler']
 resource=out/'app-resource.o'
 subprocess.run([str(Path(compiler).with_name('windres.exe')),'-i','app.rc','-o',str(resource),'-O','coff'],cwd=studio,check=True)
 result=subprocess.run([compiler,'-static','-mwindows','-o',str(exe),str(obj),str(resource)]+[str(p) for p in objects]+libs,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
 with (out/'build.log').open('a',encoding='utf-8') as f:f.write(result.stdout)
 if result.returncode:raise RuntimeError(result.stdout)
-record={'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nmr_hose.cjs',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json']}}
+record={'native_stdio':True,'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_vector.py',studio/'trace_image.py',studio/'ocsr_geometry.py',studio/'ocsr_projection.py',studio/'ocsr_glyphs.onnx',studio/'ocsr_junctions.onnx',studio/'ocsr_formula.onnx',studio/'ocsr_sequence.onnx',studio/'ocsr_indices.onnx',studio/'ocsr_salt_words.onnx',studio/'ocsr_salt_words.json',studio/'ocsr_condensed_sequence.onnx',studio/'ocsr_service.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json']}}
 (out/'manifest.json').write_text(json.dumps(record,indent=2),encoding='utf-8')
 print(exe)

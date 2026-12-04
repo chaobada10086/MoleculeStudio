@@ -6,35 +6,66 @@
 #include <vector>
 #include <regex>
 #include <cwctype>
-#include <vector>
-#include <regex>
-#include <cwctype>
-#include <vector>
-#include <regex>
-#include <cwctype>
-#include <vector>
-#include <regex>
-#include <cwctype>
-#include <vector>
-#include <regex>
-#include <cwctype>
-#include <vector>
-#include <regex>
-#include <cwctype>
-#include <vector>
-#include <cwctype>
-#include <vector>
-#include <cwctype>
-#include <vector>
-#include <cwctype>
 namespace studio_i18n {
 #include "ui_language_extra.hpp"
+#include "ui_language_drawing.hpp"
+#include "ui_language_settings.hpp"
 #include "ui_language_elements.hpp"
+#include "ui_language_model.hpp"
+#include "ui_language_curves.hpp"
 inline std::wstring& pathOverride(){static std::wstring p;return p;}
 inline std::wstring path(){if(!pathOverride().empty())return pathOverride();return apppaths::dataFile(L"interface.ini");}
 inline const wchar_t* code(int i){static const wchar_t* v[]={L"zh-CN",L"zh-TW",L"en",L"ja",L"ko",L"fr",L"de",L"es",L"ru",L"pt",L"it",L"ar",L"hi",L"id",L"vi"};return v[i>=0&&i<15?i:0];}
 inline const wchar_t* name(int i){static const wchar_t* v[]={L"简体中文",L"繁體中文",L"English",L"日本語",L"한국어",L"Français",L"Deutsch",L"Español",L"Русский",L"Português",L"Italiano",L"العربية",L"हिन्दी",L"Bahasa Indonesia",L"Tiếng Việt"};return v[i>=0&&i<15?i:0];}
-inline int load(){wchar_t v[32]={};GetPrivateProfileStringW(L"Interface",L"Language",L"zh-CN",v,32,path().c_str());for(int i=0;i<15;++i)if(wcscmp(v,code(i))==0)return i;return 0;}
+inline int matchWindowsLanguage(std::wstring tag){
+    for(auto& c:tag)c=c==L'_'?L'-':wchar_t(std::towlower(c));
+    auto separator=tag.find(L'-');
+    const std::wstring language=tag.substr(0,separator);
+    if(language==L"zh"){
+        bool traditionalRegion=false;
+        while(separator!=std::wstring::npos){
+            const auto start=separator+1;
+            separator=tag.find(L'-',start);
+            const auto part=tag.substr(start,separator-start);
+            if(part==L"hant"||part==L"cht")return 1;
+            if(part==L"hans"||part==L"chs")return 0;
+            if(part.size()==1)break;
+            if(part==L"tw"||part==L"hk"||part==L"mo")traditionalRegion=true;
+        }
+        return traditionalRegion?1:0;
+    }
+    for(int i=2;i<15;++i)if(language==code(i))return i;
+    return -1;
+}
+inline int windowsDisplayLanguage(){
+    ULONG count=0,length=0;
+    if(GetUserPreferredUILanguages(MUI_LANGUAGE_NAME,&count,nullptr,&length)&&length){
+        std::vector<wchar_t> names(length);
+        if(GetUserPreferredUILanguages(MUI_LANGUAGE_NAME,&count,names.data(),&length))
+            for(const wchar_t* name=names.data();*name;name+=wcslen(name)+1){
+                const int index=matchWindowsLanguage(name);
+                if(index>=0)return index;
+            }
+    }
+    wchar_t fallback[LOCALE_NAME_MAX_LENGTH]={};
+    if(LCIDToLocaleName(MAKELCID(GetUserDefaultUILanguage(),SORT_DEFAULT),fallback,LOCALE_NAME_MAX_LENGTH,0)){
+        const int index=matchWindowsLanguage(fallback);
+        if(index>=0)return index;
+    }
+    return 2;
+}
+inline int load(){
+    wchar_t saved[LOCALE_NAME_MAX_LENGTH]={};
+    const auto file=path();
+    GetPrivateProfileStringW(L"Interface",L"Language",L"",saved,LOCALE_NAME_MAX_LENGTH,file.c_str());
+    if(*saved){
+        const int index=matchWindowsLanguage(saved);
+        if(index>=0)return index;
+    }
+    const int detected=windowsDisplayLanguage();
+    WritePrivateProfileStringW(L"Interface",L"Language",code(detected),file.c_str());
+    return detected;
+}
 inline int& current(){static int i=load();return i;}
 inline bool rtl(){return current()==11;}
 inline bool save(int i){if(i<0||i>=15)return false;if(!WritePrivateProfileStringW(L"Interface",L"Language",code(i),path().c_str()))return false;current()=i;return true;}
@@ -889,10 +920,10 @@ L"高度 (mm)\037高度 (mm)\037Height (mm)\037高度(mm)\037높이 (mm)\037Haut
 L"页面布局 · Pages\037頁面版面配置 · Pages\037Page layout · Pages\037ページの設定 · ページ\037페이지 배열 · 페이지\037Page de la page · Pages\037Page layout · Seiten\037Páginas de la página · Págas\037Страница расположение · Страницы\037Layout de Páginas · Págas\037Sito di layout · Pages\037صفحة التصميم · الصفحات\037पृष्ठों का लेआउट\037Layout halaman · Page\037Trang layout · Page\036"
 L"横向张数\037橫向張數\037Pages across\037横の枚数\037가로 페이지 수\037Pages en largeur\037Seiten waagerecht\037Páginas horizontales\037Страниц по горизонтали\037Páginas na horizontal\037Pagine orizzontali\037صفحات أفقيًا\037क्षैतिज पृष्ठ\037Halaman mendatar\037Số trang ngang\036"
 L"纵向张数\037縱向張數\037Pages down\037縦の枚数\037세로 페이지 수\037Pages en hauteur\037Seiten senkrecht\037Páginas verticales\037Страниц по вертикали\037Páginas na vertical\037Pagine verticali\037صفحات عموديًا\037ऊर्ध्वाधर पृष्ठ\037Halaman menurun\037Số trang dọc\036"
-L"每个方向 1–20 张；绘图按纸张网格排列。\037每個方向 1–20 張；繪圖依紙張網格排列。\0371–20 sheets per direction; drawings arranged on paper grid.\0371～20 葉の指向; 紙のネットワークに配置された絵画。\0371 ~ 20 개의 잎; 종이 네트워크에 배치 된 그림.\0371 à 20 feuilles par direction; dessins arrangés sur un filet papier.\0371–20 Blätter pro Richtung; Zeichnungen auf Papiernetz arrangiert.\0371-20 hojas por dirección; dibujos arreglados en la red de papel.\0371–20 листов по направлению; рисунки, оформленные на бумажной сети.\0371 a 20 folhas por direção; desenhos organizados em rede de papel.\0371-20 foglie per direzione; disegni organizzati su una rete di carta.\0371-20 ورقة في الاتجاه؛ الرسم المنظم على الشبكة الورقية.\0371-20 शीट प्रति दिशा; कागज के तार पर व्यवस्थित चित्र।\0371-20 lembar per arah; lukisan disusun pada jaringan kertas.\0371–20 lá theo hướng; các bản vẽ được sắp xếp trên lưới giấy.\036"
+L"每个方向 1–30 张；绘图按纸张网格排列。\037每個方向 1–30 張；繪圖依紙張網格排列。\0371–30 sheets per direction; drawings arranged on paper grid.\0371～30 葉の指向; 紙のネットワークに配置された絵画。\0371 ~ 30 개의 잎; 종이 네트워크에 배치 된 그림.\0371 à 30 feuilles par direction; dessins arrangés sur un filet papier.\0371–30 Blätter pro Richtung; Zeichnungen auf Papiernetz arrangiert.\0371-30 hojas por dirección; dibujos arreglados en la red de papel.\0371–30 листов по направлению; рисунки, оформленные на бумажной сети.\0371 a 30 folhas por direção; desenhos organizados em rede de papel.\0371-30 foglie per direzione; disegni organizzati su una rete di carta.\0371-30 ورقة في الاتجاه؛ الرسم المنظم على الشبكة الورقية.\0371-30 शीट प्रति दिशा; कागज के तार पर व्यवस्थित चित्र।\0371-30 lembar per arah; lukisan disusun pada jaringan kertas.\0371–30 lá theo hướng; các bản vẽ được sắp xếp trên lưới giấy.\036"
 L"预览\037預覽\037Preview\037予測\037예비전\037Prévisions\037Vorhersage\037Previsión\037Предыдущая\037Previsão\037Previsioni\037مقدمة\037पूर्वानुमान\037Preview\037Dự báo\036"
 L"确定\037確定\037OK\037OK\037OK\037OK\037OK\037OK\037ОК\037OK\037OK\037OK\037ठीक है\037OK\037OK\036"
-L"请输入有效数值：纸张宽高 25.4–5080 mm，横向和纵向各 1–20 张。\037請輸入有效數值：紙張寬高 25.4–5080 mm，橫向和縱向各 1–20 張。\037Please enter valid values: paper width and height 25.4–5080 mm, 1–20 sheets in both horizontal and vertical directions.\037適用値を入力してください:紙の幅と高さ 25.4–5080 mm、1～20 葉は、水平および垂直の方向に両方入力します。\037유효한 값을 입력하시기 바랍니다: 종이 폭과 높이 25.4~5080mm, 1~20개의 잎은 수평 및 수직 방향으로 제공됩니다.\037Veuillez entrer les valeurs valides : largeur et hauteur du papier de 25,4 à 5080 mm, 1 à 20 feuilles dans les deux directions horizontales et verticales.\037Bitte geben Sie gültige Werte ein: Papierweite und Höhe 25,4–5080 mm, 1–20 Blätter in horizontalen und vertikalen Richtungen.\037Por favor, introduzca valores válidos: ancho y altura de papel 25.4–5080 mm, 1–20 hojas en tanto direcciones horizontales como verticales.\037Введите валидные значения: ширина и высота бумаги 25,4–5080 мм, 1–20 листов как горизонтально, так и вертикально. направление .\037Por favor, entre valores válidos: largura e altura de papel 25.4–5080 mm, 1–20 folhas em tanto horizontal como vertical direções .\037Si prega di inserire valori validi: latitudine e altezza del carta da 25,4 a 5080 mm, 1 a 20 fogli in orizzontale e verticale Le direzioni .\037يرجى إدخال القيم الصحيحة: عرض ورقة وارتفاع 25.4–5080 مم، 1–20 ورقة في كل من الأفقية والرأسي اتجاهات\037कृपया वैध मूल्य दर्ज करें: कागज की चौड़ाई और ऊंचाई 25.4–5080 मिमी, 1–20 शीट दोनों क्षैतिज और रीढ़ में दिशाएं\037Silahkan masukkan nilai yang valid: lebar dan ketinggian kertas 25.4–5080 mm, 1–20 lembaran dalam kedua horizontal dan vertikal arah yang\037Vui lòng nhập các giá trị hợp lệ: chiều rộng và chiều cao giấy 25.4–5080 mm, 1–20 lá trong cả ngang và dọc hướng dẫn\036"
+L"请输入有效数值：纸张宽高 25.4–5080 mm，横向和纵向各 1–30 张。\037請輸入有效數值：紙張寬高 25.4–5080 mm，橫向和縱向各 1–30 張。\037Please enter valid values: paper width and height 25.4–5080 mm, 1–30 sheets in both horizontal and vertical directions.\037適用値を入力してください:紙の幅と高さ 25.4–5080 mm、1～30 葉は、水平および垂直の方向に両方入力します。\037유효한 값을 입력하시기 바랍니다: 종이 폭과 높이 25.4~5080mm, 1~30개의 잎은 수평 및 수직 방향으로 제공됩니다.\037Veuillez entrer les valeurs valides : largeur et hauteur du papier de 25,4 à 5080 mm, 1 à 30 feuilles dans les deux directions horizontales et verticales.\037Bitte geben Sie gültige Werte ein: Papierweite und Höhe 25,4–5080 mm, 1–30 Blätter in horizontalen und vertikalen Richtungen.\037Por favor, introduzca valores válidos: ancho y altura de papel 25.4–5080 mm, 1–30 hojas en tanto direcciones horizontales como verticales.\037Введите валидные значения: ширина и высота бумаги 25,4–5080 мм, 1–30 листов как горизонтально, так и вертикально. направление .\037Por favor, entre valores válidos: largura e altura de papel 25.4–5080 mm, 1–30 folhas em tanto horizontal como vertical direções .\037Si prega di inserire valori validi: latitudine e altezza del carta da 25,4 a 5080 mm, 1 a 30 fogli in orizzontale e verticale Le direzioni .\037يرجى إدخال القيم الصحيحة: عرض ورقة وارتفاع 25.4–5080 مم، 1–30 ورقة في كل من الأفقية والرأسي اتجاهات\037कृपया वैध मूल्य दर्ज करें: कागज की चौड़ाई और ऊंचाई 25.4–5080 मिमी, 1–30 शीट दोनों क्षैतिज और रीढ़ में दिशाएं\037Silahkan masukkan nilai yang valid: lebar dan ketinggian kertas 25.4–5080 mm, 1–30 lembaran dalam kedua horizontal dan vertikal arah yang\037Vui lòng nhập các giá trị hợp lệ: chiều rộng và chiều cao giấy 25.4–5080 mm, 1–30 lá trong cả ngang và dọc hướng dẫn\036"
 L"插入 1H-菲烯\037插入 1H-菲烯\037Insertion of 1H-phenanthrene\037注入 1H フェナントレンの\0371H-페난트렌의 삽입\037Injection de 1H-phenanthrène\037Einführung von 1H-Phenanthrene\037Inserción de 1H-fenanthreno\037Введение 1х-фенантрена\037Inserção de 1H-fenantrena\037Inserimento di 1H-fenantrene\037إدراج 1H-فينانتيرين\0371H-फेनट्रेन के साथ संक्रमण\037Mengkonsumsi 1H-phenanthrene\037- Phân tích 1H-phenanthrene\036"
 L"已插入 1H-菲烯 · 可拖动或缩放\037已插入 1H-菲烯 · 可拖曳或縮放\0371H-phenanthrene inserted · Can be dragged or zoomed\0371H フェナントレン入力 · 引き出したり、ゾームしたりできます。\0371H-페난트렌 삽입 · 추출 또는 주름 할 수 있습니다\0371H-phenanthrène inséré · Peut être tiré ou zoomé\0371H-Phenanthrene eingeführt · Kann dragen oder zoomen\0371H-fenanthreno insertado · Se puede atracar o zoomar\0371H-фенантрин введен · может быть вытянуты или зумированы\0371H-fenantrênio inserido · Pode ser tirado ou zoomado\0371H-fenantrene inserito · Può essere tirato o zoomato\0371H-فينانتيرين مدخل · يمكن سحبها أو زومها\0371H-फेनैंथ्रेन डाला गया · खींच लिया या ज़ूम किया जा सकता है\0371H-fenanthrene dimasukkan · Dapat ditarik atau zoom\0371H-phenanthrene được nhúng · Có thể kéo hoặc zoom\036"
 L"已取消放置 1H-菲烯\037已取消放置 1H-菲烯\037Placement of 1H-phenanthrene has been canceled\0371Hフェナントレーンの配置がキャンセルされました。\0371H-페난트렌의 배치 취소되었습니다\037La mise en place de 1H-phenanthrène a été annulée\037Die Einführung von 1H-Phenanthren wurde abgesagt\037Se canceló el uso de 1H-phenanthrene\037Положение 1х-фенантрена отменено\037A colocação de 1H-fenantreno foi cancelada\037La messa in servizio di 1H-phenanthrene è stata annullata\037تم إلغاء وضع 1H-phenanthrene\0371H-फेनैंथरेन के निवेश को रद्द कर दिया गया है\037Penempatan 1H-phenanthrene dibatalkan\037Việc đặt 1H-phenanthrene đã bị hủy\036"
@@ -1159,7 +1190,7 @@ L"设置 · 快捷键\037設定 · 快捷鍵\037Set up fast key\037スピード�
 L"默认键位：MoleculeStudio · 工具字母键按鼠标热点区分\037預設鍵位：MoleculeStudio · 工具字母鍵按滑鼠熱點區分\037Default keyboard: MoleculeStudio · Tool letter key to distinguish by mouse hotspot\037デフォルトキーボード: MoleculeStudio · マウスのホットスポットによって区別するためのツール文字キー\037기본 키보드: MoleculeStudio · 도구 문자 열쇠는 마우스 핫스팟에 의해 구별\037Keyboard par défaut: MoleculeStudio · Outil lettre clé à distinguer par mouse hotspot\037Standard-Tastatur: MoleculeStudio · Tool-Schrift-Schlüssel zu unterscheiden durch Mäuse Hotspot\037Título de ordenador: MoleculeStudio · Títulos de la clave de la herramienta para distinguir por el punto de fuego del ratón\037Клавиатура по умолчанию: МолекулыСтудия · Ключ к букве инструмента для отличия горячим током мыши\037Título de teclado padrão: MoleculeStudio · Títulos de tecla ferramenta para distinguir por hotspot do mouse\037Tastiera predefinita: MoleculeStudio · Tastiere per la lettera chiave per distinguere da hotspot del mouse\037لوحة المفاتيح الافتراضية: MoleculeStudio · مفتاح الكتابة أداة لتمييزها بواسطة نقطة ساخنة الماوس\037डिफ़ॉल्ट कीबोर्ड: MoleculeStudio · टूल पत्र कुंजी माउस हॉटपॉट द्वारा अलग करने के लिए\037Keyboard default: MoleculeStudio · Alat huruf kunci untuk membedakan oleh hotspot tetikus\037Keyboard mặc định: MoleculeStudio · Công cụ chữ khóa để phân biệt bằng hotspot chuột\036"
 L"全部命令\037全部命令\037All the orders.\037すべての注文\037모든 주문을 하다.\037Toutes les commandes.\037Alle Befehle .\037Todas las órdenes.\037Все заказы .\037Todas as ordens.\037Tutti gli ordini.\037كل الأوامر\037सभी आदेशों का\037Semua pesanan tersebut.\037Tất cả các đơn đặt hàng\036"
 L"画布空白 / 工具\037畫布空白 / 工具\037Writing Wipes / Tools\037ツール / ツール / ツール\037Wipes / 도구 작성\037Écrire des Wipes / Tools\037Wipes / Werkzeuge\037Escritura de las herramientas / Wipes\037Писание шнур / инструменты\037Escrever Wipes / Ferramentas\037Scritto Wipes / Strumenti\037أدوات الكتابة / Wipes\037Wipes / उपकरण लिखने के लिए\037Tulis Wipes / Alat\037Tải Wipes / Tools\036"
-L"命令\037指令\037Order of\037命令の\037명령의\037Ordre de\037Ordnung von\037Orden de\037Орден о\037Ordem de\037Ordine di\037أوامر من\037आदेश के लिए\037Perintah dari\037Lệnh của\036"
+L"命令\037指令\037Command\037命令の\037명령의\037Ordre de\037Ordnung von\037Orden de\037Орден о\037Ordem de\037Ordine di\037أوامر من\037आदेश के लिए\037Perintah dari\037Lệnh của\036"
 L"当前快捷键\037目前快捷鍵\037Current Quick Key\037急速キー\037현재 빠른 키\037Actualité Quick Key\037Aktuelle Quick Key\037La clave rápida actual\037Крайний ключ\037A chave rápida\037Quattro chiavi rapidi\037المفتاح السريع الحالي\037Quick Key के बारे में\037Quick Key yang sekarang\037Quick Key hiện tại\036"
 L"作用范围\037作用範圍\037The scope of action\037行動の範囲\037행동의 범위\037Le champ d’action\037Der Umfang der Aktion\037El ámbito de la acción\037Объем действия\037O âmbito da ação\037Il campo di azione\037نطاق العمل\037कार्रवाई का दायरा\037Jangkauan Tindakan\037Mức độ của hành động\036"
 L"默认键位\037預設鍵位\037The key.\037鍵です。\037기본 단축키\037La clé .\037Der Schlüssel .\037La clave .\037И ключ .\037A chave é.\037La chiave è\037المفتاح .\037कुंजी है।\037Kunci yang\037Chìa khóa\036"
@@ -1189,7 +1220,7 @@ L"请输入有效的 HTTPS API 基础地址。\037請輸入有效的 HTTPS API �
 L"密钥或模型名称过长。\037金鑰或模型名稱過長。\037Key or model name is too long.\037キーまたはモデル名が長すぎます。\037키 또는 모델 이름이 너무 깁니다.\037Clé ou nom de modèle trop long.\037Schlüssel oder Modellname zu lang.\037La clave o el nombre es demasiado largo.\037Ключ или имя модели слишком длинные.\037Chave ou nome de modelo demasiado longo.\037Chiave o nome modello troppo lungo.\037المفتاح أو اسم النموذج طويل جدًا.\037कुंजी या मॉडल नाम बहुत लंबा है।\037Kunci atau nama model terlalu panjang.\037Khóa hoặc tên mô hình quá dài.\036"
 L"键长范围 2–200 pt；线宽范围 0.1–12 pt；字号范围 4–96 pt。\037鍵長（pt）: 2–200; 線寬（pt）: 0.1–12; 字級（pt）: 4–96\037Bond length (pt): 2–200; Line width (pt): 0.1–12; Size (pt): 4–96\037結合長 (pt): 2–200; 線幅 (pt): 0.1–12; サイズ (pt): 4–96\037결합 길이 (pt): 2–200; 선 너비 (pt): 0.1–12; 크기 (pt): 4–96\037Longueur (pt): 2–200; Épaisseur (pt): 0.1–12; Taille (pt): 4–96\037Bindungslänge (pt): 2–200; Linienbreite (pt): 0.1–12; Größe (pt): 4–96\037Longitud (pt): 2–200; Grosor (pt): 0.1–12; Tamaño (pt): 4–96\037Длина связи (pt): 2–200; Толщина (pt): 0.1–12; Размер (pt): 4–96\037Comprimento (pt): 2–200; Espessura (pt): 0.1–12; Tamanho (pt): 4–96\037Lunghezza legame (pt): 2–200; Spessore (pt): 0.1–12; Dimensione (pt): 4–96\037طول الرابطة (pt): 2–200; سُمك الخط (pt): 0.1–12; الحجم (pt): 4–96\037बंध लंबाई (pt): 2–200; रेखा चौड़ाई (pt): 0.1–12; आकार (pt): 4–96\037Panjang ikatan (pt): 2–200; Tebal garis (pt): 0.1–12; Ukuran (pt): 4–96\037Độ dài liên kết (pt): 2–200; Độ dày nét (pt): 0.1–12; Cỡ chữ (pt): 4–96\036"
 L"请选择或输入有效字体名称。\037字型: 1–120\037Font: 1–120\037フォント: 1–120\037글꼴: 1–120\037Police: 1–120\037Schriftart: 1–120\037Fuente: 1–120\037Шрифт: 1–120\037Tipo de letra: 1–120\037Carattere: 1–120\037الخط: 1–120\037फ़ॉन्ट: 1–120\037Font: 1–120\037Phông chữ: 1–120\036"
-L"请检查纸张尺寸和张数：宽高 25.4–5080 mm；横向、纵向各 1–20 张。\037寬度（mm）: 25.4–5080; 高度（mm）: 25.4–5080; 橫向張數: 1–20; 縱向張數: 1–20\037Width (mm): 25.4–5080; Height (mm): 25.4–5080; Pages across: 1–20; Pages down: 1–20\037幅 (mm): 25.4–5080; 高さ (mm): 25.4–5080; 横の枚数: 1–20; 縦の枚数: 1–20\037너비 (mm): 25.4–5080; 높이 (mm): 25.4–5080; 가로 페이지 수: 1–20; 세로 페이지 수: 1–20\037Largeur (mm): 25.4–5080; Hauteur (mm): 25.4–5080; Pages en largeur: 1–20; Pages en hauteur: 1–20\037Breite (mm): 25.4–5080; Höhe (mm): 25.4–5080; Seiten waagerecht: 1–20; Seiten senkrecht: 1–20\037Ancho (mm): 25.4–5080; Alto (mm): 25.4–5080; Páginas horizontales: 1–20; Páginas verticales: 1–20\037Ширина (mm): 25.4–5080; Высота (mm): 25.4–5080; Страниц по горизонтали: 1–20; Страниц по вертикали: 1–20\037Largura (mm): 25.4–5080; Altura (mm): 25.4–5080; Páginas na horizontal: 1–20; Páginas na vertical: 1–20\037Larghezza (mm): 25.4–5080; Altezza (mm): 25.4–5080; Pagine orizzontali: 1–20; Pagine verticali: 1–20\037العرض (mm): 25.4–5080; الارتفاع (mm): 25.4–5080; صفحات أفقيًا: 1–20; صفحات عموديًا: 1–20\037चौड़ाई (mm): 25.4–5080; ऊँचाई (mm): 25.4–5080; क्षैतिज पृष्ठ: 1–20; ऊर्ध्वाधर पृष्ठ: 1–20\037Lebar (mm): 25.4–5080; Tinggi (mm): 25.4–5080; Halaman mendatar: 1–20; Halaman menurun: 1–20\037Chiều rộng (mm): 25.4–5080; Chiều cao (mm): 25.4–5080; Số trang ngang: 1–20; Số trang dọc: 1–20\036"
+L"请检查纸张尺寸和张数：宽高 25.4–5080 mm；横向、纵向各 1–30 张。\037寬度（mm）: 25.4–5080; 高度（mm）: 25.4–5080; 橫向張數: 1–30; 縱向張數: 1–30\037Width (mm): 25.4–5080; Height (mm): 25.4–5080; Pages across: 1–30; Pages down: 1–30\037幅 (mm): 25.4–5080; 高さ (mm): 25.4–5080; 横の枚数: 1–30; 縦の枚数: 1–30\037너비 (mm): 25.4–5080; 높이 (mm): 25.4–5080; 가로 페이지 수: 1–30; 세로 페이지 수: 1–30\037Largeur (mm): 25.4–5080; Hauteur (mm): 25.4–5080; Pages en largeur: 1–30; Pages en hauteur: 1–30\037Breite (mm): 25.4–5080; Höhe (mm): 25.4–5080; Seiten waagerecht: 1–30; Seiten senkrecht: 1–30\037Ancho (mm): 25.4–5080; Alto (mm): 25.4–5080; Páginas horizontales: 1–30; Páginas verticales: 1–30\037Ширина (mm): 25.4–5080; Высота (mm): 25.4–5080; Страниц по горизонтали: 1–30; Страниц по вертикали: 1–30\037Largura (mm): 25.4–5080; Altura (mm): 25.4–5080; Páginas na horizontal: 1–30; Páginas na vertical: 1–30\037Larghezza (mm): 25.4–5080; Altezza (mm): 25.4–5080; Pagine orizzontali: 1–30; Pagine verticali: 1–30\037العرض (mm): 25.4–5080; الارتفاع (mm): 25.4–5080; صفحات أفقيًا: 1–30; صفحات عموديًا: 1–30\037चौड़ाई (mm): 25.4–5080; ऊँचाई (mm): 25.4–5080; क्षैतिज पृष्ठ: 1–30; ऊर्ध्वाधर पृष्ठ: 1–30\037Lebar (mm): 25.4–5080; Tinggi (mm): 25.4–5080; Halaman mendatar: 1–30; Halaman menurun: 1–30\037Chiều rộng (mm): 25.4–5080; Chiều cao (mm): 25.4–5080; Số trang ngang: 1–30; Số trang dọc: 1–30\036"
 L"当前文档已切换，请重新打开设置后修改页面。\037目前文件已切換，請重新開啟設定。\037Document changed. Reopen settings.\037文書が変わりました。設定を開き直してください。\037문서가 변경되었습니다. 설정을 다시 여세요.\037Document modifié. Rouvrez les paramètres.\037Dokument gewechselt. Einstellungen erneut öffnen.\037Documento cambiado. Abra los ajustes de nuevo.\037Документ изменился. Откройте настройки заново.\037Documento alterado. Reabra as definições.\037Documento cambiato. Riapri le impostazioni.\037تغير المستند. أعد فتح الإعدادات.\037दस्तावेज़ बदला है। सेटिंग्स फिर खोलें।\037Dokumen berubah. Buka ulang pengaturan.\037Tài liệu đã đổi. Hãy mở lại cài đặt.\036"
 L"无法保存基团补齐设置，请检查程序目录是否可写。\037無法儲存，請檢查程式目錄是否可寫。\037Cannot save. Check folder write access.\037保存できません。フォルダーへの書き込み権限を確認してください。\037저장할 수 없습니다. 폴더 쓰기 권한을 확인하세요.\037Enregistrement impossible. Vérifiez les droits du dossier.\037Speichern fehlgeschlagen. Schreibrechte prüfen.\037No se puede guardar. Compruebe permisos de escritura.\037Не удалось сохранить. Проверьте права на папку.\037Não foi possível guardar. Verifique permissões.\037Salvataggio non riuscito. Verifica i permessi.\037تعذر الحفظ. تحقق من صلاحية الكتابة للمجلد.\037सहेज नहीं सके। फ़ोल्डर की लेखन अनुमति जाँचें।\037Gagal menyimpan. Periksa izin folder.\037Không lưu được. Kiểm tra quyền ghi thư mục.\036"
 L"无法保存基团公式排版设置，请检查程序目录是否可写。\037無法儲存，請檢查程式目錄是否可寫。\037Cannot save. Check folder write access.\037保存できません。フォルダーへの書き込み権限を確認してください。\037저장할 수 없습니다. 폴더 쓰기 권한을 확인하세요.\037Enregistrement impossible. Vérifiez les droits du dossier.\037Speichern fehlgeschlagen. Schreibrechte prüfen.\037No se puede guardar. Compruebe permisos de escritura.\037Не удалось сохранить. Проверьте права на папку.\037Não foi possível guardar. Verifique permissões.\037Salvataggio non riuscito. Verifica i permessi.\037تعذر الحفظ. تحقق من صلاحية الكتابة للمجلد.\037सहेज नहीं सके। फ़ोल्डर की लेखन अनुमति जाँचें।\037Gagal menyimpan. Periksa izin folder.\037Không lưu được. Kiểm tra quyền ghi thư mục.\036"
@@ -2507,7 +2538,7 @@ inline const std::map<std::wstring,Row>& catalog(){
   static std::vector<std::vector<std::wstring>> storage;std::map<std::wstring,Row> result;
   auto parse=[&](const wchar_t* blob){const wchar_t* p=blob;const wchar_t* start=p;std::vector<std::wstring> fields;
    for(;*p;++p){if(*p==0x1f||*p==0x1e){fields.emplace_back(start,p);start=p+1;if(*p==0x1e){storage.push_back(std::move(fields));fields.clear();}}}};
-  parse(elementTranslationBlob());parse(extraTranslationBlob());parse(translationBlob());
+  parse(curveTranslationBlob());parse(modelTranslationBlob());parse(settingsTranslationBlob());parse(elementTranslationBlob());parse(drawingTranslationBlob());parse(extraTranslationBlob());parse(translationBlob());
   for(auto& values:storage){if(values.size()!=15)continue;Row row={};for(int i=0;i<15;++i)row.text[i]=values[i].c_str();result.emplace(values[0],row);}return result;
  }();return data;
 }

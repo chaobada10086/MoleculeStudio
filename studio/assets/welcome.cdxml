@@ -1,0 +1,2487 @@
+<?xml version='1.0' encoding='utf-8'?>
+<CDXML MoleculeStudioInitialView="FirstSheet" BondLength="20" LineWidth="1.15" LabelSize="12" CaptionSize="12">
+  <fonttable>
+    <font id="3" charset="utf-8" name="Arial" />
+    <font id="4" charset="utf-8" name="Microsoft YaHei" />
+  </fonttable>
+  <colortable>
+    <color r="1" g="1" b="1" />
+    <color r="0" g="0" b="0" />
+    <color r="0.1" g="0.17" b="0.24" />
+    <color r="0.14" g="0.32" b="0.65" />
+    <color r="0.15" g="0.44" b="0.45" />
+    <color r="0.82" g="0.86" b="0.9" />
+    <color r="0.34" g="0.39" b="0.45" />
+    <color r="0.72" g="0.31" b="0.07" />
+    <color r="0.43" g="0.24" b="0.62" />
+    <color r="0.99" g="0.95" b="0.87" />
+    <color r="0.89" g="0.96" b="0.94" />
+    <color r="0.94" g="0.92" b="0.98" />
+    <color r="0.9" g="0.95" b="0.99" />
+  </colortable>
+  <page id="1" BoundingBox="0 0 1600 1088" WidthPages="2" HeightPages="2" MoleculeStudioPageWidth="800" MoleculeStudioPageHeight="544" Width="1600" Height="1088" DrawingSpace="poster">
+    <t id="10" p="23.00 25.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">MoleculeStudio</s>
+    </t>
+    <t id="11" p="474.00 25.00" Justification="Left" color="8">
+      <s font="3" size="11" face="0" color="8">1 / 4</s>
+    </t>
+    <t id="1704" p="524.00 25.00" Justification="Left" color="5">
+      <s font="3" size="11" face="0" color="5">https://github.com/chaobada10086/MoleculeStudio</s>
+    </t>
+    <graphic id="12" GraphicType="Line" BoundingBox="22.00 34.00 778.00 34.00" LineWidth="1.20" color="5" />
+    <t id="13" p="23.00 59.00" Justification="Left" color="4" MoleculeStudioGuideWidth="745">
+      <s font="4" size="19" face="1" color="4">绘图操作速查</s>
+    </t>
+    <t id="1708" p="232.00 57.00" Justification="Left" color="9" MoleculeStudioGuideWidth="540">
+      <s font="4" size="12" face="1" color="9">21 页详版</s><s font="3" size="12" color="9">  ·  </s><s font="4" size="12" face="1" color="9">设置</s><s font="3" size="12" color="9"> → </s><s font="4" size="12" face="1" color="9">更新与关于</s><s font="3" size="12" color="9"> → </s><s font="4" size="12" face="1" color="9">打开简易图文教程</s>
+    </t>
+    <graphic id="14" GraphicType="Line" BoundingBox="22.00 70.00 264.00 70.00" LineWidth="1.80" color="5" />
+    <t id="15" p="25.00 95.00" Justification="Left" color="5" MoleculeStudioGuideWidth="240">
+      <s font="4" size="18" face="1" color="5">滚动滚轮缩放</s>
+    </t>
+    <graphic id="16" GraphicType="Line" BoundingBox="274.00 70.00 516.00 70.00" LineWidth="1.80" color="6" />
+    <t id="17" p="277.00 95.00" Justification="Left" color="6" MoleculeStudioGuideWidth="240">
+      <s font="4" size="18" face="1" color="6">按住滚轮拖动画布</s>
+    </t>
+    <graphic id="18" GraphicType="Line" BoundingBox="526.00 70.00 768.00 70.00" LineWidth="1.80" color="10" />
+    <t id="19" p="529.00 95.00" Justification="Left" color="10" MoleculeStudioGuideWidth="240">
+      <s font="4" size="18" face="1" color="10">回到框选</s>
+    </t>
+    <graphic id="20" GraphicType="Oval" BoundingBox="34.00 109.00 53.00 138.00" LineWidth="1" color="5" />
+    <graphic id="21" GraphicType="Line" BoundingBox="43.50 113.00 43.50 121.00" LineWidth="2.80" color="6" />
+    <fragment id="22">
+      <n id="23" p="99.00 124.00" />
+      <n id="24" p="104.50 114.47" />
+      <n id="25" p="115.50 114.47" />
+      <n id="26" p="121.00 124.00" />
+      <n id="27" p="115.50 133.53" />
+      <n id="28" p="104.50 133.53" />
+      <b id="29" B="23" E="24" />
+      <b id="30" B="24" E="25" />
+      <b id="31" B="25" E="26" />
+      <b id="32" B="26" E="27" />
+      <b id="33" B="27" E="28" />
+      <b id="34" B="28" E="23" />
+    </fragment>
+    <graphic id="35" GraphicType="Line" BoundingBox="133.00 124.00 160.00 124.00" LineWidth="1.10" color="5" />
+    <graphic id="36" GraphicType="Line" BoundingBox="155.79 126.70 160.00 124.00" LineWidth="1.10" color="5" />
+    <graphic id="37" GraphicType="Line" BoundingBox="155.79 121.30 160.00 124.00" LineWidth="1.10" color="5" />
+    <fragment id="38">
+      <n id="39" p="175.00 124.00" />
+      <n id="40" p="184.50 107.55" />
+      <n id="41" p="203.50 107.55" />
+      <n id="42" p="213.00 124.00" />
+      <n id="43" p="203.50 140.45" />
+      <n id="44" p="184.50 140.45" />
+      <b id="45" B="39" E="40" />
+      <b id="46" B="40" E="41" />
+      <b id="47" B="41" E="42" />
+      <b id="48" B="42" E="43" />
+      <b id="49" B="43" E="44" />
+      <b id="50" B="44" E="39" />
+    </fragment>
+    <graphic id="51" GraphicType="Oval" BoundingBox="284.00 109.00 303.00 138.00" LineWidth="1" color="5" />
+    <graphic id="52" GraphicType="Line" BoundingBox="293.50 113.00 293.50 121.00" LineWidth="2.80" color="6" />
+    <fragment id="53">
+      <n id="54" p="338.00 129.00" />
+      <n id="55" p="351.00 122.00" />
+      <n id="56" p="363.00 129.00" Element="8" />
+      <b id="57" B="54" E="55" />
+      <b id="58" B="55" E="56" />
+    </fragment>
+    <graphic id="59" GraphicType="Line" BoundingBox="379.00 124.00 407.00 124.00" LineWidth="1.10" color="5" />
+    <graphic id="60" GraphicType="Line" BoundingBox="402.79 126.70 407.00 124.00" LineWidth="1.10" color="5" />
+    <graphic id="61" GraphicType="Line" BoundingBox="402.79 121.30 407.00 124.00" LineWidth="1.10" color="5" />
+    <fragment id="62">
+      <n id="63" p="428.00 129.00" />
+      <n id="64" p="441.00 122.00" />
+      <n id="65" p="453.00 129.00" Element="8" />
+      <b id="66" B="63" E="64" />
+      <b id="67" B="64" E="65" />
+    </fragment>
+    <t id="68" p="533.00 130.00" Justification="Left" color="10">
+      <s font="4" size="17" face="1" color="10">空格 / Esc</s>
+    </t>
+    <graphic id="69" GraphicType="Line" BoundingBox="643.00 125.00 670.00 125.00" LineWidth="1.10" color="5" />
+    <graphic id="70" GraphicType="Line" BoundingBox="665.79 127.70 670.00 125.00" LineWidth="1.10" color="5" />
+    <graphic id="71" GraphicType="Line" BoundingBox="665.79 122.30 670.00 125.00" LineWidth="1.10" color="5" />
+    <graphic id="72" GraphicType="Line" BoundingBox="685.00 110.00 742.00 110.00" LineWidth="0.70" color="6" />
+    <graphic id="73" GraphicType="Line" BoundingBox="742.00 110.00 742.00 138.00" LineWidth="0.70" color="6" />
+    <graphic id="74" GraphicType="Line" BoundingBox="742.00 138.00 685.00 138.00" LineWidth="0.70" color="6" />
+    <graphic id="75" GraphicType="Line" BoundingBox="685.00 138.00 685.00 110.00" LineWidth="0.70" color="6" />
+    <fragment id="76">
+      <n id="77" p="692.00 128.00" />
+      <n id="78" p="705.00 121.00" />
+      <n id="79" p="717.00 128.00" Element="8" />
+      <b id="80" B="77" E="78" />
+      <b id="81" B="78" E="79" />
+    </fragment>
+    <t id="82" p="473.00 163.00" Justification="Left" color="9" MoleculeStudioGuideWidth="300">
+      <s font="4" size="9" face="0" color="9">可在设置 → 快捷键中搜索或修改键位。</s>
+    </t>
+    <t id="83" p="23.00 169.00" Justification="Left" color="6" MoleculeStudioGuideWidth="720">
+      <s font="4" size="11" face="1" color="6">原子上的快捷键</s>
+    </t>
+    <graphic id="84" GraphicType="Line" BoundingBox="22.00 174.00 22.00 225.00" LineWidth="0.70" color="7" />
+    <t id="85" p="26.00 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">1</s>
+    </t>
+    <fragment id="86">
+      <n id="87" p="39.74 204.00" />
+      <n id="88" p="48.74 198.00" />
+      <n id="89" p="62.74 204.00" />
+      <n id="90" p="71.74 198.00" />
+      <b id="91" B="87" E="88" />
+      <b id="92" B="88" E="89" />
+      <b id="93" B="89" E="90" />
+    </fragment>
+    <t id="94" p="26.00 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">延长碳链</s>
+    </t>
+    <graphic id="95" GraphicType="Line" BoundingBox="90.73 174.00 90.73 225.00" LineWidth="0.70" color="7" />
+    <t id="96" p="94.73 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">2</s>
+    </t>
+    <fragment id="97">
+      <n id="98" p="112.47 206.00" />
+      <n id="99" p="126.47 199.00" />
+      <n id="100" p="126.47 187.00" Element="8" />
+      <b id="101" B="98" E="99" />
+      <b id="102" B="99" E="100" Order="2" />
+    </fragment>
+    <t id="103" p="94.73 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">羰基</s>
+    </t>
+    <graphic id="104" GraphicType="Line" BoundingBox="159.45 174.00 159.45 225.00" LineWidth="0.70" color="7" />
+    <t id="105" p="163.45 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">z</s>
+    </t>
+    <fragment id="106">
+      <n id="107" p="181.19 206.00" />
+      <n id="108" p="191.19 202.00" />
+      <n id="109" p="205.19 196.00" />
+      <b id="110" B="107" E="108" />
+      <b id="111" B="108" E="109" Order="3" />
+    </fragment>
+    <t id="112" p="163.45 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">炔基</s>
+    </t>
+    <graphic id="113" GraphicType="Line" BoundingBox="228.18 174.00 228.18 225.00" LineWidth="0.70" color="7" />
+    <t id="114" p="232.18 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">v</s>
+    </t>
+    <fragment id="115">
+      <n id="116" p="257.57 200.00" />
+      <n id="117" p="267.10 194.50" />
+      <n id="118" p="267.10 205.50" />
+      <n id="119" p="246.57 200.00" />
+      <b id="120" B="116" E="117" />
+      <b id="121" B="117" E="118" />
+      <b id="122" B="118" E="116" />
+      <b id="123" B="119" E="116" />
+    </fragment>
+    <t id="124" p="232.18 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">三元环</s>
+    </t>
+    <graphic id="125" GraphicType="Line" BoundingBox="296.91 174.00 296.91 225.00" LineWidth="0.70" color="7" />
+    <t id="126" p="300.91 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">u</s>
+    </t>
+    <fragment id="127">
+      <n id="128" p="324.87 200.00" />
+      <n id="129" p="332.65 192.22" />
+      <n id="130" p="340.43 200.00" />
+      <n id="131" p="332.65 207.78" />
+      <n id="132" p="313.87 200.00" />
+      <b id="133" B="128" E="129" />
+      <b id="134" B="129" E="130" />
+      <b id="135" B="130" E="131" />
+      <b id="136" B="131" E="128" />
+      <b id="137" B="132" E="128" />
+    </fragment>
+    <t id="138" p="300.91 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">四元环</s>
+    </t>
+    <graphic id="139" GraphicType="Line" BoundingBox="365.64 174.00 365.64 225.00" LineWidth="0.70" color="7" />
+    <t id="140" p="369.64 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">7</s>
+    </t>
+    <fragment id="141">
+      <n id="142" p="392.02 200.00" />
+      <n id="143" p="398.48 191.10" />
+      <n id="144" p="408.94 194.50" />
+      <n id="145" p="408.94 205.50" />
+      <n id="146" p="398.48 208.90" />
+      <n id="147" p="381.02 200.00" />
+      <b id="148" B="142" E="143" />
+      <b id="149" B="143" E="144" />
+      <b id="150" B="144" E="145" />
+      <b id="151" B="145" E="146" />
+      <b id="152" B="146" E="142" />
+      <b id="153" B="147" E="142" />
+    </fragment>
+    <t id="154" p="369.64 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">五元环</s>
+    </t>
+    <graphic id="155" GraphicType="Line" BoundingBox="434.36 174.00 434.36 225.00" LineWidth="0.70" color="7" />
+    <t id="156" p="438.36 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">6</s>
+    </t>
+    <fragment id="157">
+      <n id="158" p="459.10 200.00" />
+      <n id="159" p="464.60 190.47" />
+      <n id="160" p="475.60 190.47" />
+      <n id="161" p="481.10 200.00" />
+      <n id="162" p="475.60 209.53" />
+      <n id="163" p="464.60 209.53" />
+      <n id="164" p="448.10 200.00" />
+      <b id="165" B="158" E="159" />
+      <b id="166" B="159" E="160" />
+      <b id="167" B="160" E="161" />
+      <b id="168" B="161" E="162" />
+      <b id="169" B="162" E="163" />
+      <b id="170" B="163" E="158" />
+      <b id="171" B="164" E="158" />
+    </fragment>
+    <t id="172" p="438.36 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">六元环</s>
+    </t>
+    <graphic id="173" GraphicType="Line" BoundingBox="503.09 174.00 503.09 225.00" LineWidth="0.70" color="7" />
+    <t id="174" p="507.09 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">a</s>
+    </t>
+    <fragment id="175">
+      <n id="176" p="527.83 200.00" />
+      <n id="177" p="533.33 190.47" />
+      <n id="178" p="544.33 190.47" />
+      <n id="179" p="549.83 200.00" />
+      <n id="180" p="544.33 209.53" />
+      <n id="181" p="533.33 209.53" />
+      <n id="182" p="516.83 200.00" />
+      <b id="183" B="176" E="177" Order="2" />
+      <b id="184" B="177" E="178" />
+      <b id="185" B="178" E="179" Order="2" />
+      <b id="186" B="179" E="180" />
+      <b id="187" B="180" E="181" Order="2" />
+      <b id="188" B="181" E="176" />
+      <b id="189" B="182" E="176" />
+    </fragment>
+    <t id="190" p="507.09 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">苯环</s>
+    </t>
+    <graphic id="191" GraphicType="Line" BoundingBox="571.82 174.00 571.82 225.00" LineWidth="0.70" color="7" />
+    <t id="192" p="575.82 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">9</s>
+    </t>
+    <fragment id="193">
+      <n id="194" p="597.56 206.00" />
+      <n id="195" p="607.56 200.00" />
+      <n id="196" p="618.56 206.00" />
+      <n id="197" p="607.56 190.00" />
+      <b id="198" B="194" E="195" />
+      <b id="199" B="195" E="196" />
+      <b id="200" B="195" E="197" />
+    </fragment>
+    <t id="201" p="575.82 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">添加两个甲基</s>
+    </t>
+    <graphic id="202" GraphicType="Line" BoundingBox="640.55 174.00 640.55 225.00" LineWidth="0.70" color="7" />
+    <t id="203" p="644.55 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">4</s>
+    </t>
+    <fragment id="204">
+      <n id="205" p="658.28 204.00" />
+      <n id="206" p="667.28 198.00" />
+      <n id="207" p="681.28 204.00" />
+      <n id="208" p="690.28 198.00" />
+      <b id="209" B="205" E="206" />
+      <b id="210" B="206" E="207" Display="WedgeBegin" />
+      <b id="211" B="207" E="208" />
+    </fragment>
+    <t id="212" p="644.55 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">实楔</s>
+    </t>
+    <graphic id="213" GraphicType="Line" BoundingBox="709.27 174.00 709.27 225.00" LineWidth="0.70" color="7" />
+    <t id="214" p="713.27 189.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">5</s>
+    </t>
+    <fragment id="215">
+      <n id="216" p="727.01 204.00" />
+      <n id="217" p="736.01 198.00" />
+      <n id="218" p="750.01 204.00" />
+      <n id="219" p="759.01 198.00" />
+      <b id="220" B="216" E="217" />
+      <b id="221" B="217" E="218" Display="WedgedHashBegin" />
+      <b id="222" B="218" E="219" />
+    </fragment>
+    <t id="223" p="713.27 220.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">虚楔</s>
+    </t>
+    <graphic id="224" GraphicType="Line" BoundingBox="778.00 174.00 778.00 225.00" LineWidth="0.70" color="7" />
+    <graphic id="225" GraphicType="Line" BoundingBox="22.00 174.00 778.00 174.00" LineWidth="0.70" color="7" />
+    <graphic id="226" GraphicType="Line" BoundingBox="22.00 225.00 778.00 225.00" LineWidth="0.70" color="7" />
+    <t id="227" p="23.00 244.00" Justification="Left" color="5" MoleculeStudioGuideWidth="720">
+      <s font="4" size="11" face="1" color="5">键上的快捷键</s>
+    </t>
+    <graphic id="228" GraphicType="Line" BoundingBox="22.00 249.00 22.00 300.00" LineWidth="0.70" color="7" />
+    <t id="229" p="26.00 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">1</s>
+    </t>
+    <fragment id="230">
+      <n id="231" p="39.74 279.00" />
+      <n id="232" p="48.74 273.00" />
+      <n id="233" p="62.74 279.00" />
+      <n id="234" p="71.74 273.00" />
+      <b id="235" B="231" E="232" />
+      <b id="236" B="232" E="233" />
+      <b id="237" B="233" E="234" />
+    </fragment>
+    <t id="238" p="26.00 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">单键</s>
+    </t>
+    <graphic id="239" GraphicType="Line" BoundingBox="90.73 249.00 90.73 300.00" LineWidth="0.70" color="7" />
+    <t id="240" p="94.73 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">2</s>
+    </t>
+    <fragment id="241">
+      <n id="242" p="108.47 279.00" />
+      <n id="243" p="117.47 273.00" />
+      <n id="244" p="131.47 279.00" />
+      <n id="245" p="140.47 273.00" />
+      <b id="246" B="242" E="243" />
+      <b id="247" B="243" E="244" Order="2" />
+      <b id="248" B="244" E="245" />
+    </fragment>
+    <t id="249" p="94.73 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">双键</s>
+    </t>
+    <graphic id="250" GraphicType="Line" BoundingBox="159.45 249.00 159.45 300.00" LineWidth="0.70" color="7" />
+    <t id="251" p="163.45 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">3</s>
+    </t>
+    <fragment id="252">
+      <n id="253" p="176.19 275.00" />
+      <n id="254" p="186.19 275.00" />
+      <n id="255" p="201.19 275.00" />
+      <n id="256" p="212.19 275.00" />
+      <b id="257" B="253" E="254" />
+      <b id="258" B="254" E="255" Order="3" />
+      <b id="259" B="255" E="256" />
+    </fragment>
+    <t id="260" p="163.45 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">三键</s>
+    </t>
+    <graphic id="261" GraphicType="Line" BoundingBox="228.18 249.00 228.18 300.00" LineWidth="0.70" color="7" />
+    <t id="262" p="232.18 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">w</s>
+    </t>
+    <fragment id="263">
+      <n id="264" p="245.92 279.00" />
+      <n id="265" p="254.92 273.00" />
+      <n id="266" p="268.92 279.00" />
+      <n id="267" p="277.92 273.00" />
+      <b id="268" B="264" E="265" />
+      <b id="269" B="265" E="266" Display="WedgeBegin" />
+      <b id="270" B="266" E="267" />
+    </fragment>
+    <t id="271" p="232.18 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">实楔</s>
+    </t>
+    <graphic id="272" GraphicType="Line" BoundingBox="296.91 249.00 296.91 300.00" LineWidth="0.70" color="7" />
+    <t id="273" p="300.91 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">h</s>
+    </t>
+    <fragment id="274">
+      <n id="275" p="314.65 279.00" />
+      <n id="276" p="323.65 273.00" />
+      <n id="277" p="337.65 279.00" />
+      <n id="278" p="346.65 273.00" />
+      <b id="279" B="275" E="276" />
+      <b id="280" B="276" E="277" Display="WedgedHashBegin" />
+      <b id="281" B="277" E="278" />
+    </fragment>
+    <t id="282" p="300.91 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">虚楔</s>
+    </t>
+    <graphic id="283" GraphicType="Line" BoundingBox="365.64 249.00 365.64 300.00" LineWidth="0.70" color="7" />
+    <t id="284" p="369.64 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">d</s>
+    </t>
+    <fragment id="285">
+      <n id="286" p="383.37 279.00" />
+      <n id="287" p="392.37 273.00" />
+      <n id="288" p="406.37 279.00" />
+      <n id="289" p="415.37 273.00" />
+      <b id="290" B="286" E="287" />
+      <b id="291" B="287" E="288" Display="Dash" />
+      <b id="292" B="288" E="289" />
+    </fragment>
+    <t id="293" p="369.64 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">虚线</s>
+    </t>
+    <graphic id="294" GraphicType="Line" BoundingBox="434.36 249.00 434.36 300.00" LineWidth="0.70" color="7" />
+    <t id="295" p="438.36 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">v</s>
+    </t>
+    <fragment id="296">
+      <n id="297" p="463.75 275.00" />
+      <n id="298" p="473.28 269.50" />
+      <n id="299" p="473.28 280.50" />
+      <b id="300" B="297" E="298" />
+      <b id="301" B="298" E="299" />
+      <b id="302" B="299" E="297" />
+    </fragment>
+    <t id="303" p="438.36 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">三元环</s>
+    </t>
+    <graphic id="304" GraphicType="Line" BoundingBox="503.09 249.00 503.09 300.00" LineWidth="0.70" color="7" />
+    <t id="305" p="507.09 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">5</s>
+    </t>
+    <fragment id="306">
+      <n id="307" p="529.47 275.00" />
+      <n id="308" p="535.94 266.10" />
+      <n id="309" p="546.40 269.50" />
+      <n id="310" p="546.40 280.50" />
+      <n id="311" p="535.94 283.90" />
+      <b id="312" B="307" E="308" />
+      <b id="313" B="308" E="309" />
+      <b id="314" B="309" E="310" />
+      <b id="315" B="310" E="311" />
+      <b id="316" B="311" E="307" />
+    </fragment>
+    <t id="317" p="507.09 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">五元环</s>
+    </t>
+    <graphic id="318" GraphicType="Line" BoundingBox="571.82 249.00 571.82 300.00" LineWidth="0.70" color="7" />
+    <t id="319" p="575.82 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">6</s>
+    </t>
+    <fragment id="320">
+      <n id="321" p="596.56 275.00" />
+      <n id="322" p="602.06 265.47" />
+      <n id="323" p="613.06 265.47" />
+      <n id="324" p="618.56 275.00" />
+      <n id="325" p="613.06 284.53" />
+      <n id="326" p="602.06 284.53" />
+      <b id="327" B="321" E="322" />
+      <b id="328" B="322" E="323" />
+      <b id="329" B="323" E="324" />
+      <b id="330" B="324" E="325" />
+      <b id="331" B="325" E="326" />
+      <b id="332" B="326" E="321" />
+    </fragment>
+    <t id="333" p="575.82 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">六元环</s>
+    </t>
+    <graphic id="334" GraphicType="Line" BoundingBox="640.55 249.00 640.55 300.00" LineWidth="0.70" color="7" />
+    <t id="335" p="644.55 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">4</s>
+    </t>
+    <fragment id="336">
+      <n id="337" p="668.51 275.00" />
+      <n id="338" p="676.28 267.22" />
+      <n id="339" p="684.06 275.00" />
+      <n id="340" p="676.28 282.78" />
+      <b id="341" B="337" E="338" />
+      <b id="342" B="338" E="339" />
+      <b id="343" B="339" E="340" />
+      <b id="344" B="340" E="337" />
+    </fragment>
+    <t id="345" p="644.55 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">四元环</s>
+    </t>
+    <graphic id="346" GraphicType="Line" BoundingBox="709.27 249.00 709.27 300.00" LineWidth="0.70" color="7" />
+    <t id="347" p="713.27 264.00" Justification="Left" color="5">
+      <s font="3" size="11" face="1" color="5">a</s>
+    </t>
+    <fragment id="348">
+      <n id="349" p="734.01 275.00" />
+      <n id="350" p="739.51 265.47" />
+      <n id="351" p="750.51 265.47" />
+      <n id="352" p="756.01 275.00" />
+      <n id="353" p="750.51 284.53" />
+      <n id="354" p="739.51 284.53" />
+      <b id="355" B="349" E="350" Order="2" />
+      <b id="356" B="350" E="351" />
+      <b id="357" B="351" E="352" Order="2" />
+      <b id="358" B="352" E="353" />
+      <b id="359" B="353" E="354" Order="2" />
+      <b id="360" B="354" E="349" />
+    </fragment>
+    <t id="361" p="713.27 295.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">苯环</s>
+    </t>
+    <graphic id="362" GraphicType="Line" BoundingBox="778.00 249.00 778.00 300.00" LineWidth="0.70" color="7" />
+    <graphic id="363" GraphicType="Line" BoundingBox="22.00 249.00 778.00 249.00" LineWidth="0.70" color="7" />
+    <graphic id="364" GraphicType="Line" BoundingBox="22.00 300.00 778.00 300.00" LineWidth="0.70" color="7" />
+    <t id="365" p="23.00 319.00" Justification="Left" color="10" MoleculeStudioGuideWidth="720">
+      <s font="4" size="11" face="1" color="10">元素与官能团</s>
+    </t>
+    <graphic id="366" GraphicType="Line" BoundingBox="22.00 324.00 22.00 375.00" LineWidth="0.70" color="7" />
+    <t id="367" p="26.00 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">o</s>
+    </t>
+    <fragment id="368">
+      <n id="369" p="40.74 355.00" />
+      <n id="370" p="53.74 348.00" />
+      <n id="371" p="65.74 355.00" Element="8" />
+      <b id="372" B="369" E="370" />
+      <b id="373" B="370" E="371" />
+    </fragment>
+    <t id="374" p="26.00 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">氧</s>
+    </t>
+    <graphic id="375" GraphicType="Line" BoundingBox="90.73 324.00 90.73 375.00" LineWidth="0.70" color="7" />
+    <t id="376" p="94.73 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">n</s>
+    </t>
+    <fragment id="377">
+      <n id="378" p="109.47 355.00" />
+      <n id="379" p="122.47 348.00" />
+      <n id="380" p="134.47 355.00" Element="7" />
+      <b id="381" B="378" E="379" />
+      <b id="382" B="379" E="380" />
+    </fragment>
+    <t id="383" p="94.73 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">氮</s>
+    </t>
+    <graphic id="384" GraphicType="Line" BoundingBox="159.45 324.00 159.45 375.00" LineWidth="0.70" color="7" />
+    <t id="385" p="163.45 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">f</s>
+    </t>
+    <fragment id="386">
+      <n id="387" p="178.19 355.00" />
+      <n id="388" p="191.19 348.00" />
+      <n id="389" p="203.19 355.00" Element="9" />
+      <b id="390" B="387" E="388" />
+      <b id="391" B="388" E="389" />
+    </fragment>
+    <t id="392" p="163.45 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">氟</s>
+    </t>
+    <graphic id="393" GraphicType="Line" BoundingBox="228.18 324.00 228.18 375.00" LineWidth="0.70" color="7" />
+    <t id="394" p="232.18 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">l</s>
+    </t>
+    <fragment id="395">
+      <n id="396" p="246.92 355.00" />
+      <n id="397" p="259.92 348.00" />
+      <n id="398" p="271.92 355.00" Element="17" />
+      <b id="399" B="396" E="397" />
+      <b id="400" B="397" E="398" />
+    </fragment>
+    <t id="401" p="232.18 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">氯</s>
+    </t>
+    <graphic id="402" GraphicType="Line" BoundingBox="296.91 324.00 296.91 375.00" LineWidth="0.70" color="7" />
+    <t id="403" p="300.91 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">b</s>
+    </t>
+    <fragment id="404">
+      <n id="405" p="315.65 355.00" />
+      <n id="406" p="328.65 348.00" />
+      <n id="407" p="340.65 355.00" Element="35" />
+      <b id="408" B="405" E="406" />
+      <b id="409" B="406" E="407" />
+    </fragment>
+    <t id="410" p="300.91 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">溴</s>
+    </t>
+    <graphic id="411" GraphicType="Line" BoundingBox="365.64 324.00 365.64 375.00" LineWidth="0.70" color="7" />
+    <t id="412" p="369.64 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">i</s>
+    </t>
+    <fragment id="413">
+      <n id="414" p="384.37 355.00" />
+      <n id="415" p="397.37 348.00" />
+      <n id="416" p="409.37 355.00" Element="53" />
+      <b id="417" B="414" E="415" />
+      <b id="418" B="415" E="416" />
+    </fragment>
+    <t id="419" p="369.64 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">碘</s>
+    </t>
+    <graphic id="420" GraphicType="Line" BoundingBox="434.36 324.00 434.36 375.00" LineWidth="0.70" color="7" />
+    <t id="421" p="438.36 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">Shift + o</s>
+    </t>
+    <fragment id="422">
+      <n id="423" p="453.10 355.00" />
+      <n id="424" p="466.10 348.00" />
+      <n id="425" p="478.10 355.00" NodeType="Nickname">
+        <t id="426">
+          <s font="3" size="12">OMe</s>
+        </t>
+      </n>
+      <b id="427" B="423" E="424" />
+      <b id="428" B="424" E="425" />
+    </fragment>
+    <t id="429" p="438.36 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">甲氧基</s>
+    </t>
+    <graphic id="430" GraphicType="Line" BoundingBox="503.09 324.00 503.09 375.00" LineWidth="0.70" color="7" />
+    <t id="431" p="507.09 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">Shift + p</s>
+    </t>
+    <fragment id="432">
+      <n id="433" p="521.83 355.00" />
+      <n id="434" p="534.83 348.00" />
+      <n id="435" p="546.83 355.00" NodeType="Nickname">
+        <t id="436">
+          <s font="3" size="12">Ph</s>
+        </t>
+      </n>
+      <b id="437" B="433" E="434" />
+      <b id="438" B="434" E="435" />
+    </fragment>
+    <t id="439" p="507.09 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">苯基</s>
+    </t>
+    <graphic id="440" GraphicType="Line" BoundingBox="571.82 324.00 571.82 375.00" LineWidth="0.70" color="7" />
+    <t id="441" p="575.82 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">y</s>
+    </t>
+    <fragment id="442">
+      <n id="443" p="590.56 355.00" />
+      <n id="444" p="603.56 348.00" />
+      <n id="445" p="615.56 355.00" NodeType="Nickname">
+        <t id="446">
+          <s font="3" size="12">Boc</s>
+        </t>
+      </n>
+      <b id="447" B="443" E="444" />
+      <b id="448" B="444" E="445" />
+    </fragment>
+    <t id="449" p="575.82 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">Boc</s>
+    </t>
+    <graphic id="450" GraphicType="Line" BoundingBox="640.55 324.00 640.55 375.00" LineWidth="0.70" color="7" />
+    <t id="451" p="644.55 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">p</s>
+    </t>
+    <fragment id="452">
+      <n id="453" p="659.28 355.00" />
+      <n id="454" p="672.28 348.00" />
+      <n id="455" p="684.28 355.00" Element="15" />
+      <b id="456" B="453" E="454" />
+      <b id="457" B="454" E="455" />
+    </fragment>
+    <t id="458" p="644.55 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">磷</s>
+    </t>
+    <graphic id="459" GraphicType="Line" BoundingBox="709.27 324.00 709.27 375.00" LineWidth="0.70" color="7" />
+    <t id="460" p="713.27 339.00" Justification="Left" color="10">
+      <s font="3" size="11" face="1" color="10">s</s>
+    </t>
+    <fragment id="461">
+      <n id="462" p="728.01 355.00" />
+      <n id="463" p="741.01 348.00" />
+      <n id="464" p="753.01 355.00" Element="16" />
+      <b id="465" B="462" E="463" />
+      <b id="466" B="463" E="464" />
+    </fragment>
+    <t id="467" p="713.27 370.00" Justification="Left" color="4" MoleculeStudioGuideWidth="61.727272727272734">
+      <s font="4" size="9" face="0" color="4">硫</s>
+    </t>
+    <graphic id="468" GraphicType="Line" BoundingBox="778.00 324.00 778.00 375.00" LineWidth="0.70" color="7" />
+    <graphic id="469" GraphicType="Line" BoundingBox="22.00 324.00 778.00 324.00" LineWidth="0.70" color="7" />
+    <graphic id="470" GraphicType="Line" BoundingBox="22.00 375.00 778.00 375.00" LineWidth="0.70" color="7" />
+    <t id="471" p="23.00 393.00" Justification="Left" color="5" MoleculeStudioGuideWidth="160">
+      <s font="4" size="11" face="1" color="5">常用操作</s>
+    </t>
+    <t id="472" p="473.00 393.00" Justification="Left" color="9" MoleculeStudioGuideWidth="300">
+      <s font="4" size="9" face="0" color="9">可在设置 → 右键菜单中勾选画布命令。</s>
+    </t>
+    <graphic id="473" GraphicType="Line" BoundingBox="22.00 398.00 22.00 423.00" LineWidth="0.70" color="7" />
+    <t id="474" p="25.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">Ctrl + Z</s>
+    </t>
+    <t id="475" p="25.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">撤销</s>
+    </t>
+    <graphic id="476" GraphicType="Line" BoundingBox="106.00 398.00 106.00 423.00" LineWidth="0.70" color="7" />
+    <t id="477" p="109.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">Ctrl + C</s>
+    </t>
+    <t id="478" p="109.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">复制</s>
+    </t>
+    <graphic id="479" GraphicType="Line" BoundingBox="190.00 398.00 190.00 423.00" LineWidth="0.70" color="7" />
+    <t id="480" p="193.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">Ctrl + V</s>
+    </t>
+    <t id="481" p="193.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">粘贴</s>
+    </t>
+    <graphic id="482" GraphicType="Line" BoundingBox="274.00 398.00 274.00 423.00" LineWidth="0.70" color="7" />
+    <t id="483" p="277.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">Ctrl + S</s>
+    </t>
+    <t id="484" p="277.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">保存</s>
+    </t>
+    <graphic id="485" GraphicType="Line" BoundingBox="358.00 398.00 358.00 423.00" LineWidth="0.70" color="7" />
+    <t id="486" p="361.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">j</s>
+    </t>
+    <t id="487" p="361.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">苯环</s>
+    </t>
+    <graphic id="488" GraphicType="Line" BoundingBox="442.00 398.00 442.00 423.00" LineWidth="0.70" color="7" />
+    <t id="489" p="445.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">e</s>
+    </t>
+    <t id="490" p="445.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">箭头</s>
+    </t>
+    <graphic id="491" GraphicType="Line" BoundingBox="526.00 398.00 526.00 423.00" LineWidth="0.70" color="7" />
+    <t id="492" p="529.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">t</s>
+    </t>
+    <t id="493" p="529.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">插入文字</s>
+    </t>
+    <graphic id="494" GraphicType="Line" BoundingBox="610.00 398.00 610.00 423.00" LineWidth="0.70" color="7" />
+    <t id="495" p="613.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">g</s>
+    </t>
+    <t id="496" p="613.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">插入TLC板</s>
+    </t>
+    <graphic id="497" GraphicType="Line" BoundingBox="694.00 398.00 694.00 423.00" LineWidth="0.70" color="7" />
+    <t id="498" p="697.00 409.00" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">x</s>
+    </t>
+    <t id="499" p="697.00 420.00" Justification="Left" color="4" MoleculeStudioGuideWidth="77">
+      <s font="4" size="8" face="0" color="4">单键</s>
+    </t>
+    <graphic id="500" GraphicType="Line" BoundingBox="778.00 398.00 778.00 423.00" LineWidth="0.70" color="7" />
+    <graphic id="501" GraphicType="Line" BoundingBox="22.00 398.00 778.00 398.00" LineWidth="0.70" color="7" />
+    <graphic id="502" GraphicType="Line" BoundingBox="22.00 423.00 778.00 423.00" LineWidth="0.70" color="7" />
+    <t id="503" p="23.00 439.00" Justification="Left" color="6" MoleculeStudioGuideWidth="220">
+      <s font="4" size="12" face="1" color="6">从单键画到乙醇</s>
+    </t>
+    <t id="504" p="25.00 462.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">x</s>
+    </t>
+    <fragment id="505">
+      <n id="506" p="55.00 459.00" />
+      <n id="507" p="72.00 449.00" />
+      <b id="508" B="506" E="507" />
+    </fragment>
+    <t id="509" p="120.00 462.00" Justification="Left" color="4" MoleculeStudioGuideWidth="149">
+      <s font="4" size="9" face="0" color="4">在空白处拖出一根单键</s>
+    </t>
+    <t id="510" p="277.00 462.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">1</s>
+    </t>
+    <fragment id="511">
+      <n id="512" p="307.00 459.00" />
+      <n id="513" p="324.00 449.00" />
+      <n id="514" p="342.00 459.00" />
+      <b id="515" B="512" E="513" />
+      <b id="516" B="513" E="514" />
+    </fragment>
+    <t id="517" p="372.00 462.00" Justification="Left" color="4" MoleculeStudioGuideWidth="149">
+      <s font="4" size="9" face="0" color="4">悬停末端原子，延长碳链</s>
+    </t>
+    <t id="518" p="529.00 462.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">o</s>
+    </t>
+    <fragment id="519">
+      <n id="520" p="559.00 459.00" />
+      <n id="521" p="576.00 449.00" />
+      <n id="522" p="594.00 459.00" Element="8" />
+      <b id="523" B="520" E="521" />
+      <b id="524" B="521" E="522" />
+    </fragment>
+    <t id="525" p="624.00 462.00" Justification="Left" color="4" MoleculeStudioGuideWidth="149">
+      <s font="4" size="9" face="0" color="4">悬停新端点，换为氧原子</s>
+    </t>
+    <t id="526" p="211.00 439.00" Justification="Left" color="8" MoleculeStudioGuideWidth="560">
+      <s font="4" size="10" face="0" color="8">滚轮缩小后可查看另外三页。每个分子示例都可以直接编辑。</s>
+    </t>
+    <curve id="527" CurveType="129" Closed="yes" FillType="Solid" MoleculeStudioFill="4294173695" FillColor="11" color="11" LineWidth=".2" CurvePoints="22.00 474.00 22.00 474.00 22.00 474.00 778.00 474.00 778.00 474.00 778.00 474.00 778.00 533.00 778.00 533.00 778.00 533.00 22.00 533.00 22.00 533.00 22.00 533.00" MoleculeStudioPath="22.00 474.00 778.00 474.00 778.00 533.00 22.00 533.00" />
+    <graphic id="528" GraphicType="Line" BoundingBox="22.00 474.00 22.00 533.00" LineWidth="2.70" color="9" />
+    <t id="529" p="31.00 492.00" Justification="Left" color="9" MoleculeStudioGuideWidth="205">
+      <s font="4" size="16" face="1" color="9">自动保存与恢复</s>
+    </t>
+    <t id="530" p="31.00 509.00" Justification="Left" color="4" MoleculeStudioGuideWidth="220">
+      <s font="4" size="10" face="1" color="4">设置 → 自动保存 → 启用自动保存 → 保存设置</s>
+    </t>
+    <t id="531" p="31.00 525.00" Justification="Left" color="4" MoleculeStudioGuideWidth="224">
+      <s font="4" size="9.3" face="0" color="4">默认每 10 分钟保存有新改动的文档。</s>
+    </t>
+    <graphic id="532" GraphicType="Line" BoundingBox="265.00 481.00 265.00 526.00" LineWidth="0.50" color="9" />
+    <t id="533" p="275.00 491.00" Justification="Left" color="9" MoleculeStudioGuideWidth="206">
+      <s font="4" size="11" face="1" color="9">保留规则</s>
+    </t>
+    <t id="534" p="275.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
+      <s font="4" size="9.3" face="0" color="4">默认最多 1,000 份、512 MB，保留一年。</s>
+    </t>
+    <t id="535" p="275.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
+      <s font="4" size="9" face="0" color="4">可调整数量、容量和天数，超限时先清理旧副本。</s>
+    </t>
+    <graphic id="536" GraphicType="Line" BoundingBox="515.00 481.00 515.00 526.00" LineWidth="0.50" color="9" />
+    <t id="537" p="526.00 491.00" Justification="Left" color="9" MoleculeStudioGuideWidth="244">
+      <s font="4" size="11" face="1" color="9">打开自动保存文件夹</s>
+    </t>
+    <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
+      <s font="4" size="9.2" face="0" color="4">按时间选取 .r62doc，在软件中打开。</s>
+    </t>
+    <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
+      <s font="4" size="9.4" face="0" color="4">另存为 .molstudio 或 .cdxml。</s>
+    </t>
+    <t id="540" p="823.00 25.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">MoleculeStudio</s>
+    </t>
+    <t id="541" p="1274.00 25.00" Justification="Left" color="8">
+      <s font="3" size="11" face="0" color="8">2 / 4</s>
+    </t>
+    <t id="1705" p="1324.00 25.00" Justification="Left" color="5">
+      <s font="3" size="11" face="0" color="5">https://github.com/chaobada10086/MoleculeStudio</s>
+    </t>
+    <graphic id="542" GraphicType="Line" BoundingBox="822.00 34.00 1578.00 34.00" LineWidth="1.20" color="5" />
+    <t id="543" p="823.00 59.00" Justification="Left" color="4" MoleculeStudioGuideWidth="745">
+      <s font="4" size="19" face="1" color="4">官能团与缩写</s>
+    </t>
+    <curve id="544" CurveType="129" Closed="yes" FillType="Solid" MoleculeStudioFill="3891720703" FillColor="12" color="12" LineWidth=".2" CurvePoints="822.00 72.00 822.00 72.00 822.00 72.00 1159.00 72.00 1159.00 72.00 1159.00 72.00 1159.00 124.00 1159.00 124.00 1159.00 124.00 822.00 124.00 822.00 124.00 822.00 124.00" MoleculeStudioPath="822.00 72.00 1159.00 72.00 1159.00 124.00 822.00 124.00" />
+    <graphic id="545" GraphicType="Line" BoundingBox="822.00 72.00 822.00 179.00" LineWidth="2.00" color="6" />
+    <t id="546" p="831.00 95.00" Justification="Left" color="6" MoleculeStudioGuideWidth="310">
+      <s font="4" size="18" face="1" color="6">基团补齐</s>
+    </t>
+    <t id="547" p="831.00 113.00" Justification="Left" color="4" MoleculeStudioGuideWidth="315">
+      <s font="4" size="11" face="0" color="4">在键端输入 ome，提交后自动规范为 OMe。</s>
+    </t>
+    <t id="548" p="831.00 159.00" Justification="Left" color="5">
+      <s font="3" size="16" face="1" color="5">ome</s>
+    </t>
+    <graphic id="549" GraphicType="Line" BoundingBox="881.00 151.00 914.00 151.00" LineWidth="1.10" color="5" />
+    <graphic id="550" GraphicType="Line" BoundingBox="909.79 153.70 914.00 151.00" LineWidth="1.10" color="5" />
+    <graphic id="551" GraphicType="Line" BoundingBox="909.79 148.30 914.00 151.00" LineWidth="1.10" color="5" />
+    <fragment id="552">
+      <n id="553" p="928.00 154.00" />
+      <n id="554" p="941.00 147.00" />
+      <n id="555" p="953.00 154.00" NodeType="Nickname">
+        <t id="556">
+          <s font="3" size="12">OMe</s>
+        </t>
+      </n>
+      <b id="557" B="553" E="554" />
+      <b id="558" B="554" E="555" />
+    </fragment>
+    <t id="559" p="1018.00 149.00" Justification="Left" color="9" MoleculeStudioGuideWidth="132">
+      <s font="4" size="10" face="1" color="9">设置 → 基团补齐</s>
+    </t>
+    <t id="560" p="1018.00 166.00" Justification="Left" color="6">
+      <s font="3" size="11" face="1" color="6">tbu → </s><s font="3" size="11" face="3" color="6">t</s><s font="3" size="11" face="1" color="6">-Bu</s>
+    </t>
+    <graphic id="561" GraphicType="Line" BoundingBox="1179.00 73.00 1574.00 73.00" LineWidth="1.70" color="6" />
+    <t id="562" p="1181.00 94.00" Justification="Left" color="6" MoleculeStudioGuideWidth="176">
+      <s font="4" size="15" face="1" color="6">官能团展开</s>
+    </t>
+    <t id="563" p="1384.00 94.00" Justification="Left" color="6" MoleculeStudioGuideWidth="176">
+      <s font="4" size="15" face="1" color="6">官能团收起</s>
+    </t>
+    <t id="564" p="1181.00 111.00" Justification="Left" color="4" MoleculeStudioGuideWidth="187">
+      <s font="4" size="9.3" face="0" color="4">选中 OMe 标签，点击官能团展开。</s>
+    </t>
+    <t id="565" p="1384.00 111.00" Justification="Left" color="4" MoleculeStudioGuideWidth="187">
+      <s font="4" size="9.3" face="0" color="4">框选匹配的基团，再点击官能团收起。</s>
+    </t>
+    <fragment id="566">
+      <n id="567" p="1199.00 154.00" />
+      <n id="568" p="1212.00 147.00" />
+      <n id="569" p="1224.00 154.00" NodeType="Nickname">
+        <t id="570">
+          <s font="3" size="12">OMe</s>
+        </t>
+      </n>
+      <b id="571" B="567" E="568" />
+      <b id="572" B="568" E="569" />
+    </fragment>
+    <graphic id="573" GraphicType="Line" BoundingBox="1255.00 149.00 1280.00 149.00" LineWidth="1.10" color="5" />
+    <graphic id="574" GraphicType="Line" BoundingBox="1275.79 151.70 1280.00 149.00" LineWidth="1.10" color="5" />
+    <graphic id="575" GraphicType="Line" BoundingBox="1275.79 146.30 1280.00 149.00" LineWidth="1.10" color="5" />
+    <fragment id="576">
+      <n id="577" p="1297.00 153.00" />
+      <n id="578" p="1314.00 143.00" />
+      <n id="579" p="1331.00 153.00" Element="8" />
+      <n id="580" p="1348.00 143.00" />
+      <b id="581" B="577" E="578" />
+      <b id="582" B="578" E="579" />
+      <b id="583" B="579" E="580" />
+    </fragment>
+    <fragment id="584">
+      <n id="585" p="1394.00 153.00" />
+      <n id="586" p="1411.00 143.00" />
+      <n id="587" p="1428.00 153.00" Element="8" />
+      <n id="588" p="1445.00 143.00" />
+      <b id="589" B="585" E="586" />
+      <b id="590" B="586" E="587" />
+      <b id="591" B="587" E="588" />
+    </fragment>
+    <graphic id="592" GraphicType="Line" BoundingBox="1459.00 149.00 1484.00 149.00" LineWidth="1.10" color="5" />
+    <graphic id="593" GraphicType="Line" BoundingBox="1479.79 151.70 1484.00 149.00" LineWidth="1.10" color="5" />
+    <graphic id="594" GraphicType="Line" BoundingBox="1479.79 146.30 1484.00 149.00" LineWidth="1.10" color="5" />
+    <fragment id="595">
+      <n id="596" p="1510.00 154.00" />
+      <n id="597" p="1523.00 147.00" />
+      <n id="598" p="1535.00 154.00" NodeType="Nickname">
+        <t id="599">
+          <s font="3" size="12">OMe</s>
+        </t>
+      </n>
+      <b id="600" B="596" E="597" />
+      <b id="601" B="597" E="598" />
+    </fragment>
+    <graphic id="602" GraphicType="Line" BoundingBox="822.00 194.00 1067.00 194.00" LineWidth="0.65" color="7" />
+    <graphic id="603" GraphicType="Line" BoundingBox="822.00 194.00 853.00 194.00" LineWidth="1.60" color="6" />
+    <t id="604" p="826.00 211.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">自动连字符</s>
+    </t>
+    <t id="605" p="826.00 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">设置</s>
+    </t>
+    <graphic id="606" GraphicType="Line" BoundingBox="892.33 224.00 899.33 224.00" LineWidth="1.10" color="8" />
+    <graphic id="607" GraphicType="Line" BoundingBox="895.12 226.70 899.33 224.00" LineWidth="1.10" color="8" />
+    <graphic id="608" GraphicType="Line" BoundingBox="895.12 221.30 899.33 224.00" LineWidth="1.10" color="8" />
+    <t id="609" p="904.33 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">基团补齐</s>
+    </t>
+    <graphic id="610" GraphicType="Line" BoundingBox="970.67 224.00 977.67 224.00" LineWidth="1.10" color="8" />
+    <graphic id="611" GraphicType="Line" BoundingBox="973.46 226.70 977.67 224.00" LineWidth="1.10" color="8" />
+    <graphic id="612" GraphicType="Line" BoundingBox="973.46 221.30 977.67 224.00" LineWidth="1.10" color="8" />
+    <t id="613" p="982.67 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">tbu</s>
+    </t>
+    <t id="614" p="858.00 251.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">tbu</s>
+    </t>
+    <graphic id="615" GraphicType="Line" BoundingBox="927.00 247.90 962.00 247.90" LineWidth="1.10" color="5" />
+    <graphic id="616" GraphicType="Line" BoundingBox="957.79 250.60 962.00 247.90" LineWidth="1.10" color="5" />
+    <graphic id="617" GraphicType="Line" BoundingBox="957.79 245.20 962.00 247.90" LineWidth="1.10" color="5" />
+    <t id="618" p="984.00 251.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">t-Bu</s>
+    </t>
+    <graphic id="619" GraphicType="Line" BoundingBox="1074.00 194.00 1319.00 194.00" LineWidth="0.65" color="7" />
+    <graphic id="620" GraphicType="Line" BoundingBox="1074.00 194.00 1105.00 194.00" LineWidth="1.60" color="6" />
+    <t id="621" p="1078.00 211.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">化学式与脚标</s>
+    </t>
+    <t id="622" p="1078.00 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">文字</s>
+    </t>
+    <graphic id="623" GraphicType="Line" BoundingBox="1144.33 224.00 1151.33 224.00" LineWidth="1.10" color="8" />
+    <graphic id="624" GraphicType="Line" BoundingBox="1147.12 226.70 1151.33 224.00" LineWidth="1.10" color="8" />
+    <graphic id="625" GraphicType="Line" BoundingBox="1147.12 221.30 1151.33 224.00" LineWidth="1.10" color="8" />
+    <t id="626" p="1156.33 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">化学式</s>
+    </t>
+    <graphic id="627" GraphicType="Line" BoundingBox="1222.67 224.00 1229.67 224.00" LineWidth="1.10" color="8" />
+    <graphic id="628" GraphicType="Line" BoundingBox="1225.46 226.70 1229.67 224.00" LineWidth="1.10" color="8" />
+    <graphic id="629" GraphicType="Line" BoundingBox="1225.46 221.30 1229.67 224.00" LineWidth="1.10" color="8" />
+    <t id="630" p="1234.67 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">SO42-</s>
+    </t>
+    <t id="631" p="1110.00 251.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">SO42−</s>
+    </t>
+    <graphic id="632" GraphicType="Line" BoundingBox="1179.00 247.90 1214.00 247.90" LineWidth="1.10" color="5" />
+    <graphic id="633" GraphicType="Line" BoundingBox="1209.79 250.60 1214.00 247.90" LineWidth="1.10" color="5" />
+    <graphic id="634" GraphicType="Line" BoundingBox="1209.79 245.20 1214.00 247.90" LineWidth="1.10" color="5" />
+    <t id="635" p="1236.00 251.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">SO₄²⁻</s>
+    </t>
+    <graphic id="636" GraphicType="Line" BoundingBox="1326.00 194.00 1571.00 194.00" LineWidth="0.65" color="7" />
+    <graphic id="637" GraphicType="Line" BoundingBox="1326.00 194.00 1357.00 194.00" LineWidth="1.60" color="6" />
+    <t id="638" p="1330.00 211.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">多义缩写</s>
+    </t>
+    <t id="639" p="1330.00 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="103.5">
+      <s font="4" size="9.3" face="0" color="8">C3H6</s>
+    </t>
+    <graphic id="640" GraphicType="Line" BoundingBox="1435.50 224.00 1442.50 224.00" LineWidth="1.10" color="8" />
+    <graphic id="641" GraphicType="Line" BoundingBox="1438.29 226.70 1442.50 224.00" LineWidth="1.10" color="8" />
+    <graphic id="642" GraphicType="Line" BoundingBox="1438.29 221.30 1442.50 224.00" LineWidth="1.10" color="8" />
+    <t id="643" p="1447.50 227.00" Justification="Left" color="8" MoleculeStudioGuideWidth="117.5">
+      <s font="4" size="9.3" face="0" color="8">选择候选结构</s>
+    </t>
+    <t id="644" p="1338.00 251.90" Justification="Left" color="5">
+      <s font="3" size="13" face="1" color="5">C₃H₆</s>
+    </t>
+    <graphic id="645" GraphicType="Line" BoundingBox="1399.00 247.90 1430.00 247.90" LineWidth="1.10" color="5" />
+    <graphic id="646" GraphicType="Line" BoundingBox="1425.79 250.60 1430.00 247.90" LineWidth="1.10" color="5" />
+    <graphic id="647" GraphicType="Line" BoundingBox="1425.79 245.20 1430.00 247.90" LineWidth="1.10" color="5" />
+    <fragment id="648">
+      <n id="649" p="1443.00 251.90" />
+      <n id="650" p="1455.00 243.90" />
+      <n id="651" p="1467.00 251.90" />
+      <b id="652" B="649" E="650" />
+      <b id="653" B="650" E="651" Order="2" />
+    </fragment>
+    <fragment id="654">
+      <n id="655" p="1497.65 247.90" />
+      <n id="656" p="1507.18 242.40" />
+      <n id="657" p="1507.18 253.40" />
+      <b id="658" B="655" E="656" />
+      <b id="659" B="656" E="657" />
+      <b id="660" B="657" E="655" />
+    </fragment>
+    <t id="661" p="1528.00 251.90" Justification="Left" color="4">
+      <s font="4" size="12" face="0" color="4">…</s>
+    </t>
+    <graphic id="662" GraphicType="Line" BoundingBox="822.00 273.00 1067.00 273.00" LineWidth="0.65" color="7" />
+    <graphic id="663" GraphicType="Line" BoundingBox="822.00 273.00 853.00 273.00" LineWidth="1.60" color="6" />
+    <t id="664" p="826.00 290.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">自定义官能团</s>
+    </t>
+    <t id="665" p="826.00 306.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">框选完整基团和一个末端 R，在模板中保存。</s>
+    </t>
+    <fragment id="666">
+      <n id="667" p="857.00 330.90" NodeType="Nickname">
+        <t id="668">
+          <s font="3" size="12">R</s>
+        </t>
+      </n>
+      <n id="669" p="870.00 323.90" Element="8" />
+      <n id="670" p="884.00 330.90" />
+      <n id="671" p="897.00 323.90" />
+      <b id="672" B="667" E="669" />
+      <b id="673" B="669" E="670" />
+      <b id="674" B="670" E="671" />
+    </fragment>
+    <graphic id="675" GraphicType="Line" BoundingBox="927.00 326.90 962.00 326.90" LineWidth="1.10" color="5" />
+    <graphic id="676" GraphicType="Line" BoundingBox="957.79 329.60 962.00 326.90" LineWidth="1.10" color="5" />
+    <graphic id="677" GraphicType="Line" BoundingBox="957.79 324.20 962.00 326.90" LineWidth="1.10" color="5" />
+    <t id="678" p="984.00 330.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">MyOEt</s>
+    </t>
+    <graphic id="679" GraphicType="Line" BoundingBox="1074.00 273.00 1319.00 273.00" LineWidth="0.65" color="7" />
+    <graphic id="680" GraphicType="Line" BoundingBox="1074.00 273.00 1105.00 273.00" LineWidth="1.60" color="5" />
+    <t id="681" p="1078.00 290.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">收起或展开重复结构</s>
+    </t>
+    <t id="682" p="1078.00 306.00" Justification="Left" color="8" MoleculeStudioGuideWidth="103.5">
+      <s font="4" size="9.3" face="0" color="8">框选</s>
+    </t>
+    <graphic id="683" GraphicType="Line" BoundingBox="1183.50 303.00 1190.50 303.00" LineWidth="1.10" color="8" />
+    <graphic id="684" GraphicType="Line" BoundingBox="1186.29 305.70 1190.50 303.00" LineWidth="1.10" color="8" />
+    <graphic id="685" GraphicType="Line" BoundingBox="1186.29 300.30 1190.50 303.00" LineWidth="1.10" color="8" />
+    <t id="686" p="1195.50 306.00" Justification="Left" color="8" MoleculeStudioGuideWidth="117.5">
+      <s font="4" size="9.3" face="0" color="8">收起或展开重复结构</s>
+    </t>
+    <fragment id="687">
+      <n id="688" p="1101.00 330.90" />
+      <n id="689" p="1111.00 323.90" />
+      <n id="690" p="1121.00 330.90" />
+      <n id="691" p="1131.00 323.90" />
+      <n id="692" p="1141.00 330.90" />
+      <n id="693" p="1151.00 323.90" />
+      <n id="694" p="1161.00 330.90" />
+      <b id="695" B="688" E="689" />
+      <b id="696" B="689" E="690" />
+      <b id="697" B="690" E="691" />
+      <b id="698" B="691" E="692" />
+      <b id="699" B="692" E="693" />
+      <b id="700" B="693" E="694" />
+    </fragment>
+    <graphic id="701" GraphicType="Line" BoundingBox="1179.00 326.90 1214.00 326.90" LineWidth="1.10" color="5" />
+    <graphic id="702" GraphicType="Line" BoundingBox="1209.79 329.60 1214.00 326.90" LineWidth="1.10" color="5" />
+    <graphic id="703" GraphicType="Line" BoundingBox="1209.79 324.20 1214.00 326.90" LineWidth="1.10" color="5" />
+    <t id="704" p="1236.00 330.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">(CH₂)ₙ</s>
+    </t>
+    <graphic id="705" GraphicType="Line" BoundingBox="1326.00 273.00 1571.00 273.00" LineWidth="0.65" color="7" />
+    <graphic id="706" GraphicType="Line" BoundingBox="1326.00 273.00 1357.00 273.00" LineWidth="1.60" color="5" />
+    <t id="707" p="1330.00 290.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">更多环</s>
+    </t>
+    <t id="708" p="1330.00 306.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="709" GraphicType="Line" BoundingBox="1396.33 303.00 1403.33 303.00" LineWidth="1.10" color="8" />
+    <graphic id="710" GraphicType="Line" BoundingBox="1399.12 305.70 1403.33 303.00" LineWidth="1.10" color="8" />
+    <graphic id="711" GraphicType="Line" BoundingBox="1399.12 300.30 1403.33 303.00" LineWidth="1.10" color="8" />
+    <t id="712" p="1408.33 306.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">更多环</s>
+    </t>
+    <graphic id="713" GraphicType="Line" BoundingBox="1474.67 303.00 1481.67 303.00" LineWidth="1.10" color="8" />
+    <graphic id="714" GraphicType="Line" BoundingBox="1477.46 305.70 1481.67 303.00" LineWidth="1.10" color="8" />
+    <graphic id="715" GraphicType="Line" BoundingBox="1477.46 300.30 1481.67 303.00" LineWidth="1.10" color="8" />
+    <t id="716" p="1486.67 306.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">点击画布</s>
+    </t>
+    <fragment id="717">
+      <n id="718" p="1351.65 326.90" />
+      <n id="719" p="1361.18 321.40" />
+      <n id="720" p="1361.18 332.40" />
+      <b id="721" B="718" E="719" />
+      <b id="722" B="719" E="720" />
+      <b id="723" B="720" E="718" />
+    </fragment>
+    <fragment id="724">
+      <n id="725" p="1389.22 326.90" />
+      <n id="726" p="1397.00 319.12" />
+      <n id="727" p="1404.78 326.90" />
+      <n id="728" p="1397.00 334.68" />
+      <b id="729" B="725" E="726" />
+      <b id="730" B="726" E="727" />
+      <b id="731" B="727" E="728" />
+      <b id="732" B="728" E="725" />
+    </fragment>
+    <fragment id="733">
+      <n id="734" p="1426.64 326.90" />
+      <n id="735" p="1433.11 318.00" />
+      <n id="736" p="1443.57 321.40" />
+      <n id="737" p="1443.57 332.40" />
+      <n id="738" p="1433.11 335.80" />
+      <b id="739" B="734" E="735" />
+      <b id="740" B="735" E="736" />
+      <b id="741" B="736" E="737" />
+      <b id="742" B="737" E="738" />
+      <b id="743" B="738" E="734" />
+    </fragment>
+    <fragment id="744">
+      <n id="745" p="1464.00 326.90" />
+      <n id="746" p="1469.50 317.37" />
+      <n id="747" p="1480.50 317.37" />
+      <n id="748" p="1486.00 326.90" />
+      <n id="749" p="1480.50 336.43" />
+      <n id="750" p="1469.50 336.43" />
+      <b id="751" B="745" E="746" />
+      <b id="752" B="746" E="747" />
+      <b id="753" B="747" E="748" />
+      <b id="754" B="748" E="749" />
+      <b id="755" B="749" E="750" />
+      <b id="756" B="750" E="745" />
+    </fragment>
+    <fragment id="757">
+      <n id="758" p="1501.32 326.90" />
+      <n id="759" p="1506.10 316.99" />
+      <n id="760" p="1516.82 314.54" />
+      <n id="761" p="1525.42 321.40" />
+      <n id="762" p="1525.42 332.40" />
+      <n id="763" p="1516.82 339.26" />
+      <n id="764" p="1506.10 336.81" />
+      <b id="765" B="758" E="759" />
+      <b id="766" B="759" E="760" />
+      <b id="767" B="760" E="761" />
+      <b id="768" B="761" E="762" />
+      <b id="769" B="762" E="763" />
+      <b id="770" B="763" E="764" />
+      <b id="771" B="764" E="758" />
+    </fragment>
+    <graphic id="772" GraphicType="Line" BoundingBox="822.00 352.00 1067.00 352.00" LineWidth="0.65" color="7" />
+    <graphic id="773" GraphicType="Line" BoundingBox="822.00 352.00 853.00 352.00" LineWidth="1.60" color="5" />
+    <t id="774" p="826.00 369.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">椅式环己烷</s>
+    </t>
+    <t id="775" p="826.00 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="103.5">
+      <s font="4" size="9.3" face="0" color="8">长按</s>
+    </t>
+    <graphic id="776" GraphicType="Line" BoundingBox="931.50 382.00 938.50 382.00" LineWidth="1.10" color="8" />
+    <graphic id="777" GraphicType="Line" BoundingBox="934.29 384.70 938.50 382.00" LineWidth="1.10" color="8" />
+    <graphic id="778" GraphicType="Line" BoundingBox="934.29 379.30 938.50 382.00" LineWidth="1.10" color="8" />
+    <t id="779" p="943.50 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="117.5">
+      <s font="4" size="9.3" face="0" color="8">椅式环己烷 Ⅱ</s>
+    </t>
+    <fragment id="780">
+      <n id="781" p="848.00 404.90" />
+      <n id="782" p="861.00 396.90" />
+      <n id="783" p="873.00 401.90" />
+      <n id="784" p="904.00 394.90" />
+      <n id="785" p="890.00 409.90" />
+      <n id="786" p="871.00 409.90" />
+      <b id="787" B="781" E="782" />
+      <b id="788" B="782" E="783" />
+      <b id="789" B="783" E="784" />
+      <b id="790" B="784" E="785" />
+      <b id="791" B="785" E="786" />
+      <b id="792" B="786" E="781" />
+    </fragment>
+    <fragment id="793">
+      <n id="794" p="968.00 406.90" />
+      <n id="795" p="981.00 414.90" />
+      <n id="796" p="993.00 409.90" />
+      <n id="797" p="1024.00 416.90" />
+      <n id="798" p="1010.00 401.90" />
+      <n id="799" p="991.00 401.90" />
+      <b id="800" B="794" E="795" />
+      <b id="801" B="795" E="796" />
+      <b id="802" B="796" E="797" />
+      <b id="803" B="797" E="798" />
+      <b id="804" B="798" E="799" />
+      <b id="805" B="799" E="794" />
+    </fragment>
+    <graphic id="806" GraphicType="Line" BoundingBox="923.00 405.90 954.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="807" GraphicType="Line" BoundingBox="949.79 408.60 954.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="808" GraphicType="Line" BoundingBox="949.79 403.20 954.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="809" GraphicType="Line" BoundingBox="1074.00 352.00 1319.00 352.00" LineWidth="0.65" color="7" />
+    <graphic id="810" GraphicType="Line" BoundingBox="1074.00 352.00 1105.00 352.00" LineWidth="1.60" color="6" />
+    <t id="811" p="1078.00 369.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">常见无机试剂</s>
+    </t>
+    <t id="812" p="1078.00 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="813" GraphicType="Line" BoundingBox="1144.33 382.00 1151.33 382.00" LineWidth="1.10" color="8" />
+    <graphic id="814" GraphicType="Line" BoundingBox="1147.12 384.70 1151.33 382.00" LineWidth="1.10" color="8" />
+    <graphic id="815" GraphicType="Line" BoundingBox="1147.12 379.30 1151.33 382.00" LineWidth="1.10" color="8" />
+    <t id="816" p="1156.33 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">常见无机试剂</s>
+    </t>
+    <graphic id="817" GraphicType="Line" BoundingBox="1222.67 382.00 1229.67 382.00" LineWidth="1.10" color="8" />
+    <graphic id="818" GraphicType="Line" BoundingBox="1225.46 384.70 1229.67 382.00" LineWidth="1.10" color="8" />
+    <graphic id="819" GraphicType="Line" BoundingBox="1225.46 379.30 1229.67 382.00" LineWidth="1.10" color="8" />
+    <t id="820" p="1234.67 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">NaCl</s>
+    </t>
+    <t id="821" p="1110.00 409.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">NaCl</s>
+    </t>
+    <graphic id="822" GraphicType="Line" BoundingBox="1179.00 405.90 1214.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="823" GraphicType="Line" BoundingBox="1209.79 408.60 1214.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="824" GraphicType="Line" BoundingBox="1209.79 403.20 1214.00 405.90" LineWidth="1.10" color="5" />
+    <t id="825" p="1236.00 409.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">Na⁺  Cl⁻</s>
+    </t>
+    <graphic id="826" GraphicType="Line" BoundingBox="1326.00 352.00 1571.00 352.00" LineWidth="0.65" color="7" />
+    <graphic id="827" GraphicType="Line" BoundingBox="1326.00 352.00 1357.00 352.00" LineWidth="1.60" color="6" />
+    <t id="828" p="1330.00 369.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">常见有机合成试剂</s>
+    </t>
+    <t id="829" p="1330.00 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="830" GraphicType="Line" BoundingBox="1396.33 382.00 1403.33 382.00" LineWidth="1.10" color="8" />
+    <graphic id="831" GraphicType="Line" BoundingBox="1399.12 384.70 1403.33 382.00" LineWidth="1.10" color="8" />
+    <graphic id="832" GraphicType="Line" BoundingBox="1399.12 379.30 1403.33 382.00" LineWidth="1.10" color="8" />
+    <t id="833" p="1408.33 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="8.09" face="0" color="8">常见有机合成试剂</s>
+    </t>
+    <graphic id="834" GraphicType="Line" BoundingBox="1474.67 382.00 1481.67 382.00" LineWidth="1.10" color="8" />
+    <graphic id="835" GraphicType="Line" BoundingBox="1477.46 384.70 1481.67 382.00" LineWidth="1.10" color="8" />
+    <graphic id="836" GraphicType="Line" BoundingBox="1477.46 379.30 1481.67 382.00" LineWidth="1.10" color="8" />
+    <t id="837" p="1486.67 385.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">Et3N</s>
+    </t>
+    <t id="838" p="1362.00 409.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">Et₃N</s>
+    </t>
+    <graphic id="839" GraphicType="Line" BoundingBox="1431.00 405.90 1466.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="840" GraphicType="Line" BoundingBox="1461.79 408.60 1466.00 405.90" LineWidth="1.10" color="5" />
+    <graphic id="841" GraphicType="Line" BoundingBox="1461.79 403.20 1466.00 405.90" LineWidth="1.10" color="5" />
+    <fragment id="842">
+      <n id="843" p="1509.00 405.90" Element="7" />
+      <n id="844" p="1509.00 416.90" />
+      <n id="845" p="1503.85 426.02" />
+      <n id="846" p="1499.47 400.40" />
+      <n id="847" p="1494.15 391.38" />
+      <n id="848" p="1518.53 400.40" />
+      <n id="849" p="1529.00 400.30" />
+      <b id="850" B="843" E="844" />
+      <b id="851" B="844" E="845" />
+      <b id="852" B="843" E="846" />
+      <b id="853" B="846" E="847" />
+      <b id="854" B="843" E="848" />
+      <b id="855" B="848" E="849" />
+    </fragment>
+    <graphic id="856" GraphicType="Line" BoundingBox="822.00 431.00 1067.00 431.00" LineWidth="0.65" color="7" />
+    <graphic id="857" GraphicType="Line" BoundingBox="822.00 431.00 853.00 431.00" LineWidth="1.60" color="6" />
+    <t id="858" p="826.00 448.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">常见离子</s>
+    </t>
+    <t id="859" p="826.00 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理绘制</s>
+    </t>
+    <graphic id="860" GraphicType="Line" BoundingBox="892.33 461.00 899.33 461.00" LineWidth="1.10" color="8" />
+    <graphic id="861" GraphicType="Line" BoundingBox="895.12 463.70 899.33 461.00" LineWidth="1.10" color="8" />
+    <graphic id="862" GraphicType="Line" BoundingBox="895.12 458.30 899.33 461.00" LineWidth="1.10" color="8" />
+    <t id="863" p="904.33 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">常见离子</s>
+    </t>
+    <graphic id="864" GraphicType="Line" BoundingBox="970.67 461.00 977.67 461.00" LineWidth="1.10" color="8" />
+    <graphic id="865" GraphicType="Line" BoundingBox="973.46 463.70 977.67 461.00" LineWidth="1.10" color="8" />
+    <graphic id="866" GraphicType="Line" BoundingBox="973.46 458.30 977.67 461.00" LineWidth="1.10" color="8" />
+    <t id="867" p="982.67 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">Na⁺</s>
+    </t>
+    <t id="868" p="858.00 488.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">Na⁺</s>
+    </t>
+    <graphic id="869" GraphicType="Line" BoundingBox="927.00 484.90 962.00 484.90" LineWidth="1.10" color="5" />
+    <graphic id="870" GraphicType="Line" BoundingBox="957.79 487.60 962.00 484.90" LineWidth="1.10" color="5" />
+    <graphic id="871" GraphicType="Line" BoundingBox="957.79 482.20 962.00 484.90" LineWidth="1.10" color="5" />
+    <fragment id="872">
+      <n id="873" p="1005.00 484.90" Element="11" Charge="1" />
+    </fragment>
+    <graphic id="874" GraphicType="Line" BoundingBox="1074.00 431.00 1319.00 431.00" LineWidth="0.65" color="7" />
+    <graphic id="875" GraphicType="Line" BoundingBox="1074.00 431.00 1105.00 431.00" LineWidth="1.60" color="5" />
+    <t id="876" p="1078.00 448.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">我的模板</s>
+    </t>
+    <t id="877" p="1078.00 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">框选</s>
+    </t>
+    <graphic id="878" GraphicType="Line" BoundingBox="1144.33 461.00 1151.33 461.00" LineWidth="1.10" color="8" />
+    <graphic id="879" GraphicType="Line" BoundingBox="1147.12 463.70 1151.33 461.00" LineWidth="1.10" color="8" />
+    <graphic id="880" GraphicType="Line" BoundingBox="1147.12 458.30 1151.33 461.00" LineWidth="1.10" color="8" />
+    <t id="881" p="1156.33 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.24" face="0" color="8">添加自定义模板</s>
+    </t>
+    <graphic id="882" GraphicType="Line" BoundingBox="1222.67 461.00 1229.67 461.00" LineWidth="1.10" color="8" />
+    <graphic id="883" GraphicType="Line" BoundingBox="1225.46 463.70 1229.67 461.00" LineWidth="1.10" color="8" />
+    <graphic id="884" GraphicType="Line" BoundingBox="1225.46 458.30 1229.67 461.00" LineWidth="1.10" color="8" />
+    <t id="885" p="1234.67 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">我的模板</s>
+    </t>
+    <graphic id="886" GraphicType="Line" BoundingBox="1098.00 470.90 1168.00 470.90" LineWidth="0.70" color="6" />
+    <graphic id="887" GraphicType="Line" BoundingBox="1168.00 470.90 1168.00 498.90" LineWidth="0.70" color="6" />
+    <graphic id="888" GraphicType="Line" BoundingBox="1168.00 498.90 1098.00 498.90" LineWidth="0.70" color="6" />
+    <graphic id="889" GraphicType="Line" BoundingBox="1098.00 498.90 1098.00 470.90" LineWidth="0.70" color="6" />
+    <fragment id="890">
+      <n id="891" p="1122.64 484.90" />
+      <n id="892" p="1129.11 476.00" />
+      <n id="893" p="1139.57 479.40" />
+      <n id="894" p="1139.57 490.40" />
+      <n id="895" p="1129.11 493.80" />
+      <b id="896" B="891" E="892" />
+      <b id="897" B="892" E="893" />
+      <b id="898" B="893" E="894" />
+      <b id="899" B="894" E="895" />
+      <b id="900" B="895" E="891" />
+    </fragment>
+    <graphic id="901" GraphicType="Line" BoundingBox="1182.00 484.90 1209.00 484.90" LineWidth="1.10" color="5" />
+    <graphic id="902" GraphicType="Line" BoundingBox="1204.79 487.60 1209.00 484.90" LineWidth="1.10" color="5" />
+    <graphic id="903" GraphicType="Line" BoundingBox="1204.79 482.20 1209.00 484.90" LineWidth="1.10" color="5" />
+    <fragment id="904">
+      <n id="905" p="1246.64 484.90" />
+      <n id="906" p="1253.11 476.00" />
+      <n id="907" p="1263.57 479.40" />
+      <n id="908" p="1263.57 490.40" />
+      <n id="909" p="1253.11 493.80" />
+      <b id="910" B="905" E="906" />
+      <b id="911" B="906" E="907" />
+      <b id="912" B="907" E="908" />
+      <b id="913" B="908" E="909" />
+      <b id="914" B="909" E="905" />
+    </fragment>
+    <graphic id="915" GraphicType="Line" BoundingBox="1326.00 431.00 1571.00 431.00" LineWidth="0.65" color="7" />
+    <graphic id="916" GraphicType="Line" BoundingBox="1326.00 431.00 1357.00 431.00" LineWidth="1.60" color="5" />
+    <t id="917" p="1330.00 448.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">导入模板文件</s>
+    </t>
+    <t id="918" p="1330.00 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="103.5">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="919" GraphicType="Line" BoundingBox="1435.50 461.00 1442.50 461.00" LineWidth="1.10" color="8" />
+    <graphic id="920" GraphicType="Line" BoundingBox="1438.29 463.70 1442.50 461.00" LineWidth="1.10" color="8" />
+    <graphic id="921" GraphicType="Line" BoundingBox="1438.29 458.30 1442.50 461.00" LineWidth="1.10" color="8" />
+    <t id="922" p="1447.50 464.00" Justification="Left" color="8" MoleculeStudioGuideWidth="117.5">
+      <s font="4" size="9.3" face="0" color="8">导入模板文件</s>
+    </t>
+    <t id="923" p="1362.00 488.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="9.79" face="1" color="5">*.mstemplate</s>
+    </t>
+    <graphic id="924" GraphicType="Line" BoundingBox="1431.00 484.90 1466.00 484.90" LineWidth="1.10" color="5" />
+    <graphic id="925" GraphicType="Line" BoundingBox="1461.79 487.60 1466.00 484.90" LineWidth="1.10" color="5" />
+    <graphic id="926" GraphicType="Line" BoundingBox="1461.79 482.20 1466.00 484.90" LineWidth="1.10" color="5" />
+    <fragment id="927">
+      <n id="928" p="1498.00 484.90" />
+      <n id="929" p="1503.50 475.37" />
+      <n id="930" p="1514.50 475.37" />
+      <n id="931" p="1520.00 484.90" />
+      <n id="932" p="1514.50 494.43" />
+      <n id="933" p="1503.50 494.43" />
+      <b id="934" B="928" E="929" />
+      <b id="935" B="929" E="930" />
+      <b id="936" B="930" E="931" />
+      <b id="937" B="931" E="932" />
+      <b id="938" B="932" E="933" />
+      <b id="939" B="933" E="928" />
+    </fragment>
+    <t id="940" p="823.00 531.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
+      <s font="4" size="9" face="0" color="8">设置中的基团补齐可搜索缩写，也可逐项启用或停用。</s>
+    </t>
+    <t id="941" p="23.00 569.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">MoleculeStudio</s>
+    </t>
+    <t id="942" p="474.00 569.00" Justification="Left" color="8">
+      <s font="3" size="11" face="0" color="8">3 / 4</s>
+    </t>
+    <t id="1706" p="524.00 569.00" Justification="Left" color="5">
+      <s font="3" size="11" face="0" color="5">https://github.com/chaobada10086/MoleculeStudio</s>
+    </t>
+    <graphic id="943" GraphicType="Line" BoundingBox="22.00 578.00 778.00 578.00" LineWidth="1.20" color="5" />
+    <t id="944" p="23.00 603.00" Justification="Left" color="4" MoleculeStudioGuideWidth="745">
+      <s font="4" size="19" face="1" color="4">AI 与结构导入</s>
+    </t>
+    <t id="945" p="23.00 627.00" Justification="Left" color="10" MoleculeStudioGuideWidth="126">
+      <s font="4" size="10.5" face="1" color="10">AI 绘图工作台</s>
+    </t>
+    <graphic id="946" GraphicType="Line" BoundingBox="168.00 622.00 776.00 622.00" LineWidth="0.65" color="10" />
+    <graphic id="947" GraphicType="Line" BoundingBox="23.00 635.00 268.00 635.00" LineWidth="0.65" color="7" />
+    <graphic id="948" GraphicType="Line" BoundingBox="23.00 635.00 54.00 635.00" LineWidth="1.60" color="10" />
+    <t id="949" p="27.00 652.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">开始 AI 绘图</s>
+    </t>
+    <t id="950" p="27.00 668.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">配置 API，输入绘图要求，再点击发送并绘制。</s>
+    </t>
+    <t id="951" p="59.00 692.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="4" size="10.17" face="1" color="5">画一个环己醇</s>
+    </t>
+    <graphic id="952" GraphicType="Line" BoundingBox="128.00 688.90 163.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="953" GraphicType="Line" BoundingBox="158.79 691.60 163.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="954" GraphicType="Line" BoundingBox="158.79 686.20 163.00 688.90" LineWidth="1.10" color="5" />
+    <fragment id="955">
+      <n id="956" p="193.00 688.90" />
+      <n id="957" p="199.50 677.64" />
+      <n id="958" p="212.50 677.64" />
+      <n id="959" p="219.00 688.90" />
+      <n id="960" p="212.50 700.16" />
+      <n id="961" p="199.50 700.16" />
+      <n id="962" p="232.00 688.90" Element="8" />
+      <b id="963" B="956" E="957" />
+      <b id="964" B="957" E="958" />
+      <b id="965" B="958" E="959" />
+      <b id="966" B="959" E="960" />
+      <b id="967" B="960" E="961" />
+      <b id="968" B="961" E="956" />
+      <b id="969" B="959" E="962" />
+    </fragment>
+    <graphic id="970" GraphicType="Line" BoundingBox="275.00 635.00 520.00 635.00" LineWidth="0.65" color="7" />
+    <graphic id="971" GraphicType="Line" BoundingBox="275.00 635.00 306.00 635.00" LineWidth="1.60" color="10" />
+    <t id="972" p="279.00 652.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">粘贴图片</s>
+    </t>
+    <t id="973" p="279.00 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">AI</s>
+    </t>
+    <graphic id="974" GraphicType="Line" BoundingBox="345.33 665.00 352.33 665.00" LineWidth="1.10" color="8" />
+    <graphic id="975" GraphicType="Line" BoundingBox="348.12 667.70 352.33 665.00" LineWidth="1.10" color="8" />
+    <graphic id="976" GraphicType="Line" BoundingBox="348.12 662.30 352.33 665.00" LineWidth="1.10" color="8" />
+    <t id="977" p="357.33 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">粘贴图片</s>
+    </t>
+    <graphic id="978" GraphicType="Line" BoundingBox="423.67 665.00 430.67 665.00" LineWidth="1.10" color="8" />
+    <graphic id="979" GraphicType="Line" BoundingBox="426.46 667.70 430.67 665.00" LineWidth="1.10" color="8" />
+    <graphic id="980" GraphicType="Line" BoundingBox="426.46 662.30 430.67 665.00" LineWidth="1.10" color="8" />
+    <t id="981" p="435.67 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">发送并绘制</s>
+    </t>
+    <graphic id="982" GraphicType="Line" BoundingBox="290.00 674.90 368.00 674.90" LineWidth="0.70" color="8" />
+    <graphic id="983" GraphicType="Line" BoundingBox="368.00 674.90 368.00 704.90" LineWidth="0.70" color="8" />
+    <graphic id="984" GraphicType="Line" BoundingBox="368.00 704.90 290.00 704.90" LineWidth="0.70" color="8" />
+    <graphic id="985" GraphicType="Line" BoundingBox="290.00 704.90 290.00 674.90" LineWidth="0.70" color="8" />
+    <fragment id="986">
+      <n id="987" p="318.00 688.90" />
+      <n id="988" p="323.50 679.37" />
+      <n id="989" p="334.50 679.37" />
+      <n id="990" p="340.00 688.90" />
+      <n id="991" p="334.50 698.43" />
+      <n id="992" p="323.50 698.43" />
+      <b id="993" B="987" E="988" Order="2" />
+      <b id="994" B="988" E="989" />
+      <b id="995" B="989" E="990" Order="2" />
+      <b id="996" B="990" E="991" />
+      <b id="997" B="991" E="992" Order="2" />
+      <b id="998" B="992" E="987" />
+    </fragment>
+    <graphic id="999" GraphicType="Line" BoundingBox="383.00 688.90 407.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1000" GraphicType="Line" BoundingBox="402.79 691.60 407.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1001" GraphicType="Line" BoundingBox="402.79 686.20 407.00 688.90" LineWidth="1.10" color="5" />
+    <fragment id="1002">
+      <n id="1003" p="442.00 688.90" />
+      <n id="1004" p="447.50 679.37" />
+      <n id="1005" p="458.50 679.37" />
+      <n id="1006" p="464.00 688.90" />
+      <n id="1007" p="458.50 698.43" />
+      <n id="1008" p="447.50 698.43" />
+      <b id="1009" B="1003" E="1004" Order="2" />
+      <b id="1010" B="1004" E="1005" />
+      <b id="1011" B="1005" E="1006" Order="2" />
+      <b id="1012" B="1006" E="1007" />
+      <b id="1013" B="1007" E="1008" Order="2" />
+      <b id="1014" B="1008" E="1003" />
+    </fragment>
+    <graphic id="1015" GraphicType="Line" BoundingBox="527.00 635.00 772.00 635.00" LineWidth="0.65" color="7" />
+    <graphic id="1016" GraphicType="Line" BoundingBox="527.00 635.00 558.00 635.00" LineWidth="1.60" color="10" />
+    <t id="1017" p="531.00 652.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">AI 设置</s>
+    </t>
+    <t id="1018" p="531.00 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">设置</s>
+    </t>
+    <graphic id="1019" GraphicType="Line" BoundingBox="597.33 665.00 604.33 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1020" GraphicType="Line" BoundingBox="600.12 667.70 604.33 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1021" GraphicType="Line" BoundingBox="600.12 662.30 604.33 665.00" LineWidth="1.10" color="8" />
+    <t id="1022" p="609.33 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">AI 与 API</s>
+    </t>
+    <graphic id="1023" GraphicType="Line" BoundingBox="675.67 665.00 682.67 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1024" GraphicType="Line" BoundingBox="678.46 667.70 682.67 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1025" GraphicType="Line" BoundingBox="678.46 662.30 682.67 665.00" LineWidth="1.10" color="8" />
+    <t id="1026" p="687.67 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">测试连接</s>
+    </t>
+    <t id="1027" p="563.00 692.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">API</s>
+    </t>
+    <graphic id="1028" GraphicType="Line" BoundingBox="632.00 688.90 667.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1029" GraphicType="Line" BoundingBox="662.79 691.60 667.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1030" GraphicType="Line" BoundingBox="662.79 686.20 667.00 688.90" LineWidth="1.10" color="5" />
+    <t id="1031" p="689.00 692.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">✓</s>
+    </t>
+    <t id="1032" p="23.00 726.00" Justification="Left" color="5" MoleculeStudioGuideWidth="126">
+      <s font="4" size="10.5" face="1" color="5">结构与外部工具</s>
+    </t>
+    <graphic id="1033" GraphicType="Line" BoundingBox="168.00 721.00 776.00 721.00" LineWidth="0.65" color="5" />
+    <graphic id="1034" GraphicType="Line" BoundingBox="23.00 734.00 268.00 734.00" LineWidth="0.65" color="7" />
+    <graphic id="1035" GraphicType="Line" BoundingBox="23.00 734.00 54.00 734.00" LineWidth="1.60" color="5" />
+    <t id="1036" p="27.00 751.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">接入 MCP</s>
+    </t>
+    <t id="1037" p="27.00 767.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">AI</s>
+    </t>
+    <graphic id="1038" GraphicType="Line" BoundingBox="93.33 764.00 100.33 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1039" GraphicType="Line" BoundingBox="96.12 766.70 100.33 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1040" GraphicType="Line" BoundingBox="96.12 761.30 100.33 764.00" LineWidth="1.10" color="8" />
+    <t id="1041" p="105.33 767.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">接入 MCP</s>
+    </t>
+    <graphic id="1042" GraphicType="Line" BoundingBox="171.67 764.00 178.67 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1043" GraphicType="Line" BoundingBox="174.46 766.70 178.67 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1044" GraphicType="Line" BoundingBox="174.46 761.30 178.67 764.00" LineWidth="1.10" color="8" />
+    <t id="1045" p="183.67 767.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">复制</s>
+    </t>
+    <t id="1046" p="59.00 791.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">MCP</s>
+    </t>
+    <graphic id="1047" GraphicType="Line" BoundingBox="128.00 787.90 163.00 787.90" LineWidth="1.10" color="5" />
+    <graphic id="1048" GraphicType="Line" BoundingBox="158.79 790.60 163.00 787.90" LineWidth="1.10" color="5" />
+    <graphic id="1049" GraphicType="Line" BoundingBox="158.79 785.20 163.00 787.90" LineWidth="1.10" color="5" />
+    <t id="1050" p="185.00 791.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">AI</s>
+    </t>
+    <graphic id="1051" GraphicType="Line" BoundingBox="275.00 734.00 520.00 734.00" LineWidth="0.65" color="7" />
+    <graphic id="1052" GraphicType="Line" BoundingBox="275.00 734.00 306.00 734.00" LineWidth="1.60" color="5" />
+    <t id="1053" p="279.00 751.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">图片转结构</s>
+    </t>
+    <t id="1054" p="279.00 767.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">打开结构图片，检查识别结果，再插入画布。</s>
+    </t>
+    <graphic id="1055" GraphicType="Line" BoundingBox="290.00 773.90 368.00 773.90" LineWidth="0.70" color="8" />
+    <graphic id="1056" GraphicType="Line" BoundingBox="368.00 773.90 368.00 803.90" LineWidth="0.70" color="8" />
+    <graphic id="1057" GraphicType="Line" BoundingBox="368.00 803.90 290.00 803.90" LineWidth="0.70" color="8" />
+    <graphic id="1058" GraphicType="Line" BoundingBox="290.00 803.90 290.00 773.90" LineWidth="0.70" color="8" />
+    <fragment id="1059">
+      <n id="1060" p="318.00 787.90" />
+      <n id="1061" p="323.50 778.37" />
+      <n id="1062" p="334.50 778.37" />
+      <n id="1063" p="340.00 787.90" />
+      <n id="1064" p="334.50 797.43" />
+      <n id="1065" p="323.50 797.43" />
+      <b id="1066" B="1060" E="1061" Order="2" />
+      <b id="1067" B="1061" E="1062" />
+      <b id="1068" B="1062" E="1063" Order="2" />
+      <b id="1069" B="1063" E="1064" />
+      <b id="1070" B="1064" E="1065" Order="2" />
+      <b id="1071" B="1065" E="1060" />
+    </fragment>
+    <graphic id="1072" GraphicType="Line" BoundingBox="383.00 787.90 407.00 787.90" LineWidth="1.10" color="5" />
+    <graphic id="1073" GraphicType="Line" BoundingBox="402.79 790.60 407.00 787.90" LineWidth="1.10" color="5" />
+    <graphic id="1074" GraphicType="Line" BoundingBox="402.79 785.20 407.00 787.90" LineWidth="1.10" color="5" />
+    <fragment id="1075">
+      <n id="1076" p="442.00 787.90" />
+      <n id="1077" p="447.50 778.37" />
+      <n id="1078" p="458.50 778.37" />
+      <n id="1079" p="464.00 787.90" />
+      <n id="1080" p="458.50 797.43" />
+      <n id="1081" p="447.50 797.43" />
+      <b id="1082" B="1076" E="1077" Order="2" />
+      <b id="1083" B="1077" E="1078" />
+      <b id="1084" B="1078" E="1079" Order="2" />
+      <b id="1085" B="1079" E="1080" />
+      <b id="1086" B="1080" E="1081" Order="2" />
+      <b id="1087" B="1081" E="1076" />
+    </fragment>
+    <graphic id="1088" GraphicType="Line" BoundingBox="527.00 734.00 772.00 734.00" LineWidth="0.65" color="7" />
+    <graphic id="1089" GraphicType="Line" BoundingBox="527.00 734.00 558.00 734.00" LineWidth="1.60" color="5" />
+    <t id="1090" p="531.00 751.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">文献结构识别</s>
+    </t>
+    <t id="1091" p="531.00 767.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">PDF</s>
+    </t>
+    <graphic id="1092" GraphicType="Line" BoundingBox="597.33 764.00 604.33 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1093" GraphicType="Line" BoundingBox="600.12 766.70 604.33 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1094" GraphicType="Line" BoundingBox="600.12 761.30 604.33 764.00" LineWidth="1.10" color="8" />
+    <t id="1095" p="609.33 767.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">框选</s>
+    </t>
+    <graphic id="1096" GraphicType="Line" BoundingBox="675.67 764.00 682.67 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1097" GraphicType="Line" BoundingBox="678.46 766.70 682.67 764.00" LineWidth="1.10" color="8" />
+    <graphic id="1098" GraphicType="Line" BoundingBox="678.46 761.30 682.67 764.00" LineWidth="1.10" color="8" />
+    <t id="1099" p="687.67 767.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">矢量识别</s>
+    </t>
+    <t id="1100" p="563.00 791.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">PDF</s>
+    </t>
+    <graphic id="1101" GraphicType="Line" BoundingBox="632.00 787.90 667.00 787.90" LineWidth="1.10" color="5" />
+    <graphic id="1102" GraphicType="Line" BoundingBox="662.79 790.60 667.00 787.90" LineWidth="1.10" color="5" />
+    <graphic id="1103" GraphicType="Line" BoundingBox="662.79 785.20 667.00 787.90" LineWidth="1.10" color="5" />
+    <fragment id="1104">
+      <n id="1105" p="699.00 787.90" />
+      <n id="1106" p="704.50 778.37" />
+      <n id="1107" p="715.50 778.37" />
+      <n id="1108" p="721.00 787.90" />
+      <n id="1109" p="715.50 797.43" />
+      <n id="1110" p="704.50 797.43" />
+      <b id="1111" B="1105" E="1106" Order="2" />
+      <b id="1112" B="1106" E="1107" />
+      <b id="1113" B="1107" E="1108" Order="2" />
+      <b id="1114" B="1108" E="1109" />
+      <b id="1115" B="1109" E="1110" Order="2" />
+      <b id="1116" B="1110" E="1105" />
+    </fragment>
+    <graphic id="1117" GraphicType="Line" BoundingBox="23.00 811.00 268.00 811.00" LineWidth="0.65" color="7" />
+    <graphic id="1118" GraphicType="Line" BoundingBox="23.00 811.00 54.00 811.00" LineWidth="1.60" color="5" />
+    <t id="1119" p="27.00 828.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">矢量描图</s>
+    </t>
+    <t id="1120" p="27.00 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">图形</s>
+    </t>
+    <graphic id="1121" GraphicType="Line" BoundingBox="93.33 841.00 100.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1122" GraphicType="Line" BoundingBox="96.12 843.70 100.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1123" GraphicType="Line" BoundingBox="96.12 838.30 100.33 841.00" LineWidth="1.10" color="8" />
+    <t id="1124" p="105.33 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">矢量描图</s>
+    </t>
+    <graphic id="1125" GraphicType="Line" BoundingBox="171.67 841.00 178.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1126" GraphicType="Line" BoundingBox="174.46 843.70 178.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1127" GraphicType="Line" BoundingBox="174.46 838.30 178.67 841.00" LineWidth="1.10" color="8" />
+    <t id="1128" p="183.67 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">黑白线稿…</s>
+    </t>
+    <graphic id="1129" GraphicType="Line" BoundingBox="51.00 870.90 65.00 858.90" LineWidth="1.50" color="8" />
+    <graphic id="1130" GraphicType="Line" BoundingBox="65.00 858.90 87.00 871.90" LineWidth="1.50" color="8" />
+    <graphic id="1131" GraphicType="Line" BoundingBox="87.00 871.90 99.00 859.90" LineWidth="1.50" color="8" />
+    <graphic id="1132" GraphicType="Line" BoundingBox="171.00 870.90 185.00 858.90" LineWidth="1.50" color="5" />
+    <graphic id="1133" GraphicType="Line" BoundingBox="185.00 858.90 207.00 871.90" LineWidth="1.50" color="5" />
+    <graphic id="1134" GraphicType="Line" BoundingBox="207.00 871.90 219.00 859.90" LineWidth="1.50" color="5" />
+    <graphic id="1135" GraphicType="Line" BoundingBox="169.50 869.40 172.50 869.40" LineWidth="0.70" color="6" />
+    <graphic id="1136" GraphicType="Line" BoundingBox="172.50 869.40 172.50 872.40" LineWidth="0.70" color="6" />
+    <graphic id="1137" GraphicType="Line" BoundingBox="172.50 872.40 169.50 872.40" LineWidth="0.70" color="6" />
+    <graphic id="1138" GraphicType="Line" BoundingBox="169.50 872.40 169.50 869.40" LineWidth="0.70" color="6" />
+    <graphic id="1139" GraphicType="Line" BoundingBox="183.50 857.40 186.50 857.40" LineWidth="0.70" color="6" />
+    <graphic id="1140" GraphicType="Line" BoundingBox="186.50 857.40 186.50 860.40" LineWidth="0.70" color="6" />
+    <graphic id="1141" GraphicType="Line" BoundingBox="186.50 860.40 183.50 860.40" LineWidth="0.70" color="6" />
+    <graphic id="1142" GraphicType="Line" BoundingBox="183.50 860.40 183.50 857.40" LineWidth="0.70" color="6" />
+    <graphic id="1143" GraphicType="Line" BoundingBox="205.50 870.40 208.50 870.40" LineWidth="0.70" color="6" />
+    <graphic id="1144" GraphicType="Line" BoundingBox="208.50 870.40 208.50 873.40" LineWidth="0.70" color="6" />
+    <graphic id="1145" GraphicType="Line" BoundingBox="208.50 873.40 205.50 873.40" LineWidth="0.70" color="6" />
+    <graphic id="1146" GraphicType="Line" BoundingBox="205.50 873.40 205.50 870.40" LineWidth="0.70" color="6" />
+    <graphic id="1147" GraphicType="Line" BoundingBox="217.50 858.40 220.50 858.40" LineWidth="0.70" color="6" />
+    <graphic id="1148" GraphicType="Line" BoundingBox="220.50 858.40 220.50 861.40" LineWidth="0.70" color="6" />
+    <graphic id="1149" GraphicType="Line" BoundingBox="220.50 861.40 217.50 861.40" LineWidth="0.70" color="6" />
+    <graphic id="1150" GraphicType="Line" BoundingBox="217.50 861.40 217.50 858.40" LineWidth="0.70" color="6" />
+    <graphic id="1151" GraphicType="Line" BoundingBox="124.00 864.90 153.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1152" GraphicType="Line" BoundingBox="148.79 867.60 153.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1153" GraphicType="Line" BoundingBox="148.79 862.20 153.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1154" GraphicType="Line" BoundingBox="275.00 811.00 520.00 811.00" LineWidth="0.65" color="7" />
+    <graphic id="1155" GraphicType="Line" BoundingBox="275.00 811.00 306.00 811.00" LineWidth="1.60" color="5" />
+    <t id="1156" p="279.00 828.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">命名转结构</s>
+    </t>
+    <t id="1157" p="279.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">输入英文名称，或先选中画布上的名称文本。</s>
+    </t>
+    <t id="1158" p="311.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">ethanol</s>
+    </t>
+    <graphic id="1159" GraphicType="Line" BoundingBox="380.00 864.90 415.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1160" GraphicType="Line" BoundingBox="410.79 867.60 415.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1161" GraphicType="Line" BoundingBox="410.79 862.20 415.00 864.90" LineWidth="1.10" color="5" />
+    <fragment id="1162">
+      <n id="1163" p="433.00 872.90" />
+      <n id="1164" p="450.00 862.90" />
+      <n id="1165" p="468.00 872.90" Element="8" />
+      <b id="1166" B="1163" E="1164" />
+      <b id="1167" B="1164" E="1165" />
+    </fragment>
+    <graphic id="1168" GraphicType="Line" BoundingBox="527.00 811.00 772.00 811.00" LineWidth="0.65" color="7" />
+    <graphic id="1169" GraphicType="Line" BoundingBox="527.00 811.00 558.00 811.00" LineWidth="1.60" color="5" />
+    <t id="1170" p="531.00 828.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">结构转命名</s>
+    </t>
+    <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">选中分子，点击结构转命名，在画布上生成名称。</s>
+    </t>
+    <fragment id="1172">
+      <n id="1173" p="559.00 872.90" />
+      <n id="1174" p="576.00 862.90" />
+      <n id="1175" p="594.00 872.90" Element="8" />
+      <b id="1176" B="1173" E="1174" />
+      <b id="1177" B="1174" E="1175" />
+    </fragment>
+    <graphic id="1178" GraphicType="Line" BoundingBox="632.00 864.90 667.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1179" GraphicType="Line" BoundingBox="662.79 867.60 667.00 864.90" LineWidth="1.10" color="5" />
+    <graphic id="1180" GraphicType="Line" BoundingBox="662.79 862.20 667.00 864.90" LineWidth="1.10" color="5" />
+    <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">ethanol</s>
+    </t>
+    <graphic id="1182" GraphicType="Line" BoundingBox="23.00 888.00 268.00 888.00" LineWidth="0.65" color="7" />
+    <graphic id="1183" GraphicType="Line" BoundingBox="23.00 888.00 54.00 888.00" LineWidth="1.60" color="5" />
+    <t id="1184" p="27.00 905.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">结构转 SMILES</s>
+    </t>
+    <t id="1185" p="27.00 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">框选</s>
+    </t>
+    <graphic id="1186" GraphicType="Line" BoundingBox="93.33 918.00 100.33 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1187" GraphicType="Line" BoundingBox="96.12 920.70 100.33 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1188" GraphicType="Line" BoundingBox="96.12 915.30 100.33 918.00" LineWidth="1.10" color="8" />
+    <t id="1189" p="105.33 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">右键</s>
+    </t>
+    <graphic id="1190" GraphicType="Line" BoundingBox="171.67 918.00 178.67 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1191" GraphicType="Line" BoundingBox="174.46 920.70 178.67 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1192" GraphicType="Line" BoundingBox="174.46 915.30 178.67 918.00" LineWidth="1.10" color="8" />
+    <t id="1193" p="183.67 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">结构转 SMILES</s>
+    </t>
+    <fragment id="1194">
+      <n id="1195" p="55.00 949.90" />
+      <n id="1196" p="72.00 939.90" />
+      <n id="1197" p="90.00 949.90" Element="8" />
+      <b id="1198" B="1195" E="1196" />
+      <b id="1199" B="1196" E="1197" />
+    </fragment>
+    <graphic id="1200" GraphicType="Line" BoundingBox="128.00 941.90 163.00 941.90" LineWidth="1.10" color="5" />
+    <graphic id="1201" GraphicType="Line" BoundingBox="158.79 944.60 163.00 941.90" LineWidth="1.10" color="5" />
+    <graphic id="1202" GraphicType="Line" BoundingBox="158.79 939.20 163.00 941.90" LineWidth="1.10" color="5" />
+    <t id="1203" p="185.00 945.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">CCO</s>
+    </t>
+    <graphic id="1204" GraphicType="Line" BoundingBox="275.00 888.00 520.00 888.00" LineWidth="0.65" color="7" />
+    <graphic id="1205" GraphicType="Line" BoundingBox="275.00 888.00 306.00 888.00" LineWidth="1.60" color="5" />
+    <t id="1206" p="279.00 905.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">复制为 PNG</s>
+    </t>
+    <t id="1207" p="279.00 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">框选</s>
+    </t>
+    <graphic id="1208" GraphicType="Line" BoundingBox="345.33 918.00 352.33 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1209" GraphicType="Line" BoundingBox="348.12 920.70 352.33 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1210" GraphicType="Line" BoundingBox="348.12 915.30 352.33 918.00" LineWidth="1.10" color="8" />
+    <t id="1211" p="357.33 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">右键</s>
+    </t>
+    <graphic id="1212" GraphicType="Line" BoundingBox="423.67 918.00 430.67 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1213" GraphicType="Line" BoundingBox="426.46 920.70 430.67 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1214" GraphicType="Line" BoundingBox="426.46 915.30 430.67 918.00" LineWidth="1.10" color="8" />
+    <t id="1215" p="435.67 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">复制为 PNG</s>
+    </t>
+    <fragment id="1216">
+      <n id="1217" p="321.00 941.90" />
+      <n id="1218" p="326.50 932.37" />
+      <n id="1219" p="337.50 932.37" />
+      <n id="1220" p="343.00 941.90" />
+      <n id="1221" p="337.50 951.43" />
+      <n id="1222" p="326.50 951.43" />
+      <b id="1223" B="1217" E="1218" Order="2" />
+      <b id="1224" B="1218" E="1219" />
+      <b id="1225" B="1219" E="1220" Order="2" />
+      <b id="1226" B="1220" E="1221" />
+      <b id="1227" B="1221" E="1222" Order="2" />
+      <b id="1228" B="1222" E="1217" />
+    </fragment>
+    <graphic id="1229" GraphicType="Line" BoundingBox="380.00 941.90 415.00 941.90" LineWidth="1.10" color="5" />
+    <graphic id="1230" GraphicType="Line" BoundingBox="410.79 944.60 415.00 941.90" LineWidth="1.10" color="5" />
+    <graphic id="1231" GraphicType="Line" BoundingBox="410.79 939.20 415.00 941.90" LineWidth="1.10" color="5" />
+    <t id="1232" p="437.00 945.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">PNG</s>
+    </t>
+    <graphic id="1233" GraphicType="Line" BoundingBox="527.00 888.00 772.00 888.00" LineWidth="0.65" color="7" />
+    <graphic id="1234" GraphicType="Line" BoundingBox="527.00 888.00 558.00 888.00" LineWidth="1.60" color="5" />
+    <t id="1235" p="531.00 905.00" Justification="Left" color="5" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="5">导出模型</s>
+    </t>
+    <t id="1236" p="531.00 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">3D</s>
+    </t>
+    <graphic id="1237" GraphicType="Line" BoundingBox="597.33 918.00 604.33 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1238" GraphicType="Line" BoundingBox="600.12 920.70 604.33 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1239" GraphicType="Line" BoundingBox="600.12 915.30 604.33 918.00" LineWidth="1.10" color="8" />
+    <t id="1240" p="609.33 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">导出模型</s>
+    </t>
+    <graphic id="1241" GraphicType="Line" BoundingBox="675.67 918.00 682.67 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1242" GraphicType="Line" BoundingBox="678.46 920.70 682.67 918.00" LineWidth="1.10" color="8" />
+    <graphic id="1243" GraphicType="Line" BoundingBox="678.46 915.30 682.67 918.00" LineWidth="1.10" color="8" />
+    <t id="1244" p="687.67 921.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">SDF</s>
+    </t>
+    <fragment id="1245">
+      <n id="1246" p="571.00 941.90" />
+      <n id="1247" p="577.50 930.64" />
+      <n id="1248" p="590.50 930.64" />
+      <n id="1249" p="597.00 941.90" />
+      <n id="1250" p="590.50 953.16" />
+      <n id="1251" p="577.50 953.16" />
+      <n id="1252" p="610.00 941.90" Element="8" />
+      <b id="1253" B="1246" E="1247" />
+      <b id="1254" B="1247" E="1248" />
+      <b id="1255" B="1248" E="1249" />
+      <b id="1256" B="1249" E="1250" />
+      <b id="1257" B="1250" E="1251" />
+      <b id="1258" B="1251" E="1246" />
+      <b id="1259" B="1249" E="1252" />
+    </fragment>
+    <graphic id="1260" GraphicType="Line" BoundingBox="632.00 941.90 667.00 941.90" LineWidth="1.10" color="5" />
+    <graphic id="1261" GraphicType="Line" BoundingBox="662.79 944.60 667.00 941.90" LineWidth="1.10" color="5" />
+    <graphic id="1262" GraphicType="Line" BoundingBox="662.79 939.20 667.00 941.90" LineWidth="1.10" color="5" />
+    <t id="1263" p="689.00 945.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
+      <s font="3" size="13" face="1" color="5">SDF</s>
+    </t>
+    <t id="1264" p="23.00 979.00" Justification="Left" color="6" MoleculeStudioGuideWidth="126">
+      <s font="4" size="10.5" face="1" color="6">文档与图形</s>
+    </t>
+    <graphic id="1265" GraphicType="Line" BoundingBox="168.00 974.00 776.00 974.00" LineWidth="0.65" color="6" />
+    <graphic id="1266" GraphicType="Line" BoundingBox="23.00 987.00 268.00 987.00" LineWidth="0.65" color="7" />
+    <graphic id="1267" GraphicType="Line" BoundingBox="23.00 987.00 54.00 987.00" LineWidth="1.60" color="6" />
+    <t id="1268" p="27.00 1004.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">嵌入式编辑</s>
+    </t>
+    <t id="1269" p="27.00 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">Ctrl + C</s>
+    </t>
+    <graphic id="1270" GraphicType="Line" BoundingBox="93.33 1017.00 100.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1271" GraphicType="Line" BoundingBox="96.12 1019.70 100.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1272" GraphicType="Line" BoundingBox="96.12 1014.30 100.33 1017.00" LineWidth="1.10" color="8" />
+    <t id="1273" p="105.33 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">Word / WPS</s>
+    </t>
+    <graphic id="1274" GraphicType="Line" BoundingBox="171.67 1017.00 178.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1275" GraphicType="Line" BoundingBox="174.46 1019.70 178.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1276" GraphicType="Line" BoundingBox="174.46 1014.30 178.67 1017.00" LineWidth="1.10" color="8" />
+    <t id="1277" p="183.67 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">双击</s>
+    </t>
+    <fragment id="1278">
+      <n id="1279" p="48.00 1048.90" />
+      <n id="1280" p="65.00 1038.90" />
+      <n id="1281" p="83.00 1048.90" Element="8" />
+      <b id="1282" B="1279" E="1280" />
+      <b id="1283" B="1280" E="1281" />
+    </fragment>
+    <graphic id="1284" GraphicType="Line" BoundingBox="117.00 1040.90 149.00 1040.90" LineWidth="1.10" color="5" />
+    <graphic id="1285" GraphicType="Line" BoundingBox="144.79 1043.60 149.00 1040.90" LineWidth="1.10" color="5" />
+    <graphic id="1286" GraphicType="Line" BoundingBox="144.79 1038.20 149.00 1040.90" LineWidth="1.10" color="5" />
+    <graphic id="1287" GraphicType="Line" BoundingBox="160.00 1025.90 251.00 1025.90" LineWidth="0.70" color="5" />
+    <graphic id="1288" GraphicType="Line" BoundingBox="251.00 1025.90 251.00 1056.90" LineWidth="0.70" color="5" />
+    <graphic id="1289" GraphicType="Line" BoundingBox="251.00 1056.90 160.00 1056.90" LineWidth="0.70" color="5" />
+    <graphic id="1290" GraphicType="Line" BoundingBox="160.00 1056.90 160.00 1025.90" LineWidth="0.70" color="5" />
+    <fragment id="1291">
+      <n id="1292" p="178.00 1048.90" />
+      <n id="1293" p="195.00 1038.90" />
+      <n id="1294" p="213.00 1048.90" Element="8" />
+      <b id="1295" B="1292" E="1293" />
+      <b id="1296" B="1293" E="1294" />
+    </fragment>
+    <graphic id="1297" GraphicType="Line" BoundingBox="275.00 987.00 520.00 987.00" LineWidth="0.65" color="7" />
+    <graphic id="1298" GraphicType="Line" BoundingBox="275.00 987.00 306.00 987.00" LineWidth="1.60" color="6" />
+    <t id="1299" p="279.00 1004.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">插入三线表</s>
+    </t>
+    <t id="1300" p="279.00 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">表格</s>
+    </t>
+    <graphic id="1301" GraphicType="Line" BoundingBox="345.33 1017.00 352.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1302" GraphicType="Line" BoundingBox="348.12 1019.70 352.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1303" GraphicType="Line" BoundingBox="348.12 1014.30 352.33 1017.00" LineWidth="1.10" color="8" />
+    <t id="1304" p="357.33 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">插入三线表</s>
+    </t>
+    <graphic id="1305" GraphicType="Line" BoundingBox="423.67 1017.00 430.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1306" GraphicType="Line" BoundingBox="426.46 1019.70 430.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1307" GraphicType="Line" BoundingBox="426.46 1014.30 430.67 1017.00" LineWidth="1.10" color="8" />
+    <t id="1308" p="435.67 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">编辑内容</s>
+    </t>
+    <graphic id="1309" GraphicType="Line" BoundingBox="316.00 1028.90 475.00 1028.90" LineWidth="0.70" color="4" />
+    <graphic id="1310" GraphicType="Line" BoundingBox="316.00 1037.90 475.00 1037.90" LineWidth="0.70" color="4" />
+    <graphic id="1311" GraphicType="Line" BoundingBox="316.00 1052.90 475.00 1052.90" LineWidth="0.70" color="4" />
+    <t id="1312" p="327.00 1035.90" Justification="Left" color="5">
+      <s font="3" size="7" face="1" color="5">A</s>
+    </t>
+    <t id="1313" p="409.00 1035.90" Justification="Left" color="5">
+      <s font="3" size="7" face="1" color="5">B</s>
+    </t>
+    <t id="1314" p="327.00 1049.90" Justification="Left" color="4">
+      <s font="3" size="9" face="0" color="4">1.2</s>
+    </t>
+    <t id="1315" p="409.00 1049.90" Justification="Left" color="4">
+      <s font="3" size="9" face="0" color="4">3.4</s>
+    </t>
+    <graphic id="1316" GraphicType="Line" BoundingBox="527.00 987.00 772.00 987.00" LineWidth="0.65" color="7" />
+    <graphic id="1317" GraphicType="Line" BoundingBox="527.00 987.00 558.00 987.00" LineWidth="1.60" color="6" />
+    <t id="1318" p="531.00 1004.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">插入TLC板</s>
+    </t>
+    <t id="1319" p="531.00 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">图形</s>
+    </t>
+    <graphic id="1320" GraphicType="Line" BoundingBox="597.33 1017.00 604.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1321" GraphicType="Line" BoundingBox="600.12 1019.70 604.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1322" GraphicType="Line" BoundingBox="600.12 1014.30 604.33 1017.00" LineWidth="1.10" color="8" />
+    <t id="1323" p="609.33 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">插入TLC板</s>
+    </t>
+    <graphic id="1324" GraphicType="Line" BoundingBox="675.67 1017.00 682.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1325" GraphicType="Line" BoundingBox="678.46 1019.70 682.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1326" GraphicType="Line" BoundingBox="678.46 1014.30 682.67 1017.00" LineWidth="1.10" color="8" />
+    <t id="1327" p="687.67 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">双击</s>
+    </t>
+    <graphic id="1328" GraphicType="Line" BoundingBox="576.00 1023.90 708.00 1023.90" LineWidth="0.70" color="4" />
+    <graphic id="1329" GraphicType="Line" BoundingBox="708.00 1023.90 708.00 1056.90" LineWidth="0.70" color="4" />
+    <graphic id="1330" GraphicType="Line" BoundingBox="708.00 1056.90 576.00 1056.90" LineWidth="0.70" color="4" />
+    <graphic id="1331" GraphicType="Line" BoundingBox="576.00 1056.90 576.00 1023.90" LineWidth="0.70" color="4" />
+    <graphic id="1332" GraphicType="Line" BoundingBox="579.00 1050.90 705.00 1050.90" LineWidth="0.70" color="8" />
+    <graphic id="1333" GraphicType="Line" BoundingBox="579.00 1029.90 705.00 1029.90" LineWidth="0.70" color="8" />
+    <graphic id="1334" GraphicType="Oval" BoundingBox="594.70 1038.10 599.30 1041.70" LineWidth="1.2" color="5" />
+    <graphic id="1335" GraphicType="Oval" BoundingBox="634.70 1044.10 639.30 1047.70" LineWidth="1.2" color="5" />
+    <graphic id="1336" GraphicType="Oval" BoundingBox="634.70 1032.10 639.30 1035.70" LineWidth="1.2" color="5" />
+    <graphic id="1337" GraphicType="Oval" BoundingBox="674.70 1032.10 679.30 1035.70" LineWidth="1.2" color="5" />
+    <t id="1338" p="23.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
+      <s font="4" size="9" face="0" color="8">AI 绘图可用 Ctrl + Z 撤销。</s>
+    </t>
+    <t id="1339" p="823.00 569.00" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">MoleculeStudio</s>
+    </t>
+    <t id="1340" p="1274.00 569.00" Justification="Left" color="8">
+      <s font="3" size="11" face="0" color="8">4 / 4</s>
+    </t>
+    <t id="1707" p="1324.00 569.00" Justification="Left" color="5">
+      <s font="3" size="11" face="0" color="5">https://github.com/chaobada10086/MoleculeStudio</s>
+    </t>
+    <graphic id="1341" GraphicType="Line" BoundingBox="822.00 578.00 1578.00 578.00" LineWidth="1.20" color="5" />
+    <t id="1342" p="823.00 603.00" Justification="Left" color="4" MoleculeStudioGuideWidth="745">
+      <s font="4" size="19" face="1" color="4">结构整理与分析</s>
+    </t>
+    <t id="1343" p="823.00 627.00" Justification="Left" color="6" MoleculeStudioGuideWidth="126">
+      <s font="4" size="10.5" face="1" color="6">结构与模型</s>
+    </t>
+    <graphic id="1344" GraphicType="Line" BoundingBox="968.00 622.00 1576.00 622.00" LineWidth="0.65" color="6" />
+    <graphic id="1345" GraphicType="Line" BoundingBox="823.00 635.00 1068.00 635.00" LineWidth="0.65" color="7" />
+    <graphic id="1346" GraphicType="Line" BoundingBox="823.00 635.00 854.00 635.00" LineWidth="1.60" color="6" />
+    <t id="1347" p="827.00 652.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">结构整理</s>
+    </t>
+    <t id="1348" p="827.00 668.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">框选整分子或局部原子，点击结构整理。</s>
+    </t>
+    <fragment id="1349">
+      <n id="1350" p="858.00 695.90" />
+      <n id="1351" p="872.00 683.90" />
+      <n id="1352" p="881.00 691.90" />
+      <n id="1353" p="887.00 679.90" />
+      <n id="1354" p="899.00 685.90" />
+      <b id="1355" B="1350" E="1351" />
+      <b id="1356" B="1351" E="1352" />
+      <b id="1357" B="1352" E="1353" />
+      <b id="1358" B="1353" E="1354" />
+    </fragment>
+    <graphic id="1359" GraphicType="Line" BoundingBox="928.00 688.90 963.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1360" GraphicType="Line" BoundingBox="958.79 691.60 963.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1361" GraphicType="Line" BoundingBox="958.79 686.20 963.00 688.90" LineWidth="1.10" color="5" />
+    <fragment id="1362">
+      <n id="1363" p="981.00 692.90" />
+      <n id="1364" p="994.00 685.90" />
+      <n id="1365" p="1006.00 692.90" />
+      <n id="1366" p="1018.00 685.90" />
+      <n id="1367" p="1031.00 692.90" />
+      <b id="1368" B="1363" E="1364" />
+      <b id="1369" B="1364" E="1365" />
+      <b id="1370" B="1365" E="1366" />
+      <b id="1371" B="1366" E="1367" />
+    </fragment>
+    <graphic id="1372" GraphicType="Line" BoundingBox="1075.00 635.00 1320.00 635.00" LineWidth="0.65" color="7" />
+    <graphic id="1373" GraphicType="Line" BoundingBox="1075.00 635.00 1106.00 635.00" LineWidth="1.60" color="6" />
+    <t id="1374" p="1079.00 652.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">锁定</s>
+    </t>
+    <t id="1375" p="1079.00 668.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">选中骨架并锁定，再调整未锁定的支链。</s>
+    </t>
+    <fragment id="1376">
+      <n id="1377" p="1119.00 688.90" />
+      <n id="1378" p="1124.50 679.37" />
+      <n id="1379" p="1135.50 679.37" />
+      <n id="1380" p="1141.00 688.90" />
+      <n id="1381" p="1135.50 698.43" />
+      <n id="1382" p="1124.50 698.43" />
+      <n id="1383" p="1153.00 688.90" />
+      <n id="1384" p="1164.00 697.90" />
+      <b id="1385" B="1377" E="1378" />
+      <b id="1386" B="1378" E="1379" />
+      <b id="1387" B="1379" E="1380" />
+      <b id="1388" B="1380" E="1381" />
+      <b id="1389" B="1381" E="1382" />
+      <b id="1390" B="1382" E="1377" />
+      <b id="1391" B="1380" E="1383" />
+      <b id="1392" B="1383" E="1384" />
+    </fragment>
+    <graphic id="1393" GraphicType="Line" BoundingBox="1115.00 673.90 1144.00 673.90" LineWidth="0.70" color="6" />
+    <graphic id="1394" GraphicType="Line" BoundingBox="1144.00 673.90 1144.00 703.90" LineWidth="0.70" color="6" />
+    <graphic id="1395" GraphicType="Line" BoundingBox="1144.00 703.90 1115.00 703.90" LineWidth="0.70" color="6" />
+    <graphic id="1396" GraphicType="Line" BoundingBox="1115.00 703.90 1115.00 673.90" LineWidth="0.70" color="6" />
+    <fragment id="1397">
+      <n id="1398" p="1238.00 688.90" />
+      <n id="1399" p="1243.50 679.37" />
+      <n id="1400" p="1254.50 679.37" />
+      <n id="1401" p="1260.00 688.90" />
+      <n id="1402" p="1254.50 698.43" />
+      <n id="1403" p="1243.50 698.43" />
+      <n id="1404" p="1272.00 688.90" />
+      <n id="1405" p="1283.00 679.90" />
+      <b id="1406" B="1398" E="1399" />
+      <b id="1407" B="1399" E="1400" />
+      <b id="1408" B="1400" E="1401" />
+      <b id="1409" B="1401" E="1402" />
+      <b id="1410" B="1402" E="1403" />
+      <b id="1411" B="1403" E="1398" />
+      <b id="1412" B="1401" E="1404" />
+      <b id="1413" B="1404" E="1405" />
+    </fragment>
+    <graphic id="1414" GraphicType="Line" BoundingBox="1234.00 673.90 1263.00 673.90" LineWidth="0.70" color="6" />
+    <graphic id="1415" GraphicType="Line" BoundingBox="1263.00 673.90 1263.00 703.90" LineWidth="0.70" color="6" />
+    <graphic id="1416" GraphicType="Line" BoundingBox="1263.00 703.90 1234.00 703.90" LineWidth="0.70" color="6" />
+    <graphic id="1417" GraphicType="Line" BoundingBox="1234.00 703.90 1234.00 673.90" LineWidth="0.70" color="6" />
+    <graphic id="1418" GraphicType="Line" BoundingBox="1177.00 688.90 1203.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1419" GraphicType="Line" BoundingBox="1198.79 691.60 1203.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1420" GraphicType="Line" BoundingBox="1198.79 686.20 1203.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1421" GraphicType="Line" BoundingBox="1327.00 635.00 1572.00 635.00" LineWidth="0.65" color="7" />
+    <graphic id="1422" GraphicType="Line" BoundingBox="1327.00 635.00 1358.00 635.00" LineWidth="1.60" color="6" />
+    <t id="1423" p="1331.00 652.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">三维显示</s>
+    </t>
+    <t id="1424" p="1331.00 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">3D</s>
+    </t>
+    <graphic id="1425" GraphicType="Line" BoundingBox="1397.33 665.00 1404.33 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1426" GraphicType="Line" BoundingBox="1400.12 667.70 1404.33 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1427" GraphicType="Line" BoundingBox="1400.12 662.30 1404.33 665.00" LineWidth="1.10" color="8" />
+    <t id="1428" p="1409.33 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">经典球棍</s>
+    </t>
+    <graphic id="1429" GraphicType="Line" BoundingBox="1475.67 665.00 1482.67 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1430" GraphicType="Line" BoundingBox="1478.46 667.70 1482.67 665.00" LineWidth="1.10" color="8" />
+    <graphic id="1431" GraphicType="Line" BoundingBox="1478.46 662.30 1482.67 665.00" LineWidth="1.10" color="8" />
+    <t id="1432" p="1487.67 668.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">空间填充</s>
+    </t>
+    <graphic id="1433" GraphicType="Line" BoundingBox="1376.00 683.90 1389.00 690.90" LineWidth="1.50" color="4" />
+    <graphic id="1434" GraphicType="Line" BoundingBox="1389.00 690.90 1402.00 683.90" LineWidth="1.50" color="4" />
+    <graphic id="1435" GraphicType="Oval" BoundingBox="1371.00 678.90 1381.00 688.90" LineWidth="1.2" color="6" />
+    <graphic id="1436" GraphicType="Oval" BoundingBox="1384.00 685.90 1394.00 695.90" LineWidth="1.2" color="6" />
+    <graphic id="1437" GraphicType="Oval" BoundingBox="1397.00 678.90 1407.00 688.90" LineWidth="1.2" color="6" />
+    <graphic id="1438" GraphicType="Line" BoundingBox="1486.00 683.90 1499.00 690.90" LineWidth="1.50" color="4" />
+    <graphic id="1439" GraphicType="Line" BoundingBox="1499.00 690.90 1512.00 683.90" LineWidth="1.50" color="4" />
+    <graphic id="1440" GraphicType="Oval" BoundingBox="1476.00 673.90 1496.00 693.90" LineWidth="1.2" color="6" />
+    <graphic id="1441" GraphicType="Oval" BoundingBox="1489.00 680.90 1509.00 700.90" LineWidth="1.2" color="6" />
+    <graphic id="1442" GraphicType="Oval" BoundingBox="1502.00 673.90 1522.00 693.90" LineWidth="1.2" color="6" />
+    <graphic id="1443" GraphicType="Line" BoundingBox="1429.00 688.90 1459.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1444" GraphicType="Line" BoundingBox="1454.79 691.60 1459.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1445" GraphicType="Line" BoundingBox="1454.79 686.20 1459.00 688.90" LineWidth="1.10" color="5" />
+    <graphic id="1446" GraphicType="Line" BoundingBox="823.00 712.00 1068.00 712.00" LineWidth="0.65" color="7" />
+    <graphic id="1447" GraphicType="Line" BoundingBox="823.00 712.00 854.00 712.00" LineWidth="1.60" color="6" />
+    <t id="1448" p="827.00 729.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">三维几何编辑</s>
+    </t>
+    <t id="1449" p="827.00 745.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">3D</s>
+    </t>
+    <graphic id="1450" GraphicType="Line" BoundingBox="893.33 742.00 900.33 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1451" GraphicType="Line" BoundingBox="896.12 744.70 900.33 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1452" GraphicType="Line" BoundingBox="896.12 739.30 900.33 742.00" LineWidth="1.10" color="8" />
+    <t id="1453" p="905.33 745.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">键角</s>
+    </t>
+    <graphic id="1454" GraphicType="Line" BoundingBox="971.67 742.00 978.67 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1455" GraphicType="Line" BoundingBox="974.46 744.70 978.67 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1456" GraphicType="Line" BoundingBox="974.46 739.30 978.67 742.00" LineWidth="1.10" color="8" />
+    <t id="1457" p="983.67 745.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">A → B → C</s>
+    </t>
+    <fragment id="1458">
+      <n id="1459" p="884.00 769.90" />
+      <n id="1460" p="908.00 759.90" />
+      <n id="1461" p="931.00 769.90" />
+      <b id="1462" B="1459" E="1460" />
+      <b id="1463" B="1460" E="1461" />
+    </fragment>
+    <t id="1464" p="959.00 769.90" Justification="Left" color="5">
+      <s font="3" size="12" face="1" color="5">A–B–C</s>
+    </t>
+    <graphic id="1465" GraphicType="Line" BoundingBox="1075.00 712.00 1320.00 712.00" LineWidth="0.65" color="7" />
+    <graphic id="1466" GraphicType="Line" BoundingBox="1075.00 712.00 1106.00 712.00" LineWidth="1.60" color="6" />
+    <t id="1467" p="1079.00 729.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">局部优化</s>
+    </t>
+    <t id="1468" p="1079.00 745.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">3D</s>
+    </t>
+    <graphic id="1469" GraphicType="Line" BoundingBox="1145.33 742.00 1152.33 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1470" GraphicType="Line" BoundingBox="1148.12 744.70 1152.33 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1471" GraphicType="Line" BoundingBox="1148.12 739.30 1152.33 742.00" LineWidth="1.10" color="8" />
+    <t id="1472" p="1157.33 745.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">编辑原子</s>
+    </t>
+    <graphic id="1473" GraphicType="Line" BoundingBox="1223.67 742.00 1230.67 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1474" GraphicType="Line" BoundingBox="1226.46 744.70 1230.67 742.00" LineWidth="1.10" color="8" />
+    <graphic id="1475" GraphicType="Line" BoundingBox="1226.46 739.30 1230.67 742.00" LineWidth="1.10" color="8" />
+    <t id="1476" p="1235.67 745.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">自动优化</s>
+    </t>
+    <fragment id="1477">
+      <n id="1478" p="1110.00 772.90" />
+      <n id="1479" p="1124.00 760.90" />
+      <n id="1480" p="1133.00 768.90" />
+      <n id="1481" p="1139.00 756.90" />
+      <n id="1482" p="1151.00 762.90" />
+      <b id="1483" B="1478" E="1479" />
+      <b id="1484" B="1479" E="1480" />
+      <b id="1485" B="1480" E="1481" />
+      <b id="1486" B="1481" E="1482" />
+    </fragment>
+    <graphic id="1487" GraphicType="Line" BoundingBox="1180.00 765.90 1215.00 765.90" LineWidth="1.10" color="5" />
+    <graphic id="1488" GraphicType="Line" BoundingBox="1210.79 768.60 1215.00 765.90" LineWidth="1.10" color="5" />
+    <graphic id="1489" GraphicType="Line" BoundingBox="1210.79 763.20 1215.00 765.90" LineWidth="1.10" color="5" />
+    <fragment id="1490">
+      <n id="1491" p="1233.00 769.90" />
+      <n id="1492" p="1246.00 762.90" />
+      <n id="1493" p="1258.00 769.90" />
+      <n id="1494" p="1270.00 762.90" />
+      <n id="1495" p="1283.00 769.90" />
+      <b id="1496" B="1491" E="1492" />
+      <b id="1497" B="1492" E="1493" />
+      <b id="1498" B="1493" E="1494" />
+      <b id="1499" B="1494" E="1495" />
+    </fragment>
+    <graphic id="1500" GraphicType="Line" BoundingBox="1327.00 712.00 1572.00 712.00" LineWidth="0.65" color="7" />
+    <graphic id="1501" GraphicType="Line" BoundingBox="1327.00 712.00 1358.00 712.00" LineWidth="1.60" color="6" />
+    <t id="1502" p="1331.00 729.00" Justification="Left" color="6" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="6">构型标注</s>
+    </t>
+    <t id="1503" p="1331.00 745.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">选中含立体信息的结构，再点击构型标注。</s>
+    </t>
+    <fragment id="1504">
+      <n id="1505" p="1365.00 756.90" />
+      <n id="1506" p="1376.00 765.90" />
+      <n id="1507" p="1392.00 765.90" />
+      <n id="1508" p="1403.00 774.90" />
+      <b id="1509" B="1505" E="1506" />
+      <b id="1510" B="1506" E="1507" Order="2" />
+      <b id="1511" B="1507" E="1508" />
+    </fragment>
+    <graphic id="1512" GraphicType="Line" BoundingBox="1432.00 765.90 1467.00 765.90" LineWidth="1.10" color="5" />
+    <graphic id="1513" GraphicType="Line" BoundingBox="1462.79 768.60 1467.00 765.90" LineWidth="1.10" color="5" />
+    <graphic id="1514" GraphicType="Line" BoundingBox="1462.79 763.20 1467.00 765.90" LineWidth="1.10" color="5" />
+    <fragment id="1515">
+      <n id="1516" p="1491.00 756.90" />
+      <n id="1517" p="1502.00 765.90" />
+      <n id="1518" p="1518.00 765.90" />
+      <n id="1519" p="1529.00 774.90" />
+      <b id="1520" B="1516" E="1517" />
+      <b id="1521" B="1517" E="1518" Order="2" />
+      <b id="1522" B="1518" E="1519" />
+    </fragment>
+    <t id="1523" p="1510.00 757.90" Justification="Left" color="5">
+      <s font="3" size="9" face="1" color="5">E</s>
+    </t>
+    <t id="1524" p="823.00 803.00" Justification="Left" color="10" MoleculeStudioGuideWidth="126">
+      <s font="4" size="10.5" face="1" color="10">立体投影</s>
+    </t>
+    <graphic id="1525" GraphicType="Line" BoundingBox="968.00 798.00 1576.00 798.00" LineWidth="0.65" color="10" />
+    <graphic id="1526" GraphicType="Line" BoundingBox="823.00 811.00 1068.00 811.00" LineWidth="0.65" color="7" />
+    <graphic id="1527" GraphicType="Line" BoundingBox="823.00 811.00 854.00 811.00" LineWidth="1.60" color="10" />
+    <t id="1528" p="827.00 828.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">纽曼投影</s>
+    </t>
+    <t id="1529" p="827.00 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="1530" GraphicType="Line" BoundingBox="893.33 841.00 900.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1531" GraphicType="Line" BoundingBox="896.12 843.70 900.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1532" GraphicType="Line" BoundingBox="896.12 838.30 900.33 841.00" LineWidth="1.10" color="8" />
+    <t id="1533" p="905.33 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">纽曼投影</s>
+    </t>
+    <graphic id="1534" GraphicType="Line" BoundingBox="971.67 841.00 978.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1535" GraphicType="Line" BoundingBox="974.46 843.70 978.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1536" GraphicType="Line" BoundingBox="974.46 838.30 978.67 841.00" LineWidth="1.10" color="8" />
+    <t id="1537" p="983.67 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">点击画布</s>
+    </t>
+    <graphic id="1538" GraphicType="Oval" BoundingBox="931.00 852.90 955.00 876.90" LineWidth="1.2" color="4" />
+    <graphic id="1539" GraphicType="Line" BoundingBox="953.39 858.90 960.32 854.90" LineWidth="1.00" color="4" />
+    <graphic id="1540" GraphicType="Line" BoundingBox="943.00 864.90 960.32 874.90" LineWidth="1.00" color="4" />
+    <graphic id="1541" GraphicType="Line" BoundingBox="943.00 876.90 943.00 884.90" LineWidth="1.00" color="4" />
+    <graphic id="1542" GraphicType="Line" BoundingBox="943.00 864.90 925.68 874.90" LineWidth="1.00" color="4" />
+    <graphic id="1543" GraphicType="Line" BoundingBox="932.61 858.90 925.68 854.90" LineWidth="1.00" color="4" />
+    <graphic id="1544" GraphicType="Line" BoundingBox="943.00 864.90 943.00 844.90" LineWidth="1.00" color="4" />
+    <graphic id="1545" GraphicType="Line" BoundingBox="1075.00 811.00 1320.00 811.00" LineWidth="0.65" color="7" />
+    <graphic id="1546" GraphicType="Line" BoundingBox="1075.00 811.00 1106.00 811.00" LineWidth="1.60" color="10" />
+    <t id="1547" p="1079.00 828.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">费歇尔投影</s>
+    </t>
+    <t id="1548" p="1079.00 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="1549" GraphicType="Line" BoundingBox="1145.33 841.00 1152.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1550" GraphicType="Line" BoundingBox="1148.12 843.70 1152.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1551" GraphicType="Line" BoundingBox="1148.12 838.30 1152.33 841.00" LineWidth="1.10" color="8" />
+    <t id="1552" p="1157.33 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">费歇尔投影</s>
+    </t>
+    <graphic id="1553" GraphicType="Line" BoundingBox="1223.67 841.00 1230.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1554" GraphicType="Line" BoundingBox="1226.46 843.70 1230.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1555" GraphicType="Line" BoundingBox="1226.46 838.30 1230.67 841.00" LineWidth="1.10" color="8" />
+    <t id="1556" p="1235.67 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">点击画布</s>
+    </t>
+    <graphic id="1557" GraphicType="Line" BoundingBox="1193.00 851.90 1193.00 877.90" LineWidth="1.40" color="4" />
+    <graphic id="1558" GraphicType="Line" BoundingBox="1178.00 864.90 1208.00 864.90" LineWidth="1.40" color="4" />
+    <t id="1559" p="1162.00 868.90" Justification="Left" color="4">
+      <s font="3" size="8" face="0" color="4">H</s>
+    </t>
+    <t id="1560" p="1210.00 868.90" Justification="Left" color="4">
+      <s font="3" size="8" face="0" color="4">OH</s>
+    </t>
+    <t id="1561" p="1184.00 852.90" Justification="Left" color="4">
+      <s font="3" size="8" face="0" color="4">CHO</s>
+    </t>
+    <t id="1562" p="1178.00 883.90" Justification="Left" color="4">
+      <s font="3" size="8" face="0" color="4">CH₂OH</s>
+    </t>
+    <graphic id="1563" GraphicType="Line" BoundingBox="1327.00 811.00 1572.00 811.00" LineWidth="0.65" color="7" />
+    <graphic id="1564" GraphicType="Line" BoundingBox="1327.00 811.00 1358.00 811.00" LineWidth="1.60" color="10" />
+    <t id="1565" p="1331.00 828.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">锯架式</s>
+    </t>
+    <t id="1566" p="1331.00 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">模板</s>
+    </t>
+    <graphic id="1567" GraphicType="Line" BoundingBox="1397.33 841.00 1404.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1568" GraphicType="Line" BoundingBox="1400.12 843.70 1404.33 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1569" GraphicType="Line" BoundingBox="1400.12 838.30 1404.33 841.00" LineWidth="1.10" color="8" />
+    <t id="1570" p="1409.33 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">锯架式</s>
+    </t>
+    <graphic id="1571" GraphicType="Line" BoundingBox="1475.67 841.00 1482.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1572" GraphicType="Line" BoundingBox="1478.46 843.70 1482.67 841.00" LineWidth="1.10" color="8" />
+    <graphic id="1573" GraphicType="Line" BoundingBox="1478.46 838.30 1482.67 841.00" LineWidth="1.10" color="8" />
+    <t id="1574" p="1487.67 844.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">点击画布</s>
+    </t>
+    <fragment id="1575">
+      <n id="1576" p="1428.00 868.90" />
+      <n id="1577" p="1463.00 858.90" />
+      <n id="1578" p="1414.00 860.90" />
+      <n id="1579" p="1425.00 881.90" />
+      <n id="1580" p="1426.00 852.90" />
+      <n id="1581" p="1465.00 846.90" />
+      <n id="1582" p="1475.00 863.90" />
+      <n id="1583" p="1463.00 875.90" />
+      <b id="1584" B="1576" E="1577" />
+      <b id="1585" B="1576" E="1578" />
+      <b id="1586" B="1576" E="1579" />
+      <b id="1587" B="1576" E="1580" />
+      <b id="1588" B="1577" E="1581" />
+      <b id="1589" B="1577" E="1582" />
+      <b id="1590" B="1577" E="1583" />
+    </fragment>
+    <t id="1591" p="823.00 902.00" Justification="Left" color="10" MoleculeStudioGuideWidth="126">
+      <s font="4" size="10.5" face="1" color="10">分析与机理</s>
+    </t>
+    <graphic id="1592" GraphicType="Line" BoundingBox="968.00 897.00 1576.00 897.00" LineWidth="0.65" color="10" />
+    <graphic id="1593" GraphicType="Line" BoundingBox="823.00 910.00 1068.00 910.00" LineWidth="0.65" color="7" />
+    <graphic id="1594" GraphicType="Line" BoundingBox="823.00 910.00 854.00 910.00" LineWidth="1.60" color="10" />
+    <t id="1595" p="827.00 927.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">预测核磁</s>
+    </t>
+    <t id="1596" p="827.00 943.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
+      <s font="4" size="9.3" face="0" color="4">选中分子打开预测核磁，切换氢谱或碳谱。</s>
+    </t>
+    <fragment id="1597">
+      <n id="1598" p="850.00 971.90" />
+      <n id="1599" p="867.00 961.90" />
+      <n id="1600" p="885.00 971.90" Element="8" />
+      <b id="1601" B="1598" E="1599" />
+      <b id="1602" B="1599" E="1600" />
+    </fragment>
+    <graphic id="1603" GraphicType="Line" BoundingBox="917.00 963.90 946.00 963.90" LineWidth="1.10" color="5" />
+    <graphic id="1604" GraphicType="Line" BoundingBox="941.79 966.60 946.00 963.90" LineWidth="1.10" color="5" />
+    <graphic id="1605" GraphicType="Line" BoundingBox="941.79 961.20 946.00 963.90" LineWidth="1.10" color="5" />
+    <graphic id="1606" GraphicType="Line" BoundingBox="963.00 972.90 1054.00 972.90" LineWidth="0.70" color="8" />
+    <graphic id="1607" GraphicType="Line" BoundingBox="980.00 972.90 980.00 956.90" LineWidth="1.50" color="5" />
+    <graphic id="1608" GraphicType="Line" BoundingBox="1035.00 972.90 1035.00 952.90" LineWidth="1.50" color="5" />
+    <t id="1609" p="959.00 953.90" Justification="Left" color="6">
+      <s font="3" size="8" face="0" color="6">¹³C</s>
+    </t>
+    <graphic id="1610" GraphicType="Line" BoundingBox="1075.00 910.00 1320.00 910.00" LineWidth="0.65" color="7" />
+    <graphic id="1611" GraphicType="Line" BoundingBox="1075.00 910.00 1106.00 910.00" LineWidth="1.60" color="10" />
+    <t id="1612" p="1079.00 927.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">机理箭头</s>
+    </t>
+    <t id="1613" p="1079.00 943.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理绘制</s>
+    </t>
+    <graphic id="1614" GraphicType="Line" BoundingBox="1145.33 940.00 1152.33 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1615" GraphicType="Line" BoundingBox="1148.12 942.70 1152.33 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1616" GraphicType="Line" BoundingBox="1148.12 937.30 1152.33 940.00" LineWidth="1.10" color="8" />
+    <t id="1617" p="1157.33 943.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理箭头</s>
+    </t>
+    <graphic id="1618" GraphicType="Line" BoundingBox="1223.67 940.00 1230.67 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1619" GraphicType="Line" BoundingBox="1226.46 942.70 1230.67 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1620" GraphicType="Line" BoundingBox="1226.46 937.30 1230.67 940.00" LineWidth="1.10" color="8" />
+    <t id="1621" p="1235.67 943.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">拖动</s>
+    </t>
+    <graphic id="1622" GraphicType="Line" BoundingBox="1166.00 969.90 1169.00 959.90" LineWidth="1.00" color="5" />
+    <graphic id="1623" GraphicType="Line" BoundingBox="1169.00 959.90 1176.00 952.90" LineWidth="1.00" color="5" />
+    <graphic id="1624" GraphicType="Line" BoundingBox="1176.00 952.90 1188.00 948.90" LineWidth="1.00" color="5" />
+    <graphic id="1625" GraphicType="Line" BoundingBox="1188.00 948.90 1202.00 948.90" LineWidth="1.00" color="5" />
+    <graphic id="1626" GraphicType="Line" BoundingBox="1202.00 948.90 1216.00 953.90" LineWidth="1.00" color="5" />
+    <graphic id="1627" GraphicType="Line" BoundingBox="1216.00 953.90 1226.00 961.90" LineWidth="1.00" color="5" />
+    <graphic id="1628" GraphicType="Line" BoundingBox="1226.00 961.90 1229.00 968.90" LineWidth="1.00" color="5" />
+    <graphic id="1629" GraphicType="Line" BoundingBox="1229.00 968.90 1222.00 964.90" LineWidth="1.00" color="5" />
+    <graphic id="1630" GraphicType="Line" BoundingBox="1229.00 968.90 1230.00 960.90" LineWidth="1.00" color="5" />
+    <graphic id="1631" GraphicType="Line" BoundingBox="1327.00 910.00 1572.00 910.00" LineWidth="0.65" color="7" />
+    <graphic id="1632" GraphicType="Line" BoundingBox="1327.00 910.00 1358.00 910.00" LineWidth="1.60" color="10" />
+    <t id="1633" p="1331.00 927.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">机理鱼钩箭头</s>
+    </t>
+    <t id="1634" p="1331.00 943.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理绘制</s>
+    </t>
+    <graphic id="1635" GraphicType="Line" BoundingBox="1397.33 940.00 1404.33 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1636" GraphicType="Line" BoundingBox="1400.12 942.70 1404.33 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1637" GraphicType="Line" BoundingBox="1400.12 937.30 1404.33 940.00" LineWidth="1.10" color="8" />
+    <t id="1638" p="1409.33 943.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理鱼钩箭头</s>
+    </t>
+    <graphic id="1639" GraphicType="Line" BoundingBox="1475.67 940.00 1482.67 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1640" GraphicType="Line" BoundingBox="1478.46 942.70 1482.67 940.00" LineWidth="1.10" color="8" />
+    <graphic id="1641" GraphicType="Line" BoundingBox="1478.46 937.30 1482.67 940.00" LineWidth="1.10" color="8" />
+    <t id="1642" p="1487.67 943.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">拖动</s>
+    </t>
+    <graphic id="1643" GraphicType="Line" BoundingBox="1418.00 969.90 1421.00 959.90" LineWidth="1.00" color="5" />
+    <graphic id="1644" GraphicType="Line" BoundingBox="1421.00 959.90 1428.00 952.90" LineWidth="1.00" color="5" />
+    <graphic id="1645" GraphicType="Line" BoundingBox="1428.00 952.90 1440.00 948.90" LineWidth="1.00" color="5" />
+    <graphic id="1646" GraphicType="Line" BoundingBox="1440.00 948.90 1454.00 948.90" LineWidth="1.00" color="5" />
+    <graphic id="1647" GraphicType="Line" BoundingBox="1454.00 948.90 1468.00 953.90" LineWidth="1.00" color="5" />
+    <graphic id="1648" GraphicType="Line" BoundingBox="1468.00 953.90 1478.00 961.90" LineWidth="1.00" color="5" />
+    <graphic id="1649" GraphicType="Line" BoundingBox="1478.00 961.90 1481.00 968.90" LineWidth="1.00" color="5" />
+    <graphic id="1650" GraphicType="Line" BoundingBox="1481.00 968.90 1474.00 964.90" LineWidth="1.00" color="5" />
+    <graphic id="1651" GraphicType="Line" BoundingBox="823.00 987.00 1068.00 987.00" LineWidth="0.65" color="7" />
+    <graphic id="1652" GraphicType="Line" BoundingBox="823.00 987.00 854.00 987.00" LineWidth="1.60" color="10" />
+    <t id="1653" p="827.00 1004.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">生成下一步</s>
+    </t>
+    <t id="1654" p="827.00 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="103.5">
+      <s font="4" size="9.3" face="0" color="8">框选箭头与反应物</s>
+    </t>
+    <graphic id="1655" GraphicType="Line" BoundingBox="932.50 1017.00 939.50 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1656" GraphicType="Line" BoundingBox="935.29 1019.70 939.50 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1657" GraphicType="Line" BoundingBox="935.29 1014.30 939.50 1017.00" LineWidth="1.10" color="8" />
+    <t id="1658" p="944.50 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="117.5">
+      <s font="4" size="9.3" face="0" color="8">生成下一步</s>
+    </t>
+    <t id="1659" p="838.00 1044.90" Justification="Left" color="4">
+      <s font="3" size="12" face="0" color="4">NH₃  +  H⁺</s>
+    </t>
+    <graphic id="1660" GraphicType="Line" BoundingBox="933.00 1040.90 966.00 1040.90" LineWidth="1.10" color="5" />
+    <graphic id="1661" GraphicType="Line" BoundingBox="961.79 1043.60 966.00 1040.90" LineWidth="1.10" color="5" />
+    <graphic id="1662" GraphicType="Line" BoundingBox="961.79 1038.20 966.00 1040.90" LineWidth="1.10" color="5" />
+    <t id="1663" p="981.00 1044.90" Justification="Left" color="4">
+      <s font="3" size="12" face="0" color="4">NH₄⁺</s>
+    </t>
+    <graphic id="1664" GraphicType="Line" BoundingBox="1075.00 987.00 1320.00 987.00" LineWidth="0.65" color="7" />
+    <graphic id="1665" GraphicType="Line" BoundingBox="1075.00 987.00 1106.00 987.00" LineWidth="1.60" color="10" />
+    <t id="1666" p="1079.00 1004.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">顺时针循环</s>
+    </t>
+    <t id="1667" p="1079.00 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理绘制</s>
+    </t>
+    <graphic id="1668" GraphicType="Line" BoundingBox="1145.33 1017.00 1152.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1669" GraphicType="Line" BoundingBox="1148.12 1019.70 1152.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1670" GraphicType="Line" BoundingBox="1148.12 1014.30 1152.33 1017.00" LineWidth="1.10" color="8" />
+    <t id="1671" p="1157.33 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">顺时针循环</s>
+    </t>
+    <graphic id="1672" GraphicType="Line" BoundingBox="1223.67 1017.00 1230.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1673" GraphicType="Line" BoundingBox="1226.46 1019.70 1230.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1674" GraphicType="Line" BoundingBox="1226.46 1014.30 1230.67 1017.00" LineWidth="1.10" color="8" />
+    <t id="1675" p="1235.67 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">点击画布</s>
+    </t>
+    <graphic id="1676" GraphicType="Oval" BoundingBox="1157.00 1026.90 1231.00 1054.90" LineWidth="1.2" color="6" />
+    <graphic id="1677" GraphicType="Line" BoundingBox="1188.00 1026.90 1203.00 1026.90" LineWidth="1.10" color="5" />
+    <graphic id="1678" GraphicType="Line" BoundingBox="1198.79 1029.60 1203.00 1026.90" LineWidth="1.10" color="5" />
+    <graphic id="1679" GraphicType="Line" BoundingBox="1198.79 1024.20 1203.00 1026.90" LineWidth="1.10" color="5" />
+    <graphic id="1680" GraphicType="Line" BoundingBox="1202.00 1054.90 1187.00 1054.90" LineWidth="1.10" color="5" />
+    <graphic id="1681" GraphicType="Line" BoundingBox="1191.21 1052.20 1187.00 1054.90" LineWidth="1.10" color="5" />
+    <graphic id="1682" GraphicType="Line" BoundingBox="1191.21 1057.60 1187.00 1054.90" LineWidth="1.10" color="5" />
+    <graphic id="1683" GraphicType="Line" BoundingBox="1327.00 987.00 1572.00 987.00" LineWidth="0.65" color="7" />
+    <graphic id="1684" GraphicType="Line" BoundingBox="1327.00 987.00 1358.00 987.00" LineWidth="1.60" color="10" />
+    <t id="1685" p="1331.00 1004.00" Justification="Left" color="10" MoleculeStudioGuideWidth="237">
+      <s font="4" size="13" face="1" color="10">插入孤对电子</s>
+    </t>
+    <t id="1686" p="1331.00 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">机理绘制</s>
+    </t>
+    <graphic id="1687" GraphicType="Line" BoundingBox="1397.33 1017.00 1404.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1688" GraphicType="Line" BoundingBox="1400.12 1019.70 1404.33 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1689" GraphicType="Line" BoundingBox="1400.12 1014.30 1404.33 1017.00" LineWidth="1.10" color="8" />
+    <t id="1690" p="1409.33 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="64.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">插入孤对电子</s>
+    </t>
+    <graphic id="1691" GraphicType="Line" BoundingBox="1475.67 1017.00 1482.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1692" GraphicType="Line" BoundingBox="1478.46 1019.70 1482.67 1017.00" LineWidth="1.10" color="8" />
+    <graphic id="1693" GraphicType="Line" BoundingBox="1478.46 1014.30 1482.67 1017.00" LineWidth="1.10" color="8" />
+    <t id="1694" p="1487.67 1020.00" Justification="Left" color="8" MoleculeStudioGuideWidth="78.33333333333333">
+      <s font="4" size="9.3" face="0" color="8">氧</s>
+    </t>
+    <fragment id="1695">
+      <n id="1696" p="1417.00 1048.90" />
+      <n id="1697" p="1434.00 1038.90" />
+      <n id="1698" p="1452.00 1048.90" Element="8" />
+      <b id="1699" B="1696" E="1697" />
+      <b id="1700" B="1697" E="1698" />
+    </fragment>
+    <graphic id="1701" GraphicType="Oval" BoundingBox="1451.90 1034.80 1454.10 1037.00" LineWidth="1.2" color="5" />
+    <graphic id="1702" GraphicType="Oval" BoundingBox="1455.90 1034.80 1458.10 1037.00" LineWidth="1.2" color="5" />
+    <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
+      <s font="4" size="9" face="0" color="8">绿色方框表示选区；谱峰为示意。</s>
+    </t>
+  </page>
+</CDXML>

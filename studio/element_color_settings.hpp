@@ -9,13 +9,14 @@
 #include <map>
 #include <sstream>
 namespace elementpalette {
+#include "atom_info.hpp"
 struct Settings {
     std::vector<int> pins{6,1,8,7,15,9,17,35,53,14,5};
     std::map<int,uint32_t> colors;
     static std::wstring path(){return apppaths::dataFile(L"interface.ini");}
     Settings(){
         wchar_t raw[2048]={};GetPrivateProfileStringW(L"ElementPalette",L"Pins",L"",raw,2048,path().c_str());
-        if(*raw){std::wistringstream in(raw);std::vector<int> values;int z;while(in>>z)if(z>=1&&z<=118&&std::find(values.begin(),values.end(),z)==values.end())values.push_back(z);pins=values;}
+        if(*raw){std::wistringstream in(raw);std::vector<int> values;int z;while(in>>z)if(((z>=1&&z<=118)||isotopeMass(z))&&std::find(values.begin(),values.end(),z)==values.end())values.push_back(z);pins=values;}
         for(int z=1;z<=118;++z){auto key=L"Color"+std::to_wstring(z);GetPrivateProfileStringW(L"ElementPalette",key.c_str(),L"",raw,2048,path().c_str());if(*raw){wchar_t* end=nullptr;auto color=wcstoul(raw,&end,16);if(end&&!*end&&color<=0xFFFFFF)colors[z]=(uint32_t(color)<<8)|255;}}
     }
     bool save(){

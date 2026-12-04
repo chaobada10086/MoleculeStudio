@@ -250,6 +250,26 @@ def share_ocsr_interpreter(stage, app_exe):
     return {'duplicate_files': count, 'bytes_removed': removed_bytes}
 
 
+def share_ocsr_torch_cpu(stage):
+    """Share the CPU DLL only when the staged worker supports a byte-identical copy."""
+    app = stage / 'App'
+    worker = app / 'ocsr_service.py'
+    runtime = app / 'ocsr_runtime'
+    local = runtime / 'venv/Lib/site-packages/torch/lib/torch_cpu.dll'
+    core = app / 'chemistry_python/Lib/site-packages/torch/lib/torch_cpu.dll'
+    marker = 'use-core-torch-cpu'
+    if not (worker.is_file() and local.is_file() and core.is_file()
+            and marker in worker.read_text(encoding='utf-8-sig')):
+        return None
+    digest = sha256_file(core)
+    if local.stat().st_size != core.stat().st_size or sha256_file(local) != digest:
+        return None
+    size = local.stat().st_size
+    (runtime / marker).write_text(digest + '\n', encoding='ascii')
+    local.unlink()
+    return {'bytes_removed': size, 'sha256': digest}
+
+
 def update_shared_ocsr_guide(app):
     guide = app / '调用说明.md'
     if guide.is_file():
@@ -261,6 +281,40 @@ def update_shared_ocsr_guide(app):
         raw = raw.replace('│  ├─ python\\              # 内嵌 CPython 3.10（可移动）'.encode(),
                           '│  ├─ python-support\\     # OCSR 基础依赖，解释器位于 chemistry_python\\'.encode())
         guide.write_bytes(raw)
+
+
+def trim_nmr_runtime(stage):
+    """Keep the CSP5q weights and use Torch supplied by the bundled interpreter."""
+    from configparser import ConfigParser
+
+    app = stage / 'App'
+    raw = (app / 'chemistry_backend.ini').read_bytes()
+    ini = ConfigParser(interpolation=None)
+    ini.read_string(raw.decode('utf-16' if raw.startswith((b'\xff\xfe', b'\xfe\xff')) else 'utf-8-sig'))
+    python = ini.get('Backend', 'ChemistryPython', fallback=ini.get('Backend', 'Python', fallback=''))
+    python = python.strip().replace('\\', '/').lower()
+    bundled = app / 'chemistry_python'
+    if (python != 'chemistry_python/python.exe' or not (bundled / 'python.exe').is_file()
+            or not (bundled / 'Lib/site-packages/torch/lib/torch_cpu.dll').is_file()):
+        raise SystemExit('核磁运行时精简需要默认的内置 chemistry_python 及其 CPU Torch')
+
+    backend = (app / 'chemistry_open.py').read_text(encoding='utf-8-sig')
+    if "model = 'CSP5q-'+nucleus" not in backend:
+        raise SystemExit('核磁运行时精简需要使用 CSP5q 的化学后端')
+    site = app / 'chemistry_runtime' / 'nmr-ml-site'
+    models = site / 'csp5' / 'models'
+    nuclei = ('1H', '13C', '19F')
+    if any(not (models / f'CSP5q-{nucleus}' / 'best_model.pt').is_file() for nucleus in nuclei):
+        raise SystemExit('核磁运行时精简中止：缺少 CSP5q 模型权重')
+
+    files = [path for tree in [site / 'torch', *site.glob('torch-*.dist-info')]
+             for path in tree.rglob('*') if path.is_file()]
+    files.extend(path for nucleus in nuclei
+                 if (path := models / f'CSP5-{nucleus}' / 'best_model.pt').is_file())
+    removed_bytes = sum(path.stat().st_size for path in files)
+    for path in files:
+        path.unlink()
+    return {'files': len(files), 'bytes': removed_bytes}
 
 
 def trim_core_source_archives(stage):
@@ -440,6 +494,7 @@ def main(argv=None):
     parser.add_argument('--app-exe', type=Path, help='用已验证的新版主程序替换 Core 中的主程序')
     parser.add_argument('--share-ocsr-python', action='store_true', help='合并完整安装包中内容相同的 Core 和 OCSR Python 解释器，需要新版主程序与脚本')
     parser.add_argument('--trim-reviewed-sources', action='store_true', help='仅移除已核对的 Core 源码归档，保留许可、构建资料及对应源码')
+    parser.add_argument('--trim-nmr-runtime', action='store_true', help='CSP5q 商店包共用内置 Torch，并移除旧 CSP5 权重')
     parser.add_argument('--stage-dir', type=Path, help='使用空目录并保留中间文件，便于检查内容')
     parser.add_argument('--allow-overlay', action='store_true', help='允许组件之间同名文件内容不同（默认报错）')
     parser.add_argument('--dry-run', action='store_true', help='只暂存、生成清单和图标，不调用 makeappx')
@@ -494,9 +549,13 @@ def main(argv=None):
             shutil.copy2(args.app_exe, exe)
         if args.share_ocsr_python:
             summary['shared_ocsr_python'] = share_ocsr_interpreter(stage, args.app_exe)
+        if 'Core' in kinds and 'OCSR' in kinds:
+            summary['shared_ocsr_torch_cpu'] = share_ocsr_torch_cpu(stage)
         if args.trim_reviewed_sources:
             summary['removed_source_archives'] = trim_core_source_archives(stage)
         summary['backend_ini'] = normalize_backend_ini(stage)
+        if args.trim_nmr_runtime:
+            summary['trimmed_nmr_runtime'] = trim_nmr_runtime(stage)
         if (stage / 'App' / 'MoleculeStudio-OnlineSetup.exe').exists():
             raise SystemExit('商店包不应包含更新下载器，检查排除规则')
 

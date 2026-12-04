@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -17,10 +17,11 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Web.Script.Serialization;
 
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 class OnlineInstaller {
  // Four component model: Core -> AIBasic -> AIAdvanced -> OCSR.
- // min_installer_protocol 2 means "understands the four component feed and receipts".
- const int Protocol=2;
+ // Protocol 3 also supports the standalone drawing plugin without the retired DSH runtime.
+ const int Protocol=3;
  const int Count=4;
  const string ReleaseBase="https://github.com/chaobada10086/MoleculeStudio/releases/download/";
  const string ShortcutDescription="MoleculeStudio · 由安装器创建";
@@ -28,7 +29,7 @@ class OnlineInstaller {
  class Package {
   public string Key,Name,Hash,Url,Version,Display,Description,Reason,RequiresCoreVersion;
   public long Bytes;
-  public bool Optional,Available;
+  public bool Optional,Available,Bundled;
   public string[] Requires;
  }
 
@@ -73,15 +74,15 @@ class OnlineInstaller {
   if(root==null)throw new IOException("版本清单内容无效");
   int schema=root.ContainsKey("schema")?Convert.ToInt32(root["schema"]):0;
   int protocol=root.ContainsKey("min_installer_protocol")?Convert.ToInt32(root["min_installer_protocol"]):0;
-  if(schema!=1&&schema!=2)throw new IOException("版本清单需要更新安装器");
+  if(schema!=1&&schema!=2&&schema!=3)throw new IOException("版本清单需要更新安装器");
   if(protocol<1||protocol>Protocol)throw new IOException("版本清单需要更新安装器");
-  if(schema==2&&protocol<2)throw new IOException("版本清单协议标记无效");
+  if(protocol<schema)throw new IOException("版本清单协议标记无效");
   if(!string.Equals(Text(root,"channel"),"stable",StringComparison.Ordinal))throw new IOException("版本清单需要更新安装器");
   var found=new Dictionary<string,Package>(StringComparer.Ordinal);var order=new List<string>();
   foreach(Dictionary<string,object> row in Rows(root)){
    string id=Text(row,"id");string key=schema==1?(id=="AI"?"AIBasic":id):id;
    if(schema==1&&id!="Core"&&id!="AI"&&id!="OCSR")throw new IOException("版本清单内容无效");
-   if(schema==2&&!IsKey(key))throw new IOException("版本清单包含未知组件："+(id??"")); 
+   if((schema==2&&!IsKey(key))||(schema==3&&key!="Core"))throw new IOException("版本清单包含未知组件："+(id??"")); 
    if(string.IsNullOrEmpty(key)||found.ContainsKey(key))throw new IOException("版本清单包含重复组件");
    string name=Text(row,"name"),hash=Text(row,"sha256"),url=Text(row,"url"),version=Text(row,"version");
    if(string.IsNullOrEmpty(version)||string.IsNullOrEmpty(name)||name!=BaseName(name)||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||!name.EndsWith(".zip",StringComparison.OrdinalIgnoreCase))throw new IOException("版本清单内容无效");
@@ -90,7 +91,7 @@ class OnlineInstaller {
    long bytes=row.ContainsKey("bytes")?Convert.ToInt64(row["bytes"]):0;
    if(bytes<=0)throw new IOException("包大小无效");
    string[] requires;
-   if(schema==2){
+   if(schema>=2){
     var deps=new List<string>();
     if(row.ContainsKey("requires")&&row["requires"]!=null)foreach(object dep in (IEnumerable)row["requires"])deps.Add(dep as string);
     requires=deps.ToArray();
@@ -100,6 +101,15 @@ class OnlineInstaller {
     Display=Text(row,"display_name")??Titles[index],Description=Descriptions[index],Requires=requires,
     RequiresCoreVersion=Text(row,"requires_core_version")};
    found.Add(key,p);order.Add(key);
+  }
+  if(schema==3){
+   if(order.Count!=1||found["Core"].Requires.Length!=0)throw new IOException("整包发布清单无效");
+   var core=found["Core"];Version version;
+   if(!Version.TryParse(core.Version,out version))throw new IOException("整包版本号无效");
+   core.Bundled=true;
+   var bundle=new Package[Count];bundle[0]=core;
+   for(int i=1;i<Count;i++)bundle[i]=new Package{Key=Keys[i],Display=Titles[i],Requires=new string[0],Available=false};
+   return bundle;
   }
   if(schema==1){
    if(order.Count!=3||!found.ContainsKey("Core")||!found.ContainsKey("AIBasic")||!found.ContainsKey("OCSR"))throw new IOException("版本清单内容无效");
@@ -156,7 +166,11 @@ class OnlineInstaller {
    using(var response=req.GetResponse())using(var input=response.GetResponseStream())using(var bytes=new MemoryStream()){
     byte[] buffer=new byte[8192];int n;
     while((n=input.Read(buffer,0,buffer.Length))>0){if(bytes.Length+n>1048576)throw new IOException("版本清单过大");bytes.Write(buffer,0,n);}
-    packages=ParseFeed(System.Text.Encoding.UTF8.GetString(bytes.ToArray()));
+    var online=ParseFeed(System.Text.Encoding.UTF8.GetString(bytes.ToArray()));
+    if(packages[0].Bundled&&(!online[0].Bundled||new Version(online[0].Version)<new Version(packages[0].Version))){
+     feedChecked=true;feedStatus="使用内置完整版 "+packages[0].Version;return;
+    }
+    packages=online;
     feedChecked=true;feedStatus=FeedStatus();return;
    }
   }catch(IOException error){if(error.Message.IndexOf("安装器",StringComparison.Ordinal)>=0)feedUpgrade=error.Message;}catch{}
@@ -164,6 +178,7 @@ class OnlineInstaller {
   feedStatus=feedUpgrade==null?"在线清单暂不可用 · 使用内置版本，未确认最新":"在线清单要求更新安装器（"+feedUpgrade+"） · 使用内置版本";
  }
  static string FeedStatus(){
+  if(packages[0].Bundled)return "在线版本 · 完整版 "+packages[0].Version;
   string text="在线版本 · 核心 "+packages[0].Version;
   if(!packages[2].Available)text+=" · AI 高级需新版清单";
   return text;
@@ -215,6 +230,7 @@ class OnlineInstaller {
   if(index==2&&State(root,packages[1])!=1)throw new IOException("请先安装 AI 基础，再安装 AI 高级。");
  }
  static int[] Plan(bool[] selected,int[] actual,bool remove){
+  if(packages[0].Bundled)return selected[0]&&(remove?actual[0]==1:actual[0]!=1)?new[]{0}:new int[0];
   var planned=new bool[Count];
   for(int i=0;i<Count;i++)planned[i]=selected[i]&&(remove?actual[i]==1:actual[i]!=1);
   if(remove){
@@ -223,14 +239,14 @@ class OnlineInstaller {
   }else{
    if(planned[2]&&actual[1]!=1)planned[1]=true;
    if((planned[1]||planned[2]||planned[3])&&actual[0]!=1)planned[0]=true;
-   if(planned[0])for(int i=1;i<Count;i++)if(actual[i]==4)planned[i]=true;
+   if(planned[0]&&!packages[0].Bundled)for(int i=1;i<Count;i++)if(actual[i]==4)planned[i]=true;
   }
   var list=new List<int>();
   for(int j=0;j<Count;j++){int i=remove?Count-1-j:j;if(planned[i])list.Add(i);}
   return list.ToArray();
  }
  static bool[] Selection(){var selected=new bool[Count];for(int i=0;i<Count;i++)selected[i]=picks[i].IsChecked==true;return selected;}
- static string Names(int[] indexes){var names=new List<string>();foreach(int i in indexes)names.Add(Titles[i]);return string.Join("、",names.ToArray());}
+ static string Names(int[] indexes){var names=new List<string>();foreach(int i in indexes)names.Add(packages[i].Display??Titles[i]);return string.Join("、",names.ToArray());}
  // One selection expresses one operation. Never infer two conflicting actions.
  // An exclusively outdated selection expresses an update, not an uninstall.
  static int SelectionMode(bool[] selected,int[] actual){
@@ -248,6 +264,11 @@ class OnlineInstaller {
   start.IsEnabled=!busy&&mode==1;uninstall.IsEnabled=!busy&&mode==2;
   start.Content=mode==1?"安装 / 更新所选 ("+add.Length+")":"安装所选";
   uninstall.Content=mode==2?"卸载所选 ("+del.Length+")":"卸载所选";
+  if(packages[0].Bundled){
+   start.Content=states[0]==4?"更新 MoleculeStudio":"安装 MoleculeStudio";uninstall.Content="卸载 MoleculeStudio";
+   ((TextBlock)window.FindName("SelectionInfo")).Text=packages[0].Display+" "+packages[0].Version+" · "+SizeText(packages[0].Bytes);
+   return;
+  }
   long selectedBytes=0;foreach(int i in add)if(packages[i].Available)selectedBytes+=packages[i].Bytes;
    ((TextBlock)window.FindName("SelectionInfo")).Text=mode==1?"将同时下载并安装："+Names(add)+" · 合计约 "+SizeText(selectedBytes):mode==2?"卸载顺序："+Names(del):add.Length==0&&del.Length==0?"请勾选需要操作的组件":"已混选安装项与卸载项，请分开选择；两个操作均已禁用。";
  }
@@ -259,6 +280,7 @@ class OnlineInstaller {
  }
  static string Hint(int index,int[] found){
   var p=packages[index];
+  if(p.Bundled)return "Windows x64 · "+p.Version+" · "+SizeText(p.Bytes);
   string text=p.Key=="Core"?"必备组件":p.Key=="AIAdvanced"?"可选组件 · 需先安装 AI 基础":"可选组件 · 依赖核心工作台";
   if(p.Key=="AIAdvanced"&&found[1]==1)text="可选组件 · 已满足 AI 基础依赖";
   if(!p.Available)return text+" · "+(p.Reason==null?"需要新版清单":p.Reason);
@@ -266,7 +288,7 @@ class OnlineInstaller {
  }
  static void Cards(string root){
   int[] found=new int[Count];bool[] available=new bool[Count];
-  for(int i=0;i<Count;i++){found[i]=State(root,packages[i]);available[i]=packages[i].Available;}
+  for(int i=0;i<Count;i++){found[i]=packages[0].Bundled&&i>0?0:State(root,packages[i]);available[i]=packages[i].Available;}
   window.Dispatcher.Invoke((Action)(()=>{
    states=found;managed=false;
    for(int i=0;i<Count;i++)if(found[i]!=0)managed=true;
@@ -380,11 +402,11 @@ class OnlineInstaller {
   int preserved=0,n=0;var dirs=new HashSet<string>();
   foreach(var item in files){
    CheckCancel();if(shared.Contains(item.Key))continue;string p=Safe(root,item.Key);
-   if(File.Exists(p)){if(FileMatches(p,item.Value)||ValidGeneratedConfig(root,package,item.Key)){File.Delete(p);dirs.Add(DirName(p));}else preserved++;}
+   if(File.Exists(p)){if(FileMatches(p,item.Value)||ValidGeneratedConfig(root,package,item.Key)){Track(item.Key);File.Delete(p);dirs.Add(DirName(p));}else preserved++;}
    if(++n%200==0)Report("移除 "+package.Display+" · "+n+" / "+files.Count,100.0*n/files.Count);
   }
   foreach(string key in package.Key=="AIBasic"?LegacyAIKeys:new[]{package.Key})
-   foreach(string prefix in new[]{".installer-","MANIFEST-"}){string metadata=Safe(root,prefix+key+".json");if(File.Exists(metadata))File.Delete(metadata);}
+   foreach(string prefix in new[]{".installer-","MANIFEST-"}){string metadata=Safe(root,prefix+key+".json");if(File.Exists(metadata)){Track(prefix+key+".json");File.Delete(metadata);}}
   // Only remove empty directories, and only ancestors of files owned by this component.
   foreach(string dir in dirs){string d=dir;while(d!=null&&!string.Equals(d.TrimEnd('\\'),root.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase)&&d.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)){
    if(!Directory.Exists(d)||Directory.GetFileSystemEntries(d).Length!=0)break;Directory.Delete(d);d=DirName(d);}}
@@ -439,6 +461,10 @@ class OnlineInstaller {
  }
  static string Download(Package p,bool mirrors,int job=-1){
   if(!p.Available||string.IsNullOrEmpty(p.Hash)||p.Bytes<=0)throw new IOException(p.Display+" 需要联网获取新版清单后才能安装。");
+  if(p.Bundled){
+   string adjacent=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,p.Name);
+   if(File.Exists(adjacent)&&new FileInfo(adjacent).Length==p.Bytes&&HashFileProgress(adjacent,job,p.Display)==p.Hash)return adjacent;
+  }
   if(testSource!=null){string local=Path.Combine(testSource,p.Name);if(File.Exists(local))return local;}
   string path=Path.Combine(cache,p.Name);if(File.Exists(path)){string sidecar=SidecarHash(path);if(sidecar!=null){JobReport(job,"复用已校验的压缩包 · "+p.Display,-1,MutedB);if(sidecar==p.Hash)return path;}else{JobReport(job,"校验压缩包 SHA-256 · "+p.Display,-1,MutedB);string verified=HashFileProgress(path,job,p.Display);try{var cacheInfo=new FileInfo(path);File.WriteAllText(path+".sha256",verified+" "+cacheInfo.Length+" "+cacheInfo.LastWriteTimeUtc.Ticks);}catch{}if(verified==p.Hash)return path;}}
   string url=p.Url;var sources=new List<string>();
@@ -595,6 +621,7 @@ class OnlineInstaller {
  static void Extract(string zip,string root,Package package,int job=-1){
   var previous=Inventory(root,package);var records=new Dictionary<string,string>();
   using(var z=ZipFile.OpenRead(zip)){
+   var hashes=package.Bundled?ManifestHashes(z,package):null;
    int n=0,total=z.Entries.Count; var progressWatch=Stopwatch.StartNew();long lastProgress=0;
    foreach(var e in z.Entries){
     CheckCancel();if(e.FullName.EndsWith("/"))continue;
@@ -602,20 +629,21 @@ class OnlineInstaller {
     string rel=e.FullName.Substring(15),dest=Safe(root,rel);
     currentStage=package.Key+" "+n+"/"+total+" "+rel;
     if(rel.StartsWith(".installer-",StringComparison.OrdinalIgnoreCase)||rel.StartsWith("MANIFEST-AI.json",StringComparison.OrdinalIgnoreCase)&&package.Key=="AIBasic")throw new IOException("发布包包含保留的安装器记录路径");
-    Directory.CreateDirectory(DirName(dest));
+    NoLinks(root,dest);Directory.CreateDirectory(DirName(dest));
     string received="size:"+e.Length;
+    if(package.Bundled&&rel!="MANIFEST-Core.json"&&!hashes.TryGetValue(rel,out received))throw new IOException("完整包中缺少文件校验信息："+rel);
     if(GeneratedConfig(package,rel)){
      Track(rel);if(File.Exists(dest))DeleteRetry(dest);File.WriteAllText(dest,RuntimeConfig(root),new System.Text.UTF8Encoding(false));records[rel]="size:"+new FileInfo(dest).Length;n++;continue;
     }
     bool generatedBytecode=rel.EndsWith(".pyc",StringComparison.OrdinalIgnoreCase)||rel.IndexOf("/__pycache__/",StringComparison.OrdinalIgnoreCase)>=0;
-    if(generatedBytecode&&File.Exists(dest)){n++;continue;}
+    if(!package.Bundled&&generatedBytecode&&File.Exists(dest)){n++;continue;}
     // The ZIP itself is verified by SHA-256 before extraction, so per-file hashing is
     // unnecessary here: same-size files are left alone, changed or program files are
     // written inside the transaction (backup available for rollback).
-    if(File.Exists(dest)&&new FileInfo(dest).Length==e.Length&&(!IsProgramFile(rel)||!IsCritical(rel))){records[rel]=received;n++;continue;}
+    if(File.Exists(dest)&&new FileInfo(dest).Length==e.Length&&(package.Bundled?(rel!="MANIFEST-Core.json"&&FileMatches(dest,received)):(!IsProgramFile(rel)||!IsCritical(rel)))){records[rel]=received;n++;continue;}
     Track(rel);if(File.Exists(dest))File.Delete(dest);
     string duplicate=Duplicate(root,rel);bool linked=false;
-    if(duplicate!=null&&File.Exists(duplicate)&&new FileInfo(duplicate).Length==e.Length)linked=CreateHardLink(dest,duplicate,IntPtr.Zero);
+    if(duplicate!=null&&File.Exists(duplicate)&&new FileInfo(duplicate).Length==e.Length&&(!package.Bundled||FileMatches(duplicate,received)))linked=CreateHardLink(dest,duplicate,IntPtr.Zero);
     if(linked){saved+=e.Length;}
     else{
      string temp=dest+".installing";
@@ -631,6 +659,13 @@ class OnlineInstaller {
    var shared=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
    foreach(var other in packages)if(other.Key!=package.Key)foreach(var f in Inventory(root,other).Keys)shared.Add(f);
    foreach(var old in previous){string f=Safe(root,old.Key);if(!records.ContainsKey(old.Key)&&!shared.Contains(old.Key)&&File.Exists(f)&&FileMatches(f,old.Value)){Track(old.Key);File.Delete(f);}}
+  }
+  if(package.Bundled){
+   const string setupName="MoleculeStudio-OnlineSetup.exe";
+   string source=Assembly.GetExecutingAssembly().Location,target=Safe(root,setupName);
+   string setupHash=Hash(source);NoLinks(root,target);
+   if(!File.Exists(target)||!FileMatches(target,setupHash)){Track(setupName);File.Copy(source,target,true);}
+   records[setupName]=setupHash;
   }
   Track(".installer-"+package.Key+".json");
   File.WriteAllText(Path.Combine(root,".installer-"+package.Key+".json"),Json().Serialize(new{packageHash=package.Hash,version=package.Version,files=records}));
@@ -668,6 +703,7 @@ class OnlineInstaller {
     JobReport(i,"准备安装……",0,MutedB);
     LogInstall("extract start "+packages[i].Key);
     Extract(archives[i],root,packages[i],i);LogInstall("extract done "+packages[i].Key);
+    if(packages[i].Bundled)for(int old=Count-1;old>=1;old--)if(Has(root,packages[old]))Remove(root,packages[old]);
     if(health){JobReport(i,"校验运行时环境……",-1,MutedB);Health(root,packages[i],true);}
     JobReport(i,"已安装 · 完成",100,DoneB);
    installDone=true;
@@ -697,11 +733,9 @@ class OnlineInstaller {
     if(!File.Exists(Safe(root,rel)))throw new IOException("缺少 AI 基础文件："+rel);
    return;
   }
-  string node=Path.Combine(root,"ai","node.exe");if(!File.Exists(node))throw new IOException("缺少 AI 运行时：ai/node.exe");
-  var si=new ProcessStartInfo(node,"-v"){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true,RedirectStandardOutput=true};
-  using(var p=Process.Start(si)){string error="";p.ErrorDataReceived+=(s,e)=>{if(e.Data!=null)error+=e.Data+"\n";};p.BeginErrorReadLine();if(!p.WaitForExit(30000)){p.Kill();throw new IOException("AI 运行时自检超时");}p.WaitForExit();if(p.ExitCode!=0)throw new IOException("AI 运行时自检失败：\n"+error);}
-  foreach(string rel in new[]{"ai_plugins/plugin.xml","ai_plugins/draw_plugin.py","ai_plugins/biomolecules.py","ai_plugins/__init__.py","ai_dsh.py","dsh_proxy.py"})
-   if(!File.Exists(Safe(root,rel)))throw new IOException("缺少 AI 高级文件："+rel);
+  foreach(string rel in new[]{"ai_plugins/plugin.xml","ai_plugins/draw_plugin.py","ai_plugins/biomolecules.py","ai_plugins/__init__.py"})
+   if(!File.Exists(Safe(root,rel)))throw new IOException("缺少绘图增强插件："+rel);
+
  }
  static void Health(string root,Package package,bool justExtracted=false){
   if(package.Key=="Core"){CoreHealth(root);return;}
@@ -763,7 +797,7 @@ class OnlineInstaller {
  static void LayoutForSize(){
   if(window==null)return;
   double w=window.ActualWidth>0?window.ActualWidth:window.Width;
-  var cards=(UniformGrid)window.FindName("CardGrid");if(cards!=null)cards.Columns=w>=560.0?2:1;
+  var cards=(UniformGrid)window.FindName("CardGrid");if(cards!=null)cards.Columns=!packages[0].Bundled&&w>=560.0?2:1;
   ((Grid)window.FindName("Root")).Margin=w>=760.0?new Thickness(28,22,28,16):new Thickness(16,14,16,10);
   var title=(TextBlock)window.FindName("HeaderTitle");if(title!=null)title.FontSize=w>=760.0?30.0:24.0;
  }
@@ -779,6 +813,7 @@ class OnlineInstaller {
   foreach(string name in new[]{"Progress","Status","SelectionInfo"})
    if(!Inside((FrameworkElement)window.FindName(name)))return 3;
   for(int i=0;i<Count;i++){
+   if(packages[0].Bundled&&i>0)continue;
    var card=(FrameworkElement)window.FindName("Pick"+i);
    scroll.ScrollToTop();window.UpdateLayout();card.BringIntoView();window.UpdateLayout();
    if(!Inside(card))return 4;
@@ -849,6 +884,10 @@ class OnlineInstaller {
       if(!Rejects(CloneFeed(root),r=>r[1]["requires"]=new object[]{"AITurbo"}))return 63;
       if(!Rejects(CloneFeed(root),r=>r[1]["requires_core_version"]="9.9.9"))return 64;
       if(!RejectsProtocol(root))return 66;
+     }else if(schema==3){
+      if(!parsed[0].Bundled||parsed[1].Available||parsed[2].Available||parsed[3].Available)return 69;
+      if(!Rejects(CloneFeed(root),r=>r.Add(CloneRow(r[0]))))return 70;
+      if(!Rejects(CloneFeed(root),r=>r[0]["url"]="https://example.invalid/"+r[0]["name"]))return 71;
      }else return 67;
     }
     return 0;
@@ -1039,13 +1078,17 @@ class OnlineInstaller {
   jobRows=new Grid[Count];jobBars=new ProgressBar[Count];jobInfos=new TextBlock[Count];
   for(int i=0;i<Count;i++){jobRows[i]=(Grid)window.FindName("Job"+i);jobBars[i]=(ProgressBar)window.FindName("Bar"+i);jobInfos[i]=(TextBlock)window.FindName("Job"+i+"Info");}
   for(int i=0;i<Count;i++){picks[i]=(CheckBox)window.FindName("Pick"+i);badges[i]=(TextBlock)window.FindName("State"+i);picks[i].Checked+=(sender,e)=>Buttons();picks[i].Unchecked+=(sender,e)=>Buttons();}
+  if(packages[0].Bundled){
+   for(int i=1;i<Count;i++)((FrameworkElement)picks[i].Parent).Visibility=Visibility.Collapsed;
+   picks[0].IsChecked=true;
+  }
   bool syncing=false;
   // Selecting AIAdvanced implies AIBasic; dropping AIBasic drops AIAdvanced.
   picks[2].Checked+=(sender,e)=>{if(syncing)return;syncing=true;if(picks[1].IsEnabled)picks[1].IsChecked=true;syncing=false;Buttons();};
   picks[1].Unchecked+=(sender,e)=>{if(syncing)return;syncing=true;picks[2].IsChecked=false;syncing=false;Buttons();};
   start.Click+=(sender,e)=>Batch(false);uninstall.Click+=(sender,e)=>Batch(true);
   ((Button)window.FindName("OpenApp")).Click+=(sender,e)=>{try{if(!CanOpen(folder.Text)){Cards(folder.Text);Report("核心程序不存在或安装不完整，请勾选核心重新安装。",0);return;}Process.Start(new ProcessStartInfo(Path.Combine(folder.Text,"MoleculeStudio.exe")){WorkingDirectory=folder.Text,UseShellExecute=true});}catch(Exception error){Report(error.Message,0);}};
-  scan.Click+=(s,e)=>{string root=folder.Text;Work(()=>{var results=new List<string>();foreach(var p in packages){bool valid=false;try{valid=Verify(root,p);}catch(OperationCanceledException){throw;}catch{}results.Add(p.Display+"："+(valid?"已安装且完整":"未安装或需要校验安装"));}Report(string.Join("    ",results.ToArray()),100);});};
+  scan.Click+=(s,e)=>{string root=folder.Text;Work(()=>{var results=new List<string>();foreach(var p in packages){if(packages[0].Bundled&&!p.Available)continue;bool valid=false;try{valid=Verify(root,p);}catch(OperationCanceledException){throw;}catch{}results.Add(p.Display+"："+(valid?"已安装且完整":"未安装或需要校验安装"));}Report(string.Join("    ",results.ToArray()),100);});};
   ((Button)window.FindName("Cancel")).Click+=(s,e)=>{cancelled=true;Report("正在停止，请等待当前网络请求结束……",-1);};
   ((Button)window.FindName("Browse")).Click+=(s,e)=>{using(var dialog=new System.Windows.Forms.FolderBrowserDialog()){if(dialog.ShowDialog()==System.Windows.Forms.DialogResult.OK)folder.Text=dialog.SelectedPath;}};
   window.Closing+=(s,e)=>{if(busy){cancelled=true;e.Cancel=true;Report("正在停止，请稍后关闭窗口……",-1);}};
@@ -1115,9 +1158,7 @@ class OnlineInstaller {
    window.Close();return 0;
   }
   if(args.Length>=2&&args[0]=="--preview"){
-   // Preview renders the four available components with test data so the layout can
-   // be reviewed without a live feed; it does not change detection behaviour.
-   TestPackages();
+   if(!packages[0].Bundled)TestPackages();
    for(int i=2;i<args.Length;i++){
     var match=Regex.Match(args[i],"^(\\d{3,4})x(\\d{3,4})$");
     if(match.Success){window.Width=double.Parse(match.Groups[1].Value);window.Height=double.Parse(match.Groups[2].Value);}

@@ -7,7 +7,12 @@ struct Dialog {std::string key,result;bool settings,attached,expanding;
     std::vector<std::string> options;
     std::unique_ptr<Session> preview;
     std::vector<std::unique_ptr<Session>> pictures;
-    compatible::Renderer renderer;};
+    compatible::Renderer renderer;
+    std::map<std::string,std::wstring> searchText;
+    std::vector<std::string> visibleKeys;
+    std::map<std::string,std::pair<std::string,bool>> drafts;
+    std::string lastKey;
+};
 inline std::wstring pref(const std::string& key){return W("Ambiguous."+key);}
 inline std::wstring description(const std::string& label){
     if(label.size()>1&&label[0]=='#')return W(label.substr(1)+"   元素 · 原子序数 "+std::to_string(elementNumber(label.substr(1))));
@@ -65,20 +70,25 @@ inline bool standaloneChoice(const std::string& name){
 
 }
 inline void fill(HWND h,Dialog& d){
-    auto saved=chemcompletion::readKey(pref(d.key).c_str());
+    auto draft=d.drafts.find(d.key);
+    std::string saved=d.key.empty()?"":chemcompletion::readKey(pref(d.key).c_str());
+    const auto& choice=draft==d.drafts.end()?saved:draft->second.first;
     auto combo=GetDlgItem(h,1102);SendMessageW(combo,CB_RESETCONTENT,0,0);
     for(size_t i=0;i<d.options.size();++i)DestroyWindow(GetDlgItem(h,1200+i));
     int index=0,selected=-1;d.options.clear();d.pictures.clear();
+    ShowWindow(GetDlgItem(h,1106),d.key.empty()?SW_SHOWNA:SW_HIDE);
+    EnableWindow(GetDlgItem(h,1103),!d.key.empty());
+    ShowWindow(GetDlgItem(h,1104),SW_HIDE);ShowWindow(combo,SW_HIDE);
+    if(d.key.empty()){EnableWindow(GetDlgItem(h,IDOK),FALSE);CheckDlgButton(h,1103,BST_UNCHECKED);return;}
     for(auto& label:chemcompletion::ambiguousGroups().at(d.key)){
         if((d.expanding&&label[0]=='#'))continue;
         d.options.push_back(label);
         auto title=description(label);SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)title.c_str());
         d.pictures.push_back(pictureFor(label));
-        if(!(d.expanding&&standaloneChoice(label))&&(label==saved||selected<0))selected=index;
+        if(!(d.expanding&&standaloneChoice(label))&&(label==choice||selected<0))selected=index;
         ++index;
     }
     RECT area;auto pane=GetDlgItem(h,1104);GetWindowRect(pane,&area);MapWindowPoints(nullptr,h,(POINT*)&area,2);
-    ShowWindow(pane,SW_HIDE);ShowWindow(combo,SW_HIDE);
     int cols=std::min(3,index),rows=cols?(index+cols-1)/cols:0;
     for(int i=0;i<index;++i){
         int width=(area.right-area.left)/cols,height=(area.bottom-area.top)/rows;
@@ -88,18 +98,78 @@ inline void fill(HWND h,Dialog& d){
         EnableWindow(card,!(d.expanding&&standaloneChoice(d.options[i])));
     }
     EnableWindow(GetDlgItem(h,IDOK),selected>=0);
-    SendMessageW(combo,CB_SETCURSEL,selected,0);CheckDlgButton(h,1103,std::find(d.options.begin(),d.options.end(),saved)==d.options.end()?BST_UNCHECKED:BST_CHECKED);updatePreview(h,d);
+    SendMessageW(combo,CB_SETCURSEL,selected,0);
+    bool remember=draft!=d.drafts.end()?draft->second.second:std::find(d.options.begin(),d.options.end(),saved)!=d.options.end();
+    CheckDlgButton(h,1103,remember?BST_CHECKED:BST_UNCHECKED);updatePreview(h,d);
+}
+inline void rememberDraft(HWND h,Dialog& d){
+    int row=int(SendDlgItemMessageW(h,1102,CB_GETCURSEL,0,0));
+    if(!d.key.empty()&&row>=0&&size_t(row)<d.options.size()){
+        d.lastKey=d.key;d.drafts[d.key]={d.options[row],IsDlgButtonChecked(h,1103)==BST_CHECKED};
+    }
+}
+inline void filterKeys(HWND h,Dialog& d){
+    wchar_t input[257]={};GetDlgItemTextW(h,1105,input,257);
+    std::wistringstream stream(input);std::vector<std::wstring> terms;
+    for(std::wstring term;stream>>term;)terms.push_back(term);
+    auto combo=GetDlgItem(h,1101);SendMessageW(combo,CB_RESETCONTENT,0,0);d.visibleKeys.clear();
+    int selected=-1;
+    for(const auto& row:d.searchText){
+        bool matches=std::all_of(terms.begin(),terms.end(),[&](const std::wstring& t){
+            return FindStringOrdinal(FIND_FROMSTART,row.second.c_str(),-1,t.c_str(),-1,TRUE)>=0;
+        });
+        if(!matches)continue;
+        if(row.first==d.lastKey)selected=int(d.visibleKeys.size());
+        d.visibleKeys.push_back(row.first);SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)W(row.first).c_str());
+    }
+    if(terms.size()==1){
+        auto exact=SendMessageW(combo,CB_FINDSTRINGEXACT,WPARAM(-1),(LPARAM)terms.front().c_str());
+        if(exact!=CB_ERR)selected=int(exact);
+    }
+    if(selected<0&&!d.visibleKeys.empty())selected=0;
+    SendMessageW(combo,CB_SETCURSEL,selected,0);EnableWindow(combo,d.settings&&selected>=0);
+    std::string next=selected<0?"":d.visibleKeys[selected];
+    if(next!=d.key||d.options.empty()){d.key=next;fill(h,d);}
+}
+inline bool saveDrafts(const Dialog& d){
+    std::map<std::string,std::string> previous;
+    for(const auto& draft:d.drafts){
+        auto field=pref(draft.first);
+        auto old=chemcompletion::readKey(field.c_str());
+        std::string value=draft.second.second?draft.second.first:"";
+        if(old==value)continue;
+        if(!chemcompletion::writeKey(field.c_str(),value)){
+            for(const auto& p:previous)chemcompletion::writeKey(pref(p.first).c_str(),p.second);
+            return false;
+        }
+        previous[draft.first]=old;
+    }
+    return true;
 }
 inline INT_PTR CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     auto d=reinterpret_cast<Dialog*>(GetWindowLongPtrW(h,DWLP_USER));
     if(msg==WM_INITDIALOG){
         d=reinterpret_cast<Dialog*>(l);SetWindowLongPtrW(h,DWLP_USER,l);
-        int i=0;for(auto& entry:chemcompletion::ambiguousGroups()){
-            SendDlgItemMessageW(h,1101,CB_ADDSTRING,0,(LPARAM)W(entry.first).c_str());
-            if(entry.first==d->key)SendDlgItemMessageW(h,1101,CB_SETCURSEL,i,0);++i;
+        auto search=GetDlgItem(h,1105),combo=GetDlgItem(h,1101);
+        d->renderer.initialize(nullptr);d->lastKey=d->key;
+        if(d->settings){
+            SendMessageW(search,EM_SETLIMITTEXT,256,0);
+            SendMessageW(search,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索缩写或候选名称").c_str());
+            SetDlgItemTextW(h,1106,studio_i18n::tr(L"未找到匹配的缩写。清空搜索可显示全部。").c_str());
+            for(const auto& entry:chemcompletion::ambiguousGroups()){
+                auto& searchable=d->searchText[entry.first];searchable=W(entry.first);
+                for(const auto& label:entry.second){searchable+=L" ";searchable+=description(label);}
+            }
+            filterKeys(h,*d);SetFocus(search);return FALSE;
         }
-        d->renderer.initialize(nullptr);EnableWindow(GetDlgItem(h,1101),d->settings);fill(h,*d);return TRUE;
+        // In the canvas prompt the abbreviation belongs to the selected atom.
+        RECT area={10,9,370,109};MapDialogRect(h,&area);ShowWindow(search,SW_HIDE);
+        MoveWindow(combo,area.left,area.top,area.right-area.left,area.bottom-area.top,TRUE);
+        auto name=W(d->key);SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)name.c_str());SendMessageW(combo,CB_SETCURSEL,0,0);
+        EnableWindow(combo,FALSE);fill(h,*d);return TRUE;
     }
+    if(msg==WM_COMMAND&&d&&d->settings&&LOWORD(w)==1105&&HIWORD(w)==EN_CHANGE){filterKeys(h,*d);return TRUE;}
+    if(msg==WM_COMMAND&&d&&LOWORD(w)==1103&&HIWORD(w)==BN_CLICKED){rememberDraft(h,*d);return TRUE;}
     if(msg==WM_DRAWITEM&&d&&w>=1200&&w<1200+d->options.size()){
         size_t i=w-1200;auto item=*reinterpret_cast<DRAWITEMSTRUCT*>(l);RECT box=item.rcItem;
         auto dc=item.hDC;int footer=MulDiv(50,GetDpiForWindow(h),96);
@@ -109,22 +179,27 @@ inline INT_PTR CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         auto title=description(d->options[i]);if(d->attached&&standaloneChoice(d->options[i]))title+=L"（独立分子）";
         SelectObject(dc,(HFONT)SendMessageW(h,WM_GETFONT,0,0));SetBkMode(dc,TRANSPARENT);DrawTextW(dc,title.c_str(),-1,&caption,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
         bool selected=SendDlgItemMessageW(h,1102,CB_GETCURSEL,0,0)==LRESULT(i);
-        FrameRect(dc,&box,GetSysColorBrush(selected?COLOR_HIGHLIGHT:COLOR_3DSHADOW));if(selected){InflateRect(&box,-1,-1);FrameRect(dc,&box,GetSysColorBrush(COLOR_HIGHLIGHT));}return TRUE;
+        FrameRect(dc,&box,GetSysColorBrush(selected?COLOR_HIGHLIGHT:COLOR_3DSHADOW));if(selected){InflateRect(&box,-1,-1);FrameRect(dc,&box,GetSysColorBrush(COLOR_HIGHLIGHT));}
+        if((item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT)){InflateRect(&box,-3,-3);DrawFocusRect(dc,&box);}
+        return TRUE;
     }
     if(msg==WM_COMMAND&&d&&(HIWORD(w)==BN_CLICKED||HIWORD(w)==BN_DOUBLECLICKED)&&LOWORD(w)>=1200&&LOWORD(w)<1200+d->options.size()){
-        SendDlgItemMessageW(h,1102,CB_SETCURSEL,LOWORD(w)-1200,0);updatePreview(h,*d);
+        SendDlgItemMessageW(h,1102,CB_SETCURSEL,LOWORD(w)-1200,0);d->lastKey=d->key;rememberDraft(h,*d);updatePreview(h,*d);
         if(HIWORD(w)==BN_DOUBLECLICKED)SendMessageW(h,WM_COMMAND,IDOK,0);return TRUE;
     }
     if(msg==WM_DRAWITEM&&w==1104&&d){drawPreview(*d,*reinterpret_cast<DRAWITEMSTRUCT*>(l));return TRUE;}
-    if(msg==WM_COMMAND&&LOWORD(w)==1102&&HIWORD(w)==CBN_SELCHANGE){updatePreview(h,*d);return TRUE;}
+    if(msg==WM_COMMAND&&LOWORD(w)==1102&&HIWORD(w)==CBN_SELCHANGE){rememberDraft(h,*d);updatePreview(h,*d);return TRUE;}
     if(msg==WM_COMMAND&&LOWORD(w)==1101&&HIWORD(w)==CBN_SELCHANGE){
-        auto it=chemcompletion::ambiguousGroups().begin();std::advance(it,SendDlgItemMessageW(h,1101,CB_GETCURSEL,0,0));d->key=it->first;fill(h,*d);return TRUE;
+        auto row=SendDlgItemMessageW(h,1101,CB_GETCURSEL,0,0);
+        if(row>=0&&size_t(row)<d->visibleKeys.size()){d->lastKey=d->key=d->visibleKeys[row];fill(h,*d);}
+        return TRUE;
     }
     if(msg==WM_COMMAND&&LOWORD(w)==IDOK){
         auto selected=SendDlgItemMessageW(h,1102,CB_GETCURSEL,0,0);if(selected<0||size_t(selected)>=d->options.size())return TRUE;
         auto it=d->options.begin()+selected;
         d->result=*it;
-        if(!chemcompletion::writeKey(pref(d->key).c_str(),IsDlgButtonChecked(h,1103)==BST_CHECKED?*it:"")){
+        rememberDraft(h,*d);
+        if(!saveDrafts(*d)){
             MessageBoxW(h,L"无法保存歧义官能团选择",L"MoleculeStudio",MB_OK);return TRUE;
         }
         EndDialog(h,IDOK);return TRUE;

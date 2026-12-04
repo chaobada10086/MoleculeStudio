@@ -1,0 +1,8 @@
+vtracer/__init__.py,sha256=tDsPLD77euhnVyItz3YzP29YD_fMs8goVOEIlLk1fu4,111
+vtracer/__init__.pyi,sha256=znvy8SWXOm8qqCqUjU_eh1VgSkolhGYrs8prTDmWpEY,2757
+vtracer/py.typed,sha256=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU,0
+vtracer/vtracer.pyd,sha256=Mw9QiJU_y9I1Z_udUaaBnog6ESIwKQJcOpWU1FGmWNQ,2292224
+vtracer-1.0.0.dist-info/METADATA,sha256=6R541-hFuAewXgzJA8h1zjDzxLvzLLIqjiahozU-FDs,5222
+vtracer-1.0.0.dist-info/WHEEL,sha256=ExUtbgnaLPBhPHV-Srgt0ISw4k8qD_AD8T3iaFig1l0,95
+vtracer-1.0.0.dist-info/sboms/vtracer-py.cyclonedx.json,sha256=2F7vfUim1C8IuZcHjEnhSE6dppNWZqDiy0zhD2YoGIg,77249
+vtracer-1.0.0.dist-info/RECORD,,

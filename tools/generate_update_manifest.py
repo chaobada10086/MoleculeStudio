@@ -1,4 +1,4 @@
-"""Generate the schema 2 stable.json manifest for the four component release.
+"""Generate a single-bundle stable feed with --bundle, or a legacy four-component feed.
 
 Normal releases read the already-published GitHub release assets (published
 SHA-256 and sizes are required; local paths are never published). For offline
@@ -111,29 +111,45 @@ def from_local(tag, directory, paths, asset_names, versions):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--tag', required=True)
+    p.add_argument('--bundle', type=Path, help='complete portable ZIP for single-package installation')
     for key, _ in COMPONENTS:
-        p.add_argument('--' + key + '-asset', required=True)
-        p.add_argument('--' + key + '-version', required=True)
+        p.add_argument('--' + key + '-asset')
+        p.add_argument('--' + key + '-version')
         p.add_argument('--' + key + '-path', type=Path,
                        help='local ZIP path (offline mode; nothing is published)')
     p.add_argument('--local-dir', type=Path, help='directory holding the four local ZIPs (offline mode)')
     p.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'updates/stable.json')
     args = p.parse_args()
-    asset_names = [getattr(args, key + '_asset') for key, _ in COMPONENTS]
-    versions = [getattr(args, key + '_version') for key, _ in COMPONENTS]
-    if len(set(asset_names)) != len(asset_names):
-        raise SystemExit('asset names must be unique')
-    local_paths = {key: getattr(args, key + '_path') for key, _ in COMPONENTS}
-    if args.local_dir is not None or any(v is not None for v in local_paths.values()):
-        rows = from_local(args.tag, args.local_dir, local_paths, asset_names, versions)
+    if args.bundle:
+        version = args.tag.removeprefix('v')
+        if not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', version):
+            p.error('the release tag must contain a four-part version')
+        name = args.bundle.name
+        if not re.fullmatch(r'[A-Za-z0-9._-]+\.zip', name):
+            p.error('expected a release ZIP filename')
+        component = dict(id='Core', display_name='MoleculeStudio 完整版', name=name, version=version,
+                         bytes=args.bundle.stat().st_size, sha256=digest(args.bundle), requires=[],
+                         url=f'https://github.com/{REPO}/releases/download/{args.tag}/{name}')
+        result = dict(schema=3, min_installer_protocol=3, channel='stable',
+                      release=args.tag, components=[component])
     else:
-        rows = from_github(args.tag, asset_names, versions)
-    core_version = next(v for (k, _), v in zip(COMPONENTS, versions) if k == 'core')
-    components = build_components(rows, core_version)
-    result = dict(
-        schema=2, min_installer_protocol=2, channel='stable', release=args.tag,
-        generated_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        components=components)
+        asset_names = [getattr(args, key + '_asset') for key, _ in COMPONENTS]
+        versions = [getattr(args, key + '_version') for key, _ in COMPONENTS]
+        if not all(asset_names) or not all(versions):
+            p.error('supply --bundle or all four component asset names and versions')
+        if len(set(asset_names)) != len(asset_names):
+            raise SystemExit('asset names must be unique')
+        local_paths = {key: getattr(args, key + '_path') for key, _ in COMPONENTS}
+        if args.local_dir is not None or any(v is not None for v in local_paths.values()):
+            rows = from_local(args.tag, args.local_dir, local_paths, asset_names, versions)
+        else:
+            rows = from_github(args.tag, asset_names, versions)
+        core_version = next(v for (k, _), v in zip(COMPONENTS, versions) if k == 'core')
+        components = build_components(rows, core_version)
+        result = dict(
+            schema=2, min_installer_protocol=2, channel='stable', release=args.tag,
+            generated_utc=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            components=components)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     temp = args.output.with_suffix('.tmp')
     temp.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n', encoding='utf8')

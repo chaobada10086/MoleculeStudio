@@ -8,7 +8,7 @@ std::vector<Group> makeTableTools(){std::vector<Group> groups;auto group=[&](con
     group("单元格大小");add("行间距…","rowPlus","rowHeight");add("列宽…","colPlus","colWidth");add("平均分布行","distV","equalRows");add("平均分布列","distH","equalCols");add("适应内容","fit","autoFit");
     group("对齐与文字");add("左对齐","textalign0","left");add("水平居中","textalign1","center");add("右对齐","textalign2","right");add("顶部对齐","align3","top");add("垂直居中","align4","middle");add("底部对齐","align5","bottom");add("字号…","font","fontSize");add("加粗","boldText","bold");
     group("表格样式");add("三线表","threeLines","three");add("所有边框","table","grid");add("仅外框","rect","outer");add("仅横线","threeLines","horizontal");add("无边框","dottedRect","none");add("边框线宽…","bold","borderWidth");return groups;}
-std::vector<Group> makeAITools(){Group group;group.name="AI 绘图工作台";group.items={Button("ai.open","开始 AI 绘图","aiChat","@ai"),Button("ai.settings","AI 设置","apiKey","@aiSettings")};return {group};}
+std::vector<Group> makeAITools(){Group group;group.name="AI 绘图工作台";group.items={Button("ai.open","开始 AI 绘图","aiChat","@ai"),Button("ai.settings","AI 设置","apiKey","@aiSettings"),Button("ai.mcp","接入 MCP","aiChat","@copyMcp")};return {group};}
 
 // Expanded views share the same commands as Home. Tab switches only alter the
 // presentation; the document, selection and active drawing tool stay in place.
@@ -28,9 +28,9 @@ std::vector<Group> makeExpandedTools(bool text){
         group("段落对齐");copy(4,"@textalign",0);copy(4,"@textalign",1);copy(4,"@textalign",2);copy(4,"@textalign",3);
         group("剪贴板与撤销");result.back().items.push_back(Button("text.copy","复制","copy","@copy"));result.back().items.push_back(Button("text.paste","粘贴","paste","@paste"));copy(0,"@undo");copy(0,"@redo");
     }else{
-        group("图案");result.back().items.push_back(Button("graphics.shapes","插入图案","rect","@shapes"));result.back().items.push_back(Button("graphics.tlc","插入TLC板","table","chooseTLCPlateTool"));result.back().items.push_back(Button("graphics.fill","图案填充","shapeFill","@shapeFill"));result.back().items.push_back(Button("graphics.text","插入文字","font","chooseEdittingTool_Text"));
+        group("图案");result.back().items.push_back(Button("graphics.shapes","插入图案","rect","@shapes"));result.back().items.push_back(Button("graphics.tlc","插入TLC板","table","chooseTLCPlateTool"));result.back().items.push_back(Button("graphics.fill","图案填充","shapeFill","@shapeFill"));result.back().items.push_back(Button("graphics.gradient","渐变色填充","gradient","@gradient"));result.back().items.push_back(Button("graphics.ringfill","环填色","ringFill","@ringFill"));result.back().items.push_back(Button("graphics.text","插入文字","font","chooseEdittingTool_Text"));
         group("基本图形");result.back().items.push_back(Button("graphics.ellipse","椭圆","oval","chooseDrawingTool_Oval_Hollow"));for(const char* command:{"chooseDrawingTool_Line","chooseDrawingTool_Circle_Hollow","chooseDrawingTool_Rectangle_Hollow","chooseDrawingTool_RoundRect_Hollow","chooseDrawingTool_Rectangle_Dashed","chooseDrawingTool_RoundRect_Dashed"})copy(3,command);
-        group("曲线");copy(3,"choosePenTool_DrawCurve");copy(3,"choosePenTool_EditCurve");
+        group("曲线");copy(3,"choosePenTool_DrawCurve");copy(3,"choosePenTool_EditCurve");result.back().items.push_back(Button("graphics.trace","矢量描图","vectorTrace","@traceImage"));
         group("箭头样式");result.back().items.push_back(Button("graphics.arrowStyle","选择箭头样式","arrow","@arrows"));
         group("括号与标注");result.back().items.push_back(Button("graphics.radical","自由基","radical","chooseSymbolTool_Radical"));for(const char* command:{"chooseBracketTool_SquareBrackets","chooseBracketTool_Parenthesis"})copy(3,command);
         group("排列与变换");for(auto b:home[5].items)if(b.enabled){b.id="graphics."+b.id;result.back().items.push_back(b);}

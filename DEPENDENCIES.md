@@ -1,5 +1,7 @@
 # 依赖关系与第三方组件
 
+1.0.8.0 的三维光线追踪使用静态链接的 Tachyon 0.99 beta 6。矢量描图使用 VTracer 1.0.0，并复用既有 OpenCV、NumPy 和 Pillow。三维构象与核磁计算复用 RDKit 和 NumPy。许可证、上游出处及 VTracer 的传递依赖清单见[第三方声明](THIRD_PARTY_NOTICES.md#renderer-and-vector-tracing-in-1080)。首启教程、欢迎 CDXML 和 MCP 适配代码沿用项目许可。
+
 1.0.7.0 理化性质模块的新增依赖、版本与许可见[补充清单](studio/property_runtime/inventory.json)和[许可原文入口](studio/property_runtime/NOTICES.html)。以下数字对应原绿色版清单。
 
 MoleculeStudio 0.95 绿色版（Windows x64，2026-11-01）

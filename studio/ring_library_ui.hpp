@@ -9,9 +9,6 @@ static TemplateLibraryModel ringLibraryModel(){
     model.load=[](int index){auto source=std::make_shared<Session>();auto created=std::make_shared<std::vector<ObjectRef>>();auto e=source->submit(ringTemplateCommand(index,Vec2(),source->doc.defaultBondLength(),created),"缩略图");if(!e.ok())throw std::runtime_error(e.message);return source;};
     return model;
 }
-static void paintRingThumbnail(Graphics& g,int index,RectF rect){
-    static TemplateLibraryModel model=ringLibraryModel();const wchar_t* actionLabel=L"选择并放置";model.paint(g,index,rect);
-}
 struct RingLibraryPicker{
     TemplateLibraryModel model=ringLibraryModel();const wchar_t* actionLabel=L"选择并放置";
     HWND hwnd=0,owner=0,search=0,category=0,variant=0,place=0,prev=0,next=0;HFONT font=0;

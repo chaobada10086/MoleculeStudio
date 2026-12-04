@@ -87,14 +87,16 @@ void App::applyShapeFill(uint32_t color,bool enabled,bool alphaOnly){
     for(auto& entry:s.entries)
         if(auto tool=dynamic_cast<graphics::PlaceShapeTool*>(entry.tool.get()))tool->setPlacementFill(color,enabled);
     auto refs=studioio::expanded(s.doc,s.selected);
-    if(!refs.empty())error(s.submit(Command("图案填充",kInvalidateAppearance,[refs,color,enabled,alphaOnly](CommandContext& c){for(auto ref:refs)if(ref.kind==ObjectKind::Path){auto path=c.document.paths().mutableGet(ref.id);if(path && path->closed){
+    if(!refs.empty())error(s.submit(Command("图案填充",kInvalidateAppearance,[refs,color,enabled,alphaOnly,end=gradientInk](CommandContext& c){for(auto ref:refs)if(ref.kind==ObjectKind::Path){auto path=c.document.paths().mutableGet(ref.id);if(path && path->closed){
             c.document.noteTouchedPath(ref.id);
+            auto& bag=c.document.extensions(ref);bag.erase("studio.gradient");if(end)bag.set("studio.gradient",std::to_string(end));
             path->fillEnabled=enabled&&(color&255u);path->fillRGBA=alphaOnly?(path->fillRGBA&0xffffff00u)|(color&255u):color;
         }}else if(ref.kind==ObjectKind::Arrow && c.document.extensions(ref).find("gfx.shape.params.1")){
             graphics::ShapeParams shape;bool valid=false;
             auto e=graphics::readShape(c.document,ref.id,&shape,&valid);
             if(!e.ok())return CommandResult::fail(e.code,e.message);
             if(!valid||shape.form==graphics::ShapeForm::Line||shape.form==graphics::ShapeForm::Arc)continue;
+            auto& bag=c.document.extensions(ref);bag.erase("studio.gradient");if(end)bag.set("studio.gradient",std::to_string(end));
             shape.fillRGBA=alphaOnly?(shape.fillRGBA&0xffffff00u)|(color&255u):color;shape.appearance=enabled&&(color&255u)?graphics::ShapeAppearance::Solid:graphics::ShapeAppearance::Hollow;
             e=graphics::writeShape(c.document,ref.id,shape,c.document.defaultLineWidth());
             if(!e.ok())return CommandResult::fail(e.code,e.message);

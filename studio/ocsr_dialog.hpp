@@ -3,7 +3,7 @@
 // Literature structure recognition (OCSR) dialog.
 //
 // The dialog is deliberately a thin client: the isolated Python worker does
-// PDF rasterisation and MolScribe inference; this window only shows the source
+// PDF rasterisation and geometry recognition; this window only shows the source
 // crop, the overlay and the model result, and passes a CDXML file to the
 // editor after recording exactly which validation layers were executed.
 // Nothing is uploaded and no layout is recomputed here.
@@ -46,9 +46,7 @@ public:
     ~ServiceClient() { stop(); }
 
     bool start(const std::wstring& python, const std::wstring& script,
-               const std::wstring& models, const std::wstring& cache,
-               const std::wstring& records, const std::wstring& sitePackages,
-               bool sharedPython, std::wstring& error) {
+               const std::wstring& cache, const std::wstring& records, std::wstring& error) {
         stop();
         SECURITY_ATTRIBUTES sa{};
         sa.nLength = sizeof(sa);
@@ -86,9 +84,8 @@ public:
             WriteFile(errorLog, header.data(), DWORD(header.size()), &ignored, nullptr);
         }
 
-        std::wstring command = L"\"" + python + L"\"" + (sharedPython ? L" -S" : L"") +
-                               L" \"" + script + L"\" --serve --models \"" +
-                               models + L"\" --cache \"" + cache + L"\" --records \"" + records + L"\"";
+        std::wstring command = L"\"" + python + L"\" -E -s \"" + script +
+                               L"\" --serve --cache \"" + cache + L"\" --records \"" + records + L"\"";
         STARTUPINFOW si{};
         si.cb = sizeof(si);
         si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
@@ -99,33 +96,9 @@ public:
         PROCESS_INFORMATION pi{};
         std::vector<wchar_t> mutableCommand(command.begin(), command.end());
         mutableCommand.push_back(0);
-        // The uv/venv launcher depends on an absolute pyvenv.cfg that a copied
-        // folder cannot always repair. Launch the bundled base interpreter and
-        // point it at the venv site-packages via the child environment instead.
-        std::vector<wchar_t> environment;
-        if (!sitePackages.empty()) {
-            wchar_t* current = GetEnvironmentStringsW();
-            if (current) {
-                for (wchar_t* item = current; *item; item += wcslen(item) + 1) {
-                    if (_wcsnicmp(item, L"PYTHONPATH=", 11) == 0) continue;
-                    if (_wcsnicmp(item, L"PYTHONHOME=", 11) == 0) continue;
-                    environment.insert(environment.end(), item, item + wcslen(item) + 1);
-                }
-                FreeEnvironmentStringsW(current);
-            }
-            std::wstring pythonPath = L"PYTHONPATH=" + sitePackages;
-            environment.insert(environment.end(), pythonPath.begin(), pythonPath.end());
-            // A CreateProcess environment block is a list of NUL-terminated
-            // strings closed by one extra NUL, i.e. the block must end with
-            // L'\0\0'. Without the second NUL CreateProcess reads past the
-            // buffer and fails with ERROR_INVALID_PARAMETER (87) on machines
-            // where the following heap bytes are not zero.
-            environment.push_back(0);
-            environment.push_back(0);
-        }
         BOOL created = CreateProcessW(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE,
                                       CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
-                                      environment.empty() ? nullptr : environment.data(), nullptr, &si, &pi);
+                                      nullptr, nullptr, &si, &pi);
         CloseHandle(childIn);
         CloseHandle(childOut);
         if (errorLog) CloseHandle(errorLog);
@@ -144,7 +117,7 @@ public:
                 CloseHandle(tail);
             }
             error = L"无法启动本地识别服务（错误码 " + std::to_wstring(code) +
-                    L"）。请确认 ocsr_runtime 完整，或杀毒软件没有拦截 python.exe。诊断日志：" + logPath;
+                    L"）。请确认化学运行时完整，或杀毒软件没有拦截 python.exe。诊断日志：" + logPath;
             return false;
         }
         CloseHandle(pi.hThread);
@@ -341,10 +314,10 @@ private:
         ID_FLIP=342, ID_ICON_FIRST=320, ID_SWAP_SOLID=340, ID_SWAP_HASH=341, ID_SOURCE=306, ID_TOOL=300, ID_CYCLE=301, ID_REVERSE=302, ID_UNDO=303, ID_REDO=304, ID_DETAILS=305,
         ID_PASTE = 106, ID_OPEN = 100, ID_PREV = 101, ID_NEXT = 102, ID_PAGE = 103, ID_GO = 104, ID_DPI = 105,
         ID_VECTOR = 107, ID_EXPORT = 108, ID_DETECT = 109,
-        ID_RECOGNIZE = 200, ID_INSERT = 201, ID_CLOSE = 202, ID_COPY = 203,
+        ID_RECOGNIZE = 200, ID_INSERT = 201, ID_CLOSE = 202, ID_COPY = 203, ID_PROJECTION = 204,
         ID_MODE_SIDE = 210, ID_MODE_OVERLAY = 211, ID_SHOW_OVERLAY = 212,
         ID_OPACITY = 213, ID_ZOOM_OUT = 214, ID_ZOOM_IN = 215, ID_ZOOM_FIT = 216,
-        ID_INFO = 220, ID_STATUS = 221, ID_CONF = 222, ID_PAGE_TOTAL = 223,
+        ID_INFO = 220, ID_STATUS = 221, ID_CONF = 222, ID_PAGE_TOTAL = 223, ID_ELAPSED = 224,
     };
 
     HWND owner = nullptr;
@@ -376,12 +349,8 @@ private:
     int bufferWidth = 0, bufferHeight = 0;
 
     std::wstring appDir;
-    std::wstring runtimeDir;
     std::wstring pythonPath;
-    std::wstring sitePackages;
-    bool sharedPython = false;
     std::wstring scriptPath;
-    std::wstring modelsDir;
     std::wstring cacheDir;
     std::wstring recordsDir;
 
@@ -410,6 +379,12 @@ private:
     RectF previewRect;
     RectF infoRect;
     RectF statusRect;
+    ULONGLONG recognitionStarted=0;
+    void updateElapsed(){
+        const auto seconds=(GetTickCount64()-recognitionStarted)/1000;
+        auto caption=studio_i18n::tr(L"耗时")+L" "+std::to_wstring(seconds/60)+L":"+(seconds%60<10?L"0":L"")+std::to_wstring(seconds%60);
+        SetWindowTextW(GetDlgItem(hwnd,ID_ELAPSED),caption.c_str());
+    }
     int opacity = 65;
     double previewZoom = 1.0;
 
@@ -487,9 +462,6 @@ private:
         UpdateWindow(hwnd);
         SetForegroundWindow(hwnd);
         layout();
-        // Show the chosen picture immediately: the MolScribe weights can take
-        // tens of seconds to load, and the user must never stare at an empty
-        // panel while that happens.
         if (imageMode) loadQuickImage();
         startService();
         return true;
@@ -501,26 +473,10 @@ private:
         appDir = exe;
         size_t slash = appDir.find_last_of(L"\\/");
         if (slash != std::wstring::npos) appDir = appDir.substr(0, slash);
-        wchar_t overrideDir[32768]{};
-        DWORD length = GetEnvironmentVariableW(L"MOLECULE_STUDIO_OCSR_RUNTIME", overrideDir, 32768);
-        runtimeDir = (length && length < 32768) ? std::wstring(overrideDir, length)
-                                                                : appDir + L"\\ocsr_runtime";
-        sharedPython = GetFileAttributesW((runtimeDir + L"\\use-core-python").c_str()) != INVALID_FILE_ATTRIBUTES;
-        sitePackages = runtimeDir + L"\\venv\\Lib\\site-packages";
-        if (sharedPython) {
-            pythonPath = appDir + L"\\chemistry_python\\python.exe";
-            sitePackages += L";" + runtimeDir + L"\\python-support";
-        } else {
-            pythonPath = runtimeDir + L"\\venv\\Scripts\\python.exe";
-            std::wstring basePython = runtimeDir + L"\\python\\cpython-3.10-windows-x86_64-none\\python.exe";
-            if (GetFileAttributesW(basePython.c_str()) != INVALID_FILE_ATTRIBUTES) pythonPath = basePython;
-        }
+        wchar_t corePython[32768]{};
+        chemservice::chemistryPython(apppaths::settingsFile(L"chemistry_backend.ini"), corePython, 32768);
+        pythonPath = chemservice::relativeTo(appDir, corePython);
         scriptPath = appDir + L"\\ocsr_service.py";
-        modelsDir = runtimeDir + L"\\models";
-        // OpenCV (inside MolScribe) cannot read image files under non-ASCII paths on
-        // Windows, so model input must live in an ASCII temp directory. Review
-        // artifacts (records) are user state, so they go to the writable data folder
-        // and stay findable even when the install directory is read-only (Store/MSIX).
         wchar_t temporary[32768]{};
         DWORD temporaryLength = GetTempPathW(32768, temporary);
         cacheDir = (temporaryLength && temporaryLength < 32768)
@@ -555,7 +511,8 @@ private:
         createControl(L"BUTTON", L"导出矢量裁剪…", BS_PUSHBUTTON, ID_EXPORT);
 
         createControl(L"BUTTON", L"自动检测", BS_PUSHBUTTON, ID_DETECT);
-        createControl(L"BUTTON", L"识别选区", BS_PUSHBUTTON, ID_RECOGNIZE);
+        createControl(L"BUTTON", L"桥环 / 配合物", BS_PUSHBUTTON, ID_PROJECTION);
+        createControl(L"BUTTON", L"矢量识别", BS_PUSHBUTTON, ID_RECOGNIZE);
         createControl(L"BUTTON", L"插入画布", BS_PUSHBUTTON, ID_INSERT);
         createControl(L"BUTTON", L"复制结构", BS_PUSHBUTTON, ID_COPY);
         createControl(L"BUTTON", L"关闭", BS_PUSHBUTTON, ID_CLOSE);
@@ -578,6 +535,7 @@ private:
                                   WS_BORDER, ID_INFO);
         createControl(L"STATIC", L"", SS_LEFT, ID_CONF);
         createControl(L"STATIC", L"", SS_LEFT, ID_STATUS);
+        createControl(L"STATIC", L"", SS_RIGHT, ID_ELAPSED);
         createControl(L"BUTTON",L"重新框选",BS_PUSHBUTTON,ID_SOURCE);
         editor.create(hwnd);
         editor.changed=[this]{
@@ -644,7 +602,7 @@ private:
         place(ID_INFO,margin+S(8),int(previewRect.GetBottom())+S(40),width-S(16),infoHeight);
         ShowWindow(GetDlgItem(hwnd,ID_INFO),details?SW_SHOW:SW_HIDE);
         int y=rc.bottom-bottom+S(6);
-        place(ID_STATUS,margin,y,width,S(24));y+=S(28);
+        place(ID_STATUS,margin,y,width-S(136),S(24));place(ID_ELAPSED,margin+width-S(132),y,S(132),S(24));y+=S(28);
         place(ID_OPEN,margin,y,S(120),S(26));place(ID_PASTE,margin+S(126),y,S(94),S(26));
         place(ID_DETECT,margin+S(226),y,S(88),S(26));
         place(ID_RECOGNIZE,margin+S(320),y,S(88),S(26));place(ID_INSERT,margin+S(414),y,S(88),S(26));
@@ -652,6 +610,7 @@ private:
         place(ID_PREV,margin,y,S(56),S(24));place(ID_PAGE,margin+S(62),y,S(36),S(24));
         place(ID_PAGE_TOTAL,margin+S(102),y,S(55),S(24));place(ID_NEXT,margin+S(162),y,S(56),S(24));
         place(ID_GO,margin+S(224),y,S(42),S(24));place(ID_DPI,margin+S(272),y,S(90),S(200));
+        place(ID_PROJECTION,margin+S(372),y,S(112),S(26));
         InvalidateRect(hwnd, nullptr, FALSE);
     }
 
@@ -683,40 +642,13 @@ private:
         *y = std::max(0, std::min(pageHeight - 1, *y));
     }
 
-    void repairVenvConfig() {
-        // The uv-created venv stores an absolute "home = ..." path.  A
-        // portable folder can be moved, so re-point it at this copy before
-        // launching.  This is a small text file, not a runtime download.
-        std::wstring cfgPath = runtimeDir + L"\\venv\\pyvenv.cfg";
-        std::wstring base = runtimeDir + L"\\python\\cpython-3.10-windows-x86_64-none";
-        FILE* file = _wfopen(cfgPath.c_str(), L"rb");
-        if (!file) return;
-        std::string text;
-        char buffer[4096];
-        size_t got = 0;
-        while ((got = fread(buffer, 1, sizeof(buffer), file)) > 0) text.append(buffer, got);
-        fclose(file);
-        size_t start = text.find("home =");
-        if (start == std::string::npos) return;
-        size_t end = text.find('\n', start);
-        if (end == std::string::npos) end = text.size();
-        std::string line = "home = " + U(base);
-        if (text.compare(start, end - start, line) == 0) return;
-        text.replace(start, end - start, line);
-        file = _wfopen(cfgPath.c_str(), L"wb");
-        if (!file) return;
-        fwrite(text.data(), 1, text.size(), file);
-        fclose(file);
-    }
-
     void startService() {
-        repairVenvConfig();
         // Wide-API existence checks: the UTF-8 narrow std::ifstream path cannot
         // open files under non-ASCII directories (e.g. a Chinese install path).
         if (GetFileAttributesW(pythonPath.c_str()) == INVALID_FILE_ATTRIBUTES ||
             GetFileAttributesW(scriptPath.c_str()) == INVALID_FILE_ATTRIBUTES) {
             serviceReady = false;
-            statusText = L"本地 OCSR 运行时缺失：请安装 ocsr_runtime（含 Python、MolScribe 权重）";
+            statusText = L"未找到本地 Python 或识别脚本，请检查 MoleculeStudio 安装";
             warningsText = L"未找到本地识别运行时。\r\n"
                            L"预期路径：" + pythonPath + L"\r\n" + scriptPath + L"\r\n"
                            L"界面仍可打开，但无法渲染 PDF 或识别结构。";
@@ -726,7 +658,7 @@ private:
         }
         runTask(TaskResult::Service, L"正在启动本地识别服务…", [this]() {
             std::wstring error;
-            if (!client.start(pythonPath, scriptPath, modelsDir, cacheDir, recordsDir, sitePackages, sharedPython, error))
+            if (!client.start(pythonPath, scriptPath, cacheDir, recordsDir, error))
                 throw std::runtime_error(U(error));
             return client.request("<request id=\"1\" op=\"status\"/>", 180000);
         });
@@ -745,7 +677,7 @@ private:
         });
     }
 
-    void startRecognition() {
+    void startRecognition(bool projection = false) {
         if (!pageLoaded || selectionPx.right <= selectionPx.left || selectionPx.bottom <= selectionPx.top) {
             setStatus(L"请先在页面上拖拽框选一个完整的化学结构");
             return;
@@ -760,11 +692,10 @@ private:
         int currentPage = page, currentDpi = dpi;
         bool useVector = sourceKind == L"pdf" &&
                          studio_i18n::sendMessage(GetDlgItem(hwnd, ID_VECTOR), BM_GETCHECK, 0, 0) == BST_CHECKED;
-        runTask(TaskResult::Recognize, useVector ? L"正在按 PDF 矢量内容重建高清选区并识别（MolScribe，CPU）…"
-                                                 : L"正在本地识别（MolScribe，CPU）…",
-                [this, pageImage, source, kind, x, y, w, h, currentPage, currentDpi, useVector]() {
+        runTask(TaskResult::Recognize,projection?L"正在识别桥环及配合物…":L"正在提取键线与元素标签…",
+                [this, pageImage, source, kind, x, y, w, h, currentPage, currentDpi, useVector,projection]() {
             std::ostringstream xml;
-            xml << "<request id=\"3\" op=\"recognize\" page_image=\"" << xmlEscape(pageImage)
+            xml << "<request id=\"3\" op=\"recognize\" backend=\"" << (projection?"projection":"geometry") << "\" page_image=\"" << xmlEscape(pageImage)
                 << "\" crop_x=\"" << x << "\" crop_y=\"" << y << "\" crop_w=\"" << w
                 << "\" crop_h=\"" << h << "\" dpi=\"" << currentDpi
                 << "\" source_kind=\"" << xmlEscape(kind) << "\" source_path=\""
@@ -913,6 +844,7 @@ private:
         if (busy) return;
         if (worker.joinable()) worker.join();
         busy = true;
+        if(kind==TaskResult::Recognize){recognitionStarted=GetTickCount64();updateElapsed();SetTimer(hwnd,10,250,nullptr);}
         setStatus(label);
         refreshEnabled();
         worker = std::thread([this, kind, label, work]() {
@@ -957,6 +889,7 @@ private:
 
     void onTask(TaskResult* result) {
         if (!result) return;
+        if(result->kind==TaskResult::Recognize){KillTimer(hwnd,10);updateElapsed();}
         busy = false;
         if (!result->ok) {
             setStatus(L"操作已结束：" + result->error);
@@ -1027,25 +960,9 @@ private:
 
     void applyStatus(tinyxml2::XMLElement* root) {
         serviceReady = true;
-        const char* model = root->Attribute("model_path");
-        modelAvailable = model && *model;
-        std::wstring torch = root->Attribute("torch") ? W(root->Attribute("torch")) : L"";
-        if (modelAvailable) {
-            std::wstring name = W(model);
-            size_t slash = name.find_last_of(L"\\/");
-            if (slash != std::wstring::npos) name = name.substr(slash + 1);
-            warningsText = L"本地识别服务就绪（不上传文献）。\r\n模型：" + name +
-                           L"\r\n运行时：Python " + (torch.empty() ? L"未知" : torch) +
-                           L"\r\n设备：CPU（无 GPU 时使用 CPU）\r\n"
-                           L"先在左侧页面拖拽框选一个结构，再点“识别选区”。";
-            setStatus(L"本地识别服务就绪 · " + name + L" · 请打开 PDF 或图片");
-        } else {
-            warningsText = L"识别服务已启动，但未找到 MolScribe 权重。\r\n"
-                           L"请把 swin_base_char_aux_1m.pth（约 1.06 GiB）放到：\r\n"
-                           + modelsDir + L"\r\n模型缺失时仍可浏览页面，但不能识别。";
-            setStatus(L"模型缺失：请在 ocsr_runtime\\models 放入 MolScribe 权重");
-        }
-        setInfoText(warningsText);
+        modelAvailable=true;
+        warningsText=L"矢量识别（试用）无需模型，适合清晰线稿。框选一个完整分子后点击识别。请核对元素、键级和立体键。";
+        setStatus(L"矢量识别就绪 · 请打开 PDF 或图片");
         if (imageMode && pageLoaded) startRender();
         else if (!demoPdf.empty() && sourcePath.empty()) beginDemo();
         else if (!sourcePath.empty()) startRender();
@@ -1257,6 +1174,7 @@ private:
                          selectionPx.right > selectionPx.left && selectionPx.bottom > selectionPx.top);
         enable(ID_DETECT, canBrowse && pageLoaded);
         enable(ID_RECOGNIZE, canRecognize);
+        enable(ID_PROJECTION, canRecognize);
         enable(ID_INSERT, canInsert);
         enable(ID_COPY, canInsert);
         enable(ID_MODE_SIDE, canBrowse);
@@ -1633,7 +1551,7 @@ private:
                 selectionPx = detectedRegions[pressedDetected].rect;
                 clearResult();
                 setStatus(L"已选中候选结构 #" + std::to_wstring(pressedDetected + 1) +
-                          L" · 点“识别选区”");
+                          L" · 点“矢量识别”");
             } else {
                 selectionPx = PixelRect{0, 0, 0, 0};
                 setStatus(L"选区太小，请拖拽框选一个完整结构");
@@ -1641,7 +1559,7 @@ private:
         } else {
             clearResult();
             setStatus(L"已框选 " + std::to_wstring(selectionPx.right - selectionPx.left) + L" × " +
-                      std::to_wstring(selectionPx.bottom - selectionPx.top) + L" px · 点“识别选区”");
+                      std::to_wstring(selectionPx.bottom - selectionPx.top) + L" px · 点“矢量识别”");
         }
         refreshEnabled();
         InvalidateRect(hwnd, nullptr, FALSE);
@@ -1713,6 +1631,7 @@ private:
             break;
         case ID_DETECT: startDetect(); break;
         case ID_RECOGNIZE: startRecognition(); break;
+        case ID_PROJECTION: startRecognition(true); break;
         case ID_EXPORT: exportCrop(); break;
         case ID_INSERT: insertResult(); break;
         case ID_COPY: copyResult(); break;
@@ -1817,6 +1736,7 @@ private:
             onTask(reinterpret_cast<TaskResult*>(lparam));
             return 0;
         case WM_TIMER:
+            if(wparam==10){updateElapsed();return 0;}
             if (wparam == 9) {
                 KillTimer(hwnd, 9);
                 insertResult();

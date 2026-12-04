@@ -20,6 +20,7 @@
 #include "engine/alcohol_labels.hpp"
 #include "engine/name_link.hpp"
 #include "engine/graphic_style.hpp"
+#include "engine/curve_nodes.hpp"
 #include "tlc_preferences.hpp"
 #include "alkyne_sprout.hpp"
 #include "engine/sprout_layout.hpp"
@@ -34,6 +35,7 @@
 #include "next/selection/transform.hpp"
 #include "next/chemistry/edit.hpp"
 #include "next/advanced/perspective.hpp"
+#include "next/advanced/fragments.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -46,6 +48,7 @@
 #include <cstring>
 #include <stdexcept>
 #include "../element_color_settings.hpp"
+#include "../ring_area.hpp"
 namespace r62 { namespace integration {
 static double traceNow(){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 static bool traceOn(){static const bool on=std::getenv("MOLECULE_STUDIO_PERF_TRACE")!=nullptr;return on;}
@@ -59,21 +62,28 @@ static double lineDist(Vec2 p,Vec2 a,Vec2 b){Vec2 v=b-a; double n=v.x*v.x+v.y*v.
 static void clipBridgeCrossing(const Document& doc,const BondRecord& rear,bonds::BondRenderData& data){
     const char* key="pst.attr.MoleculeStudioBridgeLayer";
     const auto* layer=doc.extensions(ObjectRef(ObjectKind::Bond,rear.id)).findValue(key);
-    if(!layer||*layer!="back"||rear.order!=BondOrder::Single||rear.display!=BondDisplay::Normal||data.shapes.size()!=1)return;
+    if(!layer||*layer!="back"||rear.order!=BondOrder::Single||rear.display!=BondDisplay::Normal||data.shapes.empty())return;
     auto& stroke=data.shapes.front();
     if(stroke.kind!=bonds::BondShapeKind::Stroke||stroke.points.size()!=2)return;
     const Vec2 start=stroke.points.front(),axis=stroke.points.back()-start;
     const double span=length(axis);
     if(span<1e-8)return;
     const auto cross=[](Vec2 a,Vec2 b){return a.x*b.y-a.y*b.x;};
-    for(ObjectId endpoint:{rear.beginAtom,rear.endAtom})for(auto adjacentId:doc.incidentBonds(endpoint)){
-        const auto* adjacent=doc.bonds().alive(adjacentId);
-        if(!adjacent||adjacent->id==rear.id)continue;
-        const ObjectId neighbor=adjacent->beginAtom==endpoint?adjacent->endAtom:adjacent->beginAtom;
-        for(auto frontId:doc.incidentBonds(neighbor)){
-            const auto* frontLayer=doc.extensions(ObjectRef(ObjectKind::Bond,frontId)).findValue(key);
+    // A long bridge may span several ring bonds. Collect crossings within
+    // this connected structure, including multiple gaps on one rear stroke.
+    const double halfGap=std::max(doc.defaultBondLength()*.12,stroke.strokeWidth*1.5)/span;
+    std::vector<double> gaps;
+    std::vector<ObjectId> atoms{rear.beginAtom};
+    std::set<ObjectId> visitedAtoms{rear.beginAtom},visitedBonds;
+    for(size_t i=0;i<atoms.size();++i){
+        for(auto id:doc.incidentBonds(atoms[i])){
+            if(!visitedBonds.insert(id).second)continue;
+            const auto* front=doc.bonds().alive(id);
+            if(!front)continue;
+            ObjectId next=front->beginAtom==atoms[i]?front->endAtom:front->beginAtom;
+            if(visitedAtoms.insert(next).second)atoms.push_back(next);
+            const auto* frontLayer=doc.extensions(ObjectRef(ObjectKind::Bond,id)).findValue(key);
             if(!frontLayer||*frontLayer!="front")continue;
-            const auto* front=doc.bonds().alive(frontId);
             const auto* a=doc.atoms().alive(front->beginAtom);
             const auto* b=doc.atoms().alive(front->endAtom);
             if(!a||!b)continue;
@@ -81,15 +91,24 @@ static void clipBridgeCrossing(const Document& doc,const BondRecord& rear,bonds:
             const double det=cross(axis,across);
             if(std::abs(det)<1e-8)continue;
             const double t=cross(offset,across)/det,u=cross(offset,axis)/det;
-            const double halfGap=std::max(doc.defaultBondLength()*.12,stroke.strokeWidth*1.5)/span;
-            if(u<=0||u>=1||t<=halfGap||t>=1-halfGap)continue;
-            auto right=stroke;
-            stroke.points.back()=start+axis*(t-halfGap);
-            right.points.front()=start+axis*(t+halfGap);
-            data.shapes.push_back(std::move(right));
-            return;
+            if(u>1e-6&&u<1-1e-6&&t>halfGap&&t<1-halfGap)gaps.push_back(t);
         }
     }
+    if(gaps.empty())return;
+    std::sort(gaps.begin(),gaps.end());
+    auto piece=stroke;
+    // Keep endpoint miter polygons from the ring renderer. Split only the shaft.
+    data.shapes.erase(data.shapes.begin());
+    double from=0.;
+    for(double t:gaps){
+        if(from<t-halfGap){
+            piece.points={start+axis*from,start+axis*(t-halfGap)};
+            data.shapes.push_back(piece);
+        }
+        from=std::max(from,t+halfGap);
+    }
+    piece.points={start+axis*from,start+axis};
+    data.shapes.push_back(std::move(piece));
 }
 static Error unavailable(const std::string& x){return Error(ErrorCode::NotImplemented,x);}
 // Work from the unmodified drag-start document for both preview and commit.
@@ -269,9 +288,12 @@ Session::Session():dirty(false),fixedLen(true),fixedAngle(true),dragFixedLength(
             e.owner="T12";e.tool.reset(new symbols::PushTool(p->presetId));
         } else if(const experimental::PlatePresetSpec* p=experimental::platePresetByCommand(c)){
             e.owner="T16";auto t=new experimental::PlacePlateTool();t->activatePreset(p->presetId);e.tool.reset(t);
+        } else if(c=="chooseFragmentTool_MassFragmentation"){
+            auto tool=new advanced::FragmentTool();tool->setPreset(advanced::FragmentOperation::MassFragmentation);
+            e.owner="T17";e.tool.reset(tool);
         } else if(c=="chooseTableTool"){e.owner="T11";e.tool.reset(new graphics::PlaceTableTool());}
         else if(c=="choosePenTool_DrawCurve"){e.owner="T10";e.tool.reset(new arrows::DrawCurveTool());}
-        else if(c=="choosePenTool_EditCurve"){e.owner="T10";e.tool.reset(new arrows::EditCurveTool());}
+        else if(c=="choosePenTool_EditCurve"){e.owner="T10";e.tool.reset(new arrows::CurveNodes());}
         else if(c.find("SelectionTool")!=std::string::npos||c.find("Eraser")!=std::string::npos){e.owner="T05";}
         else if(c.find("EdittingTool_Text")!=std::string::npos){e.owner="T09";}
         else {
@@ -369,7 +391,8 @@ Error Session::undo(bool redo){
     // Undo moves the history cursor, so preserve the patch before moving it.
     ChangeSet change;if(!redo)change=history.lastChangeSet();
     Error e=redo?history.redo(doc):history.undo(doc);
-    if(e.ok()){dirty=true;local_scene::refresh(*this,redo?history.lastChangeSet():change);}return e;
+    if(e.ok()){dirty=true;local_scene::refresh(*this,redo?history.lastChangeSet():change);
+        if(auto nodes=dynamic_cast<arrows::CurveNodes*>(entries[activeIndex].tool.get()))nodes->historyChanged();}return e;
 }
 std::vector<ObjectRef> Session::all() const {
     std::vector<ObjectRef> r;
@@ -386,7 +409,7 @@ template<class T> static void captionKeyScalar(std::string& key,const T& value){
 Error Session::buildScene(){
     auto& orderCache=local_scene::orderCache(*this);
     const auto* update=local_scene::pending();
-    const bool partial=update&&update->owner==this&&orderCache.matches(*this);
+    const bool partial=update&& !std::any_of(doc.paths().records().begin(),doc.paths().records().end(),[&](const core::PathRecord& p){return p.isAlive()&&static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Path,p.id)).findValue("studio.ring");})&&update->owner==this&&orderCache.matches(*this);
     std::vector<std::pair<uint64_t,render::Primitive>> ordered;
     if(partial){ordered.reserve(scene.size()+32);for(size_t i=0;i<scene.size();++i)
         if(!update->contains(scene.primitives()[i].source))ordered.emplace_back(orderCache.keys[i],std::move(scene.mutablePrimitives()[i]));}
@@ -634,13 +657,23 @@ Error Session::buildScene(){
             if(std::find(kinds.begin(),kinds.end(),1)!=kinds.end()){
                 arrows::CurveGeometry geometry;
                 const auto* plain=arrows::curveStyleByCommand("curveStyle_Plain");
-                if(plain && arrows::buildCurveGeometry(pts,kinds,closed,*plain,doc.defaultLineWidth(),arrows::Tessellation(),&geometry).ok()
+                // A path with an explicit closing knot already contains its closing
+                // segment. Preserve all lobes for polygon fill instead of taking
+                // just the first contour after a self-intersection split.
+                bool implicitClose=closed&&!(pts.size()>2&&pts.front().x==pts.back().x&&pts.front().y==pts.back().y);
+                if(plain && arrows::buildCurveGeometry(pts,kinds,implicitClose,*plain,doc.defaultLineWidth(),arrows::Tessellation(),&geometry).ok()
                    && !geometry.contours.empty())q.points=geometry.contours.front();
             }
             q.source=ref;q.layer=render::LayerId(100);q.z=p.closed&&p.fillEnabled?5:10;
             q.style=render::styleFromLineStyle(p.style,doc.defaultLineWidth());
             q.style.fill.enabled=p.closed&&p.fillEnabled!=0;
             if(q.style.fill.enabled)q.style.fill=render::Paint(p.fillRGBA,true);
+            const auto& bag=static_cast<const Document&>(doc).extensions(ref);
+            if(bag.findValue("studio.z"))q.z=5;
+            if(auto ring=bag.findValue("studio.ring")){
+                if(!p.fillEnabled||!ringarea::polygon(doc,ringarea::parse(*ring),q.points))continue;
+                q.layer=render::LayerId(90);q.z=0;q.style.stroke.enabled=false;
+            }
             ps.push_back(q);
             continue;
         }
@@ -699,7 +732,37 @@ Error Session::buildScene(){
     // Batcher preserves scene order; it does not sort by layer or source Z.
     // Emit the painter's order here so shaded regions do not erase labels.
     const size_t retainedCount=ordered.size();
-    for(size_t i=0;i<resolved.size();++i)ordered.emplace_back(resolvedOrder[i],std::move(resolved.mutablePrimitives()[i]));
+    for(size_t i=0;i<resolved.size();++i){
+        auto& p=resolved.mutablePrimitives()[i];
+        auto end=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.gradient");
+        if(end&&p.kind==render::PrimKind::Polygon&&p.style.fill.enabled&&p.points.size()>=3){
+            // Clip overlapping opaque bands to the original contour. Stable painter
+            // order keeps a single outline above the fill on every export backend.
+            double lo=p.points[0].x,hi=lo;
+            for(auto pt:p.points){lo=std::min(lo,pt.x);hi=std::max(hi,pt.x);}
+            uint32_t from=p.style.fill.rgba,to=uint32_t(std::strtoull(end->c_str(),nullptr,10));
+            auto clip=[](const std::vector<Vec2>& poly,double x,bool right){
+                std::vector<Vec2> out;if(poly.empty())return out;
+                Vec2 a=poly.back();
+                for(auto b:poly){
+                    bool ia=right?a.x>=x:a.x<=x,ib=right?b.x>=x:b.x<=x;
+                    if(ia!=ib)out.push_back(a+(b-a)*((x-a.x)/(b.x-a.x)));
+                    if(ib)out.push_back(b);a=b;
+                }return out;
+            };
+            for(int j=0;j<128&&hi>lo;++j){
+                auto band=p;band.style.stroke.enabled=false;
+                band.points=clip(clip(p.points,lo+(hi-lo)*j/128,true),lo+(hi-lo)*std::min(j+3,128)/128,false);
+                if(band.points.size()<3)continue;
+                uint32_t ink=255;
+                for(int shift:{8,16,24})ink|=((((from>>shift)&255)*(127-j)+((to>>shift)&255)*j+63)/127)<<shift;
+                band.style.fill.rgba=ink;band.bounds=render::geom::computeBounds(band,.6);
+                ordered.emplace_back(resolvedOrder[i],std::move(band));
+            }
+            p.style.fill.enabled=false;
+        }
+        ordered.emplace_back(resolvedOrder[i],std::move(p));
+    }
     auto painterLess=[](const std::pair<uint64_t,render::Primitive>& a,const std::pair<uint64_t,render::Primitive>& b){
         if(a.second.layer.value!=b.second.layer.value)return a.second.layer.value<b.second.layer.value;
         if(a.second.z!=b.second.z)return a.second.z<b.second.z;
@@ -1410,7 +1473,7 @@ const std::map<ObjectId,Box>& Session::valenceWarnings(){
     return valenceWarningBounds;
 }
 render::OverlayScene Session::overlay(){
-    render::OverlayScene o;if(!moving)studioio::selectionOverlay(*this,o);size_t previewBegin=o.scene().size();
+    render::OverlayScene o;auto nodes=dynamic_cast<arrows::CurveNodes*>(entries[activeIndex].tool.get());if(!moving&&!nodes)studioio::selectionOverlay(*this,o);size_t previewBegin=o.scene().size();
     core::PreviewScene drawingPreview,capturePreview;
     bool hasAtomCapture=false;
     const bool mechanismTool=entries[activeIndex].command=="chooseArrowTool_90_CW"||entries[activeIndex].command=="chooseArrowTool_MechanismFishhook";
@@ -1425,6 +1488,7 @@ render::OverlayScene Session::overlay(){
     bool graphic=command.find("chooseArrowTool_")==0||command.find("chooseDrawingTool_")==0||command.find("choosePenTool_")==0||command.find("chooseBracketTool_")==0||command=="chooseTableTool"||command=="chooseTLCPlateTool"||(!bondDrawing&&entries[activeIndex].owner!="T05"&&entries[activeIndex].owner!="T09");
     if(graphic)for(size_t i=previewBegin;i<o.scene().size();++i){auto& p=o.scene().mutablePrimitives()[i];if(p.style.stroke.rgba==virtual_bonds::color)continue;p.style.stroke.rgba=graphicsColor;if(command!="chooseTLCPlateTool"&&command.find("chooseDrawingTool_")!=0)p.style.fill.rgba=graphicsColor;if(graphicsWidth>0&&entries[activeIndex].owner!="T07"&&entries[activeIndex].owner!="T08")p.style.strokeWidth=graphicsWidth;p.bounds=render::geom::computeBounds(p,.6);}
     if(bondDrawing||command.find("chooseArrowTool_")==0)for(auto& p:o.scene().mutablePrimitives())if(p.kind==render::PrimKind::Polygon&&p.style.fill.enabled)p.style.stroke.enabled=false;
+    if(nodes){core::PreviewScene handles;nodes->appendHandles(*this,handles);builder.buildPreview(handles,view(),&o);}
     const size_t captureBegin=o.scene().size();
     builder.buildPreview(capturePreview,view(),&o);
     for(size_t i=captureBegin;i<o.scene().size();++i){

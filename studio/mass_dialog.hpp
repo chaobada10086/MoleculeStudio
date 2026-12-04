@@ -180,7 +180,7 @@ struct MassCalculatorDialog {
     static void show(HWND owner,const Formula& value){
         MassCalculatorDialog d;d.formula=value;
         struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};
-        t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;t.t.cx=720;t.t.cy=520;
+        t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;t.t.cx=720;t.t.cy=520;
         DialogBoxIndirectParamW(GetModuleHandleW(0),&t.t,owner,proc,(LPARAM)&d);
     }
 };

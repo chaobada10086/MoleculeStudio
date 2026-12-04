@@ -17,7 +17,7 @@ struct StudioTableEditor {
     void attach(Session* value,ObjectId id,uint32_t row=0,uint32_t column=0){session=value;document=value->doc.id();table=id;r0=r1=row;c0=c1=column;scrollX=scrollY=0;refresh();}
     bool commit(){if(!IsWindow(edit)||!valid())return false;auto value=U(AiWindow::controlText(edit));std::string old;r62::graphics::cellText(session->doc,table,r1,c1,&old,nullptr);if(old==value)return true;auto row=r1,column=c1;r62::graphics::TableData d;data(&d);auto cell=d.at(row,column);double size=cell&&cell->kind==r62::graphics::CellKind::Text?session->doc.texts().get(cell->text)->size:10;return submit("编辑单元格",[value,row,column,size](Document& doc,ObjectId id){return r62::graphics::setCellText(doc,id,row,column,value,size);});}
     void navigate(int dx,int dy){if(!commit())return;r62::graphics::TableData d;if(!data(&d))return;int row=int(r1)+dy,column=int(c1)+dx;if(column>=int(d.grid.columns())){column=0;++row;}if(column<0){column=int(d.grid.columns())-1;--row;}r0=r1=uint32_t(std::max(0,std::min(int(d.grid.rows())-1,row)));c0=c1=uint32_t(std::max(0,std::min(int(d.grid.columns())-1,column)));refresh();}
-    bool apply(const std::string& op,double value=0){
+    bool apply(const std::string& op,double value=0,double innerWidth=0){
         if(IsWindowVisible(hwnd)&&!commit())return false;r62::graphics::TableData d;if(!data(&d))return false;uint32_t top,left,bottom,right;bounds(top,left,bottom,right);
         return submit("表格："+op,[=](Document& doc,ObjectId id)->Error{using namespace r62::graphics;TableData current;bool used=false;auto e=readTable(doc,id,&current,&used);if(!e.ok())return e;
             if(op=="rowAbove"||op=="rowBelow")return insertRow(doc,id,op=="rowAbove"?top:bottom+1,current.grid.rowHeights[top]);
@@ -35,6 +35,7 @@ struct StudioTableEditor {
                 if(op=="three")for(uint32_t col=0;col<current.grid.columns();++col){auto cell=current.at(0,col);if(cell->kind==CellKind::Text){auto fmt=doc.texts().get(cell->text)->format;fmt.flags|=kBold;e=doc.setTextFormat(cell->text,fmt);if(!e.ok())return e;}}
                 return writeTable(doc,id,current);
             }
+            if(op=="threeWidths"){current.grid.threeOuterWidth=value;current.grid.borderWidth=innerWidth;return writeTable(doc,id,current);}
             if(op=="borderWidth")return setTableBorderWidth(doc,id,value);
             if(op=="autoFit"){
                 for(uint32_t col=0;col<current.grid.columns();++col){double width=36;for(uint32_t row=0;row<current.grid.rows();++row){auto cell=current.at(row,col);if(cell->kind!=CellKind::Text||coveredCell(current.grid,row,col))continue;bool merged=false;for(auto m:current.grid.merged)if(m.row==row&&m.column==col&&m.columnSpan>1)merged=true;if(merged)continue;auto text=doc.plainText(cell->text);double units=0,line=0;for(unsigned char c:text){if(c=='\n'){units=std::max(units,line);line=0;}else if((c&0xc0)!=0x80)line+=c>=0xe0?1.0:.65;}units=std::max(units,line);width=std::max(width,units*doc.texts().get(cell->text)->size+10);}current.grid.columnWidths[col]=std::min(400.,width);}
@@ -66,6 +67,13 @@ struct StudioTableEditor {
     void deleteSelectedRows(){apply("deleteRows");}
     void addColumnAtRight(){r62::graphics::TableData d;if(!data(&d))return;c0=c1=d.grid.columns()-1;apply("colRight");}
     void deleteSelectedColumns(){apply("deleteCols");}
+    void threeWidthsDialog(HWND parent){
+        r62::graphics::TableData d;if(!data(&d))return;
+        double inner=d.grid.borderWidth>0?d.grid.borderWidth:.6;
+        double outer=d.grid.threeOuterWidth>0?d.grid.threeOuterWidth:2*inner;
+        if(NumberDialog::show(parent,L"三线表",L"顶线与底线宽度 (pt)",outer,&outer,.1,12)&&
+           NumberDialog::show(parent,L"三线表",L"表头分隔线宽度 (pt)",inner,&inner,.1,6))apply("threeWidths",outer,inner);
+    }
     void rowSpacingDialog(){r62::graphics::TableData d;if(!data(&d))return;uint32_t top,left,bottom,right;bounds(top,left,bottom,right);double value=d.grid.rowHeights[top];if(NumberDialog::show(hwnd,L"行间距",L"行高（pt）",value,&value,12,240))apply("rowHeight",value);}
     void copySelection(){
         r62::graphics::TableData d;if(!data(&d))return;uint32_t top,left,bottom,right;bounds(top,left,bottom,right);std::wstring out;
@@ -78,7 +86,7 @@ struct StudioTableEditor {
         studio_i18n::appendMenu(menu,MF_STRING,1,L"上方插入行");studio_i18n::appendMenu(menu,MF_STRING,2,L"下方插入行");studio_i18n::appendMenu(menu,MF_STRING,3,L"删除所选行");
         studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,4,L"左侧插入列");studio_i18n::appendMenu(menu,MF_STRING,5,L"右侧插入列");studio_i18n::appendMenu(menu,MF_STRING,6,L"删除所选列");
         studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,7,L"行间距…");studio_i18n::appendMenu(menu,MF_STRING,8,L"复制所选单元格");studio_i18n::appendMenu(menu,MF_STRING,9,L"粘贴多行多列");
-        int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,screen.x,screen.y,0,hwnd,0);DestroyMenu(menu);
+        int choice=contextmenu::show(contextmenu::TableEditor,menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,screen.x,screen.y,0,hwnd,0);DestroyMenu(menu);
         if(choice==1)apply("rowAbove");else if(choice==2)apply("rowBelow");else if(choice==3)apply("deleteRows");
         else if(choice==4)apply("colLeft");else if(choice==5)apply("colRight");else if(choice==6)apply("deleteCols");
         else if(choice==7)rowSpacingDialog();else if(choice==8)copySelection();else if(choice==9)pasteClipboard();
@@ -97,7 +105,9 @@ struct StudioTableEditor {
             delColBtn=studio_i18n::createWindowEx(0,L"BUTTON",L"− 列",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,10,10,hwnd,(HMENU)10,GetModuleHandleW(0),0);
             rowSpaceBtn=studio_i18n::createWindowEx(0,L"BUTTON",L"行间距…",WS_CHILD|WS_VISIBLE|WS_TABSTOP,0,0,10,10,hwnd,(HMENU)11,GetModuleHandleW(0),0);
             studio_i18n::createWindowEx(0,L"STATIC",L"",WS_CHILD|WS_VISIBLE,0,0,10,10,hwnd,(HMENU)5,GetModuleHandleW(0),0);updateFont();layout();}
-        refresh();ShowWindow(hwnd,SW_SHOWNORMAL);SetForegroundWindow(hwnd);SetFocus(grid);
+        refresh();if(!IsWindowVisible(hwnd)){MONITORINFO mi={sizeof(mi)};RECT r;GetWindowRect(hwnd,&r);
+            if(GetMonitorInfoW(MonitorFromWindow(parent,MONITOR_DEFAULTTONEAREST),&mi))SetWindowPos(hwnd,0,(mi.rcWork.left+mi.rcWork.right-r.right+r.left)/2,(mi.rcWork.top+mi.rcWork.bottom-r.bottom+r.top)/2,0,0,SWP_NOSIZE|SWP_NOZORDER);}
+        ShowWindow(hwnd,SW_SHOWNORMAL);SetForegroundWindow(hwnd);SetFocus(grid);
     }
     static LRESULT CALLBACK entryProc(HWND h,UINT m,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR value){auto a=(StudioTableEditor*)value;if(m==WM_GETDLGCODE)return DLGC_WANTTAB|DLGC_WANTCHARS;if(m==WM_KEYDOWN&&wp==VK_TAB){a->navigate(GetKeyState(VK_SHIFT)<0?-1:1,0);SetFocus(a->grid);return 0;}if(m==WM_KEYDOWN&&wp==VK_RETURN&&GetKeyState(VK_CONTROL)<0){a->commit();SetFocus(a->grid);return 0;}if(m==WM_KEYDOWN&&wp==VK_ESCAPE){a->refresh();SetFocus(a->grid);return 0;}return DefSubclassProc(h,m,wp,lp);}
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(StudioTableEditor*)GetWindowLongPtrW(h,GWLP_USERDATA);if(m==WM_NCCREATE){a=(StudioTableEditor*)((CREATESTRUCTW*)lp)->lpCreateParams;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)a);a->hwnd=h;}if(!a)return DefWindowProcW(h,m,wp,lp);

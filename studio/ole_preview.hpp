@@ -470,7 +470,12 @@ inline HENHMETAFILE renderSceneImage(const r62::render::Scene& scene,const r62::
 }
 
 inline HENHMETAFILE fromNative(const std::string& bytes,SIZE extent){
-    if(bytes.empty())return nullptr;
+    if(bytes.empty()){
+        RECT frame={0,0,std::max<LONG>(extent.cx,2540),std::max<LONG>(extent.cy,1270)};
+        HDC dc=CreateEnhMetaFileW(nullptr,nullptr,&frame,L"MoleculeStudio\0Empty structure\0\0");
+        if(!dc)return nullptr;SetBkMode(dc,TRANSPARENT);TextOutW(dc,3,3,L"MoleculeStudio",14);
+        return CloseEnhMetaFile(dc);
+    }
     Document doc;
     std::istringstream in(bytes);
     if(!r62::integration::loadSafeNative(doc,in).ok())return nullptr;

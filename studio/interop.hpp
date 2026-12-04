@@ -29,7 +29,7 @@ struct Page {
         else{const auto& defaults=pagedefaults::current();if(defaults.enabled){p.width=defaults.width;p.height=defaults.height;p.across=defaults.across;p.down=defaults.down;p.x=-p.width*.5;p.y=-p.height*.5;}}
         return p;
     }
-    bool valid()const{return std::isfinite(width)&&std::isfinite(height)&&width>=72&&height>=72&&width<=14400&&height<=14400&&across>=1&&across<=20&&down>=1&&down<=20;}
+    bool valid()const{return std::isfinite(width)&&std::isfinite(height)&&width>=72&&height>=72&&width<=14400&&height<=14400&&across>=1&&across<=pagedefaults::maxSheetsPerAxis&&down>=1&&down<=pagedefaults::maxSheetsPerAxis;}
     void store(Document& d)const{if(d.session())d.session()->noteExtensions(ObjectRef(),true);std::ostringstream o;o.precision(12);o<<width<<' '<<height<<' '<<across<<' '<<down<<' '<<x<<' '<<y;d.documentExtensions().set("studio.page",o.str());}
 };
 #include "arrow_interop.hpp"
@@ -59,7 +59,7 @@ inline void readPage(const std::string& bytes,Document& d){
         // ChemDraw rewrites WidthPages/HeightPages for its own paper but keeps
         // Width/Height. Use those counts so a re-saved poster still has a valid
         // page grid; divide the canvas, never the BoundingBox, which is the canvas.
-        const int across=std::max(1,std::min(20,p.across)),down=std::max(1,std::min(20,p.down));
+        const int across=std::max(1,std::min(pagedefaults::maxSheetsPerAxis,p.across)),down=std::max(1,std::min(pagedefaults::maxSheetsPerAxis,p.down));
         const double pageWidth=canvasWidth/across,pageHeight=canvasHeight/down;
         if(pageWidth>=72&&pageWidth<=14400&&pageHeight>=72&&pageHeight<=14400){p.width=pageWidth;p.height=pageHeight;p.across=across;p.down=down;}
         else{p.width=canvasWidth;p.height=canvasHeight;p.across=1;p.down=1;}
@@ -108,7 +108,7 @@ inline Error exportXml(const Document& d,std::string* bytes){
         pg->SetAttribute("MoleculeStudioPageHeight",numberText(p.height).c_str());
         // Captions and graphics belong to the page, not to a molecule fragment.
         for(auto frag=pg->FirstChildElement("fragment");frag;frag=frag->NextSiblingElement("fragment")){
-            for(auto child=frag->FirstChildElement();child;){auto next=child->NextSiblingElement();std::string n=child->Name();if(n!="n"&&n!="b"&&n!="fragment"){auto clone=child->DeepClone(&xml);pg->InsertEndChild(clone);frag->DeleteChild(child);}child=next;}
+            for(auto child=frag->FirstChildElement();child;){auto next=child->NextSiblingElement();std::string n=child->Name();if(n!="n"&&n!="b"&&n!="fragment"&&n!="ColoredMolecularArea"){auto clone=child->DeepClone(&xml);pg->InsertEndChild(clone);frag->DeleteChild(child);}child=next;}
         }
         // Keep drawing coordinates as they are, but move the exported copy into
         // the canvas. ChemDraw reads them unchanged, so the translation must not
@@ -240,6 +240,15 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         auto e=arrows::writeArrow(dst,entry.second.id,current,dst.defaultLineWidth());if(!e.ok())return e;
     }
     for(auto r:chosen)if(r.kind==ObjectKind::Group){auto a=src.groups().alive(r.id);if(!a)continue;auto c=*a;c.sourceId=0;c.members.clear();for(auto m:a->members){auto it=map.find(m);if(it!=map.end())c.members.push_back(it->second);}ObjectId id;auto e=dst.addGroup(c,&id);add(r,id,e);}
+    // Ring areas reference local bond IDs. Remap at both clipboard hops.
+    for(const auto& entry:map)if(entry.first.kind==ObjectKind::Path){
+        auto ring=src.extensions(entry.first).findValue("studio.ring");if(!ring)continue;
+        std::istringstream in(*ring);ObjectId id;std::set<ObjectId> links;
+        while(in>>id){auto it=map.find(ObjectRef(ObjectKind::Bond,id));
+            if(it==map.end()){links.clear();break;}links.insert(it->second.id);}
+        auto& bag=dst.extensions(entry.second);bag.erase("studio.ring");
+        if(!links.empty()){std::ostringstream key;for(auto link:links)key<<link<<' ';bag.set("studio.ring",key.str());}
+    }
     for(const auto& entry:map)if(entry.first.kind==ObjectKind::Text){
         const auto* raw=src.extensions(entry.first).findValue("studio.stereo.owner");
         if(!raw)continue;
@@ -432,26 +441,21 @@ inline bool readOleClipboard(UINT& fmt,std::string& bytes){
     }
     data->Release();return ok;
 }
-inline Error paste(integration::Session& s,HWND owner){
-    UINT fmt=0;std::string bytes;
-    // Chemical clipboard payloads remain editable. Otherwise prefer an actual
-    // image to accompanying text/URLs (common in browser image copies).
-    const bool chemical=IsClipboardFormatAvailable(nativeFormat())||IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ChemDraw XML"))||IsClipboardFormatAvailable(cdxbinary::format());
-    const bool image=!chemical&&clipboard_image::available();
-    if(image){
-        double width=s.view().deviceRadiusToDocument(std::max(100.,s.renderView.widthPx)*.7);
-        double height=s.view().deviceRadiusToDocument(std::max(100.,s.renderView.heightPx)*.7);
-        if(!clipboard_image::read(owner,width,height,s.view().center-Vec2(12,12),bytes))return Error(ErrorCode::ParseError,"无法读取剪贴板图片，请重新复制后再试");
-    }
-    else if(!readOleClipboard(fmt,bytes)){
-        if(!clipboard_image::openClipboard(owner))return Error(ErrorCode::Locked,"剪贴板被占用，请重试");
-        fmt=IsClipboardFormatAvailable(nativeFormat())?nativeFormat():IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ChemDraw XML"))?RegisterClipboardFormatW(L"ChemDraw XML"):IsClipboardFormatAvailable(cdxbinary::format())?cdxbinary::format():CF_UNICODETEXT;
-        HANDLE h=GetClipboardData(fmt);if(h){size_t n=GlobalSize(h);auto p=GlobalLock(h);if(p&&n<=128*1024*1024){if(fmt==CF_UNICODETEXT){auto w=static_cast<const wchar_t*>(p);size_t len=0;while(len<n/2&&w[len])++len;int z=WideCharToMultiByte(CP_UTF8,0,w,int(len),0,0,0,0);bytes.resize(z);WideCharToMultiByte(CP_UTF8,0,w,int(len),&bytes[0],z,0,0);}else{auto c=static_cast<const char*>(p);bytes.assign(c,c+n);if(fmt!=cdxbinary::format())while(!bytes.empty()&&bytes.back()==0)bytes.pop_back();}}if(p)GlobalUnlock(h);}
-        CloseClipboard();
-    }
+inline Error pastePayload(integration::Session& s,UINT fmt,std::string bytes,bool image){
     if(bytes.empty())return Error(ErrorCode::NotFound,"剪贴板中没有可粘贴的内容");
     if(fmt==cdxbinary::format()){std::string xml,why;if(!cdxbinary::toXml(bytes,xml,why))return Error(ErrorCode::ParseError,"ChemDraw CDX: "+why);bytes=std::move(xml);}
 
+    if(fmt==CF_UNICODETEXT){
+        std::string clean;
+        for(size_t i=0;i<bytes.size();++i){
+            unsigned char c=bytes[i];
+            if(c==13){clean+='\n';if(i+1<bytes.size()&&bytes[i+1]==10)++i;}
+            else if(c==11||c==12)clean+='\n';
+            else if(c==9||c==10||(c>=32&&c!=127))clean+=char(c);
+        }
+        bytes.swap(clean);
+        if(bytes.empty())return Error(ErrorCode::InvalidText,"剪贴板中没有可显示的文字");
+    }
     auto source=std::make_shared<integration::Session>();Error e;if(fmt==nativeFormat()){std::istringstream in(bytes);e=integration::loadSafeNative(source->doc,in);}else if(bytes.find("<CDXML")!=std::string::npos)e=persistence::readCdxml(bytes,source->doc);else{ObjectId t;e=source->doc.addText(Vec2(),s.doc.defaultTextSize(),bytes,&t);}
     if(!e.ok())return e;
     bool repaired=false;
@@ -485,6 +489,25 @@ inline Error paste(integration::Session& s,HWND owner){
         else if(action==PasteFormatAction::KeepTarget)s.status="已粘贴 · 保留当前文档格式（"+drawingFormatSummary(targetFormat)+"）";
         else s.status=image?"已粘贴图片 · 可移动、缩放和撤销":"已粘贴";
     }return e;
+}
+inline Error paste(integration::Session& s,HWND owner){
+    UINT fmt=0;std::string bytes;
+    // Chemical clipboard payloads remain editable. Otherwise prefer an actual
+    // image to accompanying text/URLs (common in browser image copies).
+    const bool chemical=IsClipboardFormatAvailable(nativeFormat())||IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ChemDraw XML"))||IsClipboardFormatAvailable(cdxbinary::format());
+    const bool image=!chemical&&clipboard_image::available();
+    if(image){
+        double width=s.view().deviceRadiusToDocument(std::max(100.,s.renderView.widthPx)*.7);
+        double height=s.view().deviceRadiusToDocument(std::max(100.,s.renderView.heightPx)*.7);
+        if(!clipboard_image::read(owner,width,height,s.view().center-Vec2(12,12),bytes))return Error(ErrorCode::ParseError,"无法读取剪贴板图片，请重新复制后再试");
+    }
+    else if(!readOleClipboard(fmt,bytes)){
+        if(!clipboard_image::openClipboard(owner))return Error(ErrorCode::Locked,"剪贴板被占用，请重试");
+        fmt=IsClipboardFormatAvailable(nativeFormat())?nativeFormat():IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ChemDraw XML"))?RegisterClipboardFormatW(L"ChemDraw XML"):IsClipboardFormatAvailable(cdxbinary::format())?cdxbinary::format():CF_UNICODETEXT;
+        HANDLE h=GetClipboardData(fmt);if(h){size_t n=GlobalSize(h);auto p=GlobalLock(h);if(p&&n<=128*1024*1024){if(fmt==CF_UNICODETEXT){auto w=static_cast<const wchar_t*>(p);size_t len=0;while(len<n/2&&w[len])++len;int z=WideCharToMultiByte(CP_UTF8,0,w,int(len),0,0,0,0);bytes.resize(z);WideCharToMultiByte(CP_UTF8,0,w,int(len),&bytes[0],z,0,0);}else{auto c=static_cast<const char*>(p);bytes.assign(c,c+n);if(fmt!=cdxbinary::format())while(!bytes.empty()&&bytes.back()==0)bytes.pop_back();}}if(p)GlobalUnlock(h);}
+        CloseClipboard();
+    }
+    return pastePayload(s,fmt,std::move(bytes),image);
 }
 inline void selectionOverlay(integration::Session& s,render::OverlayScene& out){
     using namespace render;auto v=s.view();double unit=v.deviceRadiusToDocument(v.dpiScale*.75);

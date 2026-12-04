@@ -1,5 +1,7 @@
 #pragma once
+#include "locked_interaction_checks.hpp"
 static void checkHoverDelete(App& app,const std::string& dir){
+    if(std::getenv("MOLECULE_STUDIO_LOCK_CHECK")){checkLockedInteractions(app,dir);return;}
     auto& s=app.s;int cases=0;
     auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error("hover Delete: "+why);};
     auto reset=[&](const Document& doc){s.cancel();s.doc=doc;s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.activateCommand("chooseSelectionTool_Marquee");app.rapidSprout.clear();app.selectedElectronMarker={};app.down=false;app.pointerOverCanvas=true;s.refresh();};

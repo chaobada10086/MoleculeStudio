@@ -11,7 +11,7 @@ inline std::vector<TableSegment> tableSegments(const core::Document& doc,core::O
     for(uint32_t r=0;r<=g.rows();++r){bool outer=r==0||r==g.rows();bool three=style=="three";
         bool draw=style!="none"&&(three?(outer||r==1):(outer?g.borders.outer!=TableBorderStyle::None:g.borders.inner!=TableBorderStyle::None));double x=g.frame.min.x;
         for(uint32_t c=0;c<g.columns();++c){bool hidden=false;for(const auto& m:g.merged)if(r>m.row&&r<m.row+m.rowSpan&&c>=m.column&&c<m.column+m.columnSpan)hidden=true;
-            if(draw&&!hidden)add(core::Vec2(x,y),core::Vec2(x+g.columnWidths[c],y),three?(outer?width*2:width):width,(outer?g.borders.outer:g.borders.inner)==TableBorderStyle::Dashed);x+=g.columnWidths[c];}
+            if(draw&&!hidden)add(core::Vec2(x,y),core::Vec2(x+g.columnWidths[c],y),three?(outer?(g.threeOuterWidth>0?g.threeOuterWidth:width*2):width):width,(outer?g.borders.outer:g.borders.inner)==TableBorderStyle::Dashed);x+=g.columnWidths[c];}
         if(r<g.rows())y+=g.rowHeights[r];
     }
     if(style!="three"&&style!="horizontal"&&style!="none"){

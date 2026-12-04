@@ -14,7 +14,7 @@ inline double carbonylSproutAngle(const Document& doc,ObjectId carbon,double gro
     for(double candidate:choices){double score=0;if(obstacles.score(candidate,env.neighbourDirectionsDeg,&score)&&score<best-1e-8){best=score;angle=candidate;}}
     return angle;
 }
-void App::editorHotkey(int index){if(index<0||size_t(index)>=sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0]))return;auto& key=keymap::hotkeys[index];std::string command=key.command,value=key.value;s.input.refreshHotspot(&s);auto spot=s.input.hotspot();ObjectId id=spot.object.id;bool atom=spot.kind==interaction::HotspotKind::Atom,bond=spot.kind==interaction::HotspotKind::Bond;
+void App::editorHotkey(int index){if(index<0||size_t(index)>=sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0]))return;auto& key=keymap::hotkeys[index];std::string command=key.command,value=key.value;s.input.refreshHotspot(&s);auto spot=shortcutSpot();ObjectId id=spot.object.id;bool atom=spot.kind==interaction::HotspotKind::Atom,bond=spot.kind==interaction::HotspotKind::Bond;
     if(command!="SPROUT"||value!="1"||!atom)rapidSprout.clear();
     if(command=="CHARGE"){
         std::vector<ObjectId> ids;for(auto ref:s.selected)if(ref.kind==ObjectKind::Atom&&s.doc.atoms().alive(ref.id))ids.push_back(ref.id);

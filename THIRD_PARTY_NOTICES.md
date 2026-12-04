@@ -1,5 +1,14 @@
 # Third-party notices — MoleculeStudio
 
+## Renderer and vector tracing in 1.0.8.0
+
+| Component | Distribution and license evidence |
+| --- | --- |
+| Tachyon 0.99 beta 6 | Static C renderer, BSD-3-Clause, copyright John E. Stone. [Upstream](https://github.com/thesketh/Tachyon), [vendored sources and build notes](studio/third_party/tachyon/README.md), [full license](studio/third_party/tachyon/LICENSE). The desktop build embeds the notice in the executable and copies it to `Tachyon-LICENSE.txt`. |
+| VTracer Python 1.0.0 | The [wheel metadata](studio/trace_runtime/vtracer-1.0.0.dist-info/METADATA) declares MIT OR Apache-2.0. The bundle includes the [MIT notice](studio/trace_runtime/LICENSE) and its [CycloneDX dependency inventory](studio/trace_runtime/vtracer-1.0.0.dist-info/sboms/vtracer-py.cyclonedx.json). [Upstream sources](https://github.com/visioncortex/vtracer). |
+
+The local MCP adapter uses the MCP Python SDK 1.x from the client's Python environment. The connect script accepts an existing Python environment or provisions a user-local environment with the SDK. Image processing and geometry reuse the existing OpenCV, NumPy, Pillow and RDKit distributions listed in [Dependencies](DEPENDENCIES.md).
+
 ## Physicochemical properties in 1.0.7.0
 
 See the [component inventory and original licenses](studio/property_runtime/NOTICES.html) and [machine-readable supplement](studio/property_runtime/inventory.json) for Indigo, the thermo Joback data, RDKit and the Microsoft runtime DLLs. The installed application includes these files in `property_runtime/`.

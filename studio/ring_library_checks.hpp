@@ -201,7 +201,7 @@ void App::ringLibraryCheck(const std::string& dir){
             for(const auto* drawing:{&s,&back}){
                 int rearPieces=0,frontPieces=0;
                 for(const auto& primitive:drawing->scene.primitives()){
-                    if(primitive.source.kind!=ObjectKind::Bond)continue;
+                    if(primitive.source.kind!=ObjectKind::Bond||primitive.kind!=render::PrimKind::Polyline||primitive.points.size()!=2)continue;
                     const auto* layer=drawing->doc.extensions(primitive.source).findValue("pst.attr.MoleculeStudioBridgeLayer");
                     if(!layer)continue;
                     if(*layer=="back")++rearPieces;

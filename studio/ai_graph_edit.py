@@ -45,7 +45,7 @@ def plan(engine,operation,refs=None,element=None,value=None):
     from chemistry_open import Chem
     if operation not in OPERATIONS:raise ValueError("未知的结构编辑操作")
     kind="bond" if operation in BOND else "atom"
-    objects={o["ref"]:o for o in engine.scene if o["kind"]==kind and re.fullmatch(kind+r":\d+",o["ref"])}
+    objects={o["ref"]:o for o in engine.scene if o["kind"]==kind and re.fullmatch(r"(?:new:\d+/)?"+kind+r":\d+",o["ref"])}
     if refs is None:
         if not engine.selection_complete:raise ValueError("选区信息不完整，请缩小选区")
         refs=[key for key,o in objects.items() if o["selected"]]

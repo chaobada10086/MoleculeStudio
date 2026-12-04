@@ -85,7 +85,7 @@ void App::tableContextMenu(Vec2 point,POINT screen){
     studio_i18n::appendMenu(menu,MF_STRING,1,L"上方插入行");studio_i18n::appendMenu(menu,MF_STRING,2,L"下方插入行");studio_i18n::appendMenu(menu,MF_STRING,3,L"删除行");
     studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,4,L"左侧插入列");studio_i18n::appendMenu(menu,MF_STRING,5,L"右侧插入列");studio_i18n::appendMenu(menu,MF_STRING,6,L"删除列");
     studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,7,L"行间距…");studio_i18n::appendMenu(menu,MF_STRING,8,L"复制表格	Ctrl+C");studio_i18n::appendMenu(menu,MF_STRING,9,L"粘贴表格	Ctrl+V");studio_i18n::appendMenu(menu,MF_STRING,10,L"编辑表格…");
-    int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,screen.x,screen.y,0,h,0);DestroyMenu(menu);
+    int choice=contextmenu::show(contextmenu::Table,menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,screen.x,screen.y,0,h,0);DestroyMenu(menu);
     if(choice==1)tableEditor.apply("rowAbove");else if(choice==2)tableEditor.apply("rowBelow");else if(choice==3)tableEditor.apply("deleteRows");
     else if(choice==4)tableEditor.apply("colLeft");else if(choice==5)tableEditor.apply("colRight");else if(choice==6)tableEditor.apply("deleteCols");
     else if(choice==7)tableEditor.rowSpacingDialog();else if(choice==8)execute(Button("ctxCopyTable","复制表格","","@copy"));
@@ -100,7 +100,7 @@ bool App::tableControlLayout(TableControls* out)const{
     const Vec2 delta=tableDragActive&&draggedTable==id?tableDragDelta:Vec2();
     Vec2 a=s.view().toDevice(data.grid.frame.min+delta),b=s.view().toDevice(data.grid.frame.max+delta);
     float left=float(std::min(a.x,b.x)),top=float(std::min(a.y,b.y)),right=float(std::max(a.x,b.x)),bottom=float(std::max(a.y,b.y));
-    const float size=18.f,gap=3.f;if(right-left<8||bottom-top<8)return false;
+    const float size=28.f*scale,gap=4.f*scale;if(right-left<8||bottom-top<8)return false;
     out->table=id;out->rows=data.grid.rows();out->cols=data.grid.columns();
     out->addRow=RectF(right-size*2-gap,bottom+5,size,size);out->delRow=RectF(right-size,bottom+5,size,size);
     out->addCol=RectF(right+5,bottom-size*2-gap,size,size);out->delCol=RectF(right+5,bottom-size,size,size);
@@ -118,7 +118,7 @@ bool App::tableControlClick(Vec2 pixel,uint32_t){
 void App::tableCommand(const std::string& op){
     if(op=="insert"||op=="insertThree"){
         HMENU menu=CreatePopupMenu();studio_i18n::appendMenu(menu,MF_STRING,1,L"2 行 × 2 列");studio_i18n::appendMenu(menu,MF_STRING,2,L"3 行 × 3 列");studio_i18n::appendMenu(menu,MF_STRING,3,L"4 行 × 3 列");studio_i18n::appendMenu(menu,MF_STRING,4,L"5 行 × 4 列");studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,5,L"自定义行数与列数…");POINT at;GetCursorPos(&at);int chosen=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,at.x,at.y,0,h,0);DestroyMenu(menu);if(!chosen)return;
-        int rows=chosen==1?2:chosen==2?3:chosen==3?4:5,cols=chosen==1?2:chosen==4?4:3;if(chosen==5){double value=3;if(!NumberDialog::show(h,L"插入表格",L"行数（1–100）",3,&value,op=="insertThree"?2:1,100))return;rows=int(value);if(!NumberDialog::show(h,L"插入表格",L"列数（1–30）",3,&value,1,30))return;cols=int(value);}if(insertTable(uint32_t(rows),uint32_t(cols),op=="insertThree")!=kInvalidObjectId)tableEditor.show(h);return;
+        int rows=chosen==1?2:chosen==2?3:chosen==3?4:5,cols=chosen==1?2:chosen==4?4:3;if(chosen==5){double value=3;if(!NumberDialog::show(h,L"插入表格",L"行数（1–100）",3,&value,op=="insertThree"?2:1,100,true))return;rows=int(value);if(!NumberDialog::show(h,L"插入表格",L"列数（1–30）",3,&value,1,30,true))return;cols=int(value);}if(insertTable(uint32_t(rows),uint32_t(cols),op=="insertThree")!=kInvalidObjectId)tableEditor.show(h);return;
     }
     ObjectId id=kInvalidObjectId;for(auto ref:s.selected)if(ref.kind==ObjectKind::Table&&s.doc.tables().alive(ref.id)){id=ref.id;break;}
     if(id==kInvalidObjectId&&IsWindowVisible(tableEditor.hwnd)&&tableEditor.valid())id=tableEditor.table;
@@ -126,6 +126,7 @@ void App::tableCommand(const std::string& op){
     if(!tableEditor.valid()||tableEditor.table!=id){tableEditor.changed=[this](){invalidate();};tableEditor.attach(&s,id);}
     if(op=="edit"){tableEditor.show(h);return;}if(op=="selectAll"){tableEditor.selectAll();tableEditor.show(h);return;}
     double value=0;r62::graphics::TableData data;tableEditor.data(&data);
+    if(op=="borderWidth"&&r62::graphics::tableStyle(s.doc,id)=="three"){tableEditor.threeWidthsDialog(h);invalidate();return;}
     if(op=="rowHeight"||op=="colWidth"||op=="fontSize"||op=="borderWidth"){
         value=op=="rowHeight"?data.grid.rowHeights[tableEditor.r1]:op=="colWidth"?data.grid.columnWidths[tableEditor.c1]:op=="fontSize"?10:data.grid.borderWidth;
         const wchar_t* label=op=="rowHeight"?L"行间距 / 行高（pt）":op=="colWidth"?L"列宽（pt）":op=="fontSize"?L"字号（pt）":L"基础线宽（pt；三线表顶线、底线为两倍）";

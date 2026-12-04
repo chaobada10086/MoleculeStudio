@@ -33,6 +33,7 @@ def fragment_xml(mol):
             attrs["NodeType"] = "ExternalConnectionPoint"
         else:
             attrs.update({"Element": str(a.GetAtomicNum()), "NumHydrogens": str(a.GetTotalNumHs())})
+            if a.GetIsotope(): attrs["Isotope"]=str(a.GetIsotope())
             if a.GetFormalCharge():
                 attrs["Charge"] = str(a.GetFormalCharge())
         ET.SubElement(frag, "n", attrs)
@@ -63,6 +64,7 @@ def build(entries):
         for a in sorted([a.GetIdx() for a in mol.GetAtoms() if a.GetAtomicNum() == 0], reverse=True):
             formula_mol.RemoveAtom(a)
         formula = rdMolDescriptors.CalcMolFormula(formula_mol.GetMol()) if formula_mol.GetNumAtoms() else ""
+        if name=="D" and rec.get("smiles")=="*[2H]":formula="D"
         report[name] = {"atoms": mol.GetNumAtoms(), "bonds": mol.GetNumBonds(), "formula": formula,
                         "confidence": rec.get("confidence", ""), "note": rec.get("note", "")}
     return out, report, bad

@@ -88,8 +88,8 @@ inline void roundPath(GraphicsPath& path,RectF r,float radius){
 inline void round(Graphics& g,RectF r,float radius,Color fill){
     GraphicsPath path;roundPath(path,r,radius);SolidBrush brush(fill);g.FillPath(&brush,&path);
 }
-inline void label(Graphics& g,const std::wstring& text,RectF r,float size,Color color,bool bold=false,bool center=false){
-    if(!g.IsVisible(r))return;Font* f=cachedFont(size,bold);SolidBrush b(color);StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap|(studio_i18n::rtl()?StringFormatFlagsDirectionRightToLeft:0));format.SetLineAlignment(StringAlignmentCenter);format.SetTrimming(StringTrimmingEllipsisCharacter);if(studio_i18n::rtl())format.SetAlignment(StringAlignmentFar);if(center)format.SetAlignment(StringAlignmentCenter);auto localized=studio_i18n::tr(text);g.DrawString(localized.c_str(),int(localized.size()),f,r,&format,&b);
+inline void label(Graphics& g,const std::wstring& text,RectF r,float size,Color color,bool bold=false,bool center=false,bool literal=false){
+    if(!g.IsVisible(r))return;Font* f=cachedFont(size,bold);SolidBrush b(color);StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap|(studio_i18n::rtl()?StringFormatFlagsDirectionRightToLeft:0));format.SetLineAlignment(StringAlignmentCenter);format.SetTrimming(StringTrimmingEllipsisCharacter);if(studio_i18n::rtl())format.SetAlignment(StringAlignmentFar);if(center)format.SetAlignment(StringAlignmentCenter);auto localized=literal?text:studio_i18n::tr(text);g.DrawString(localized.c_str(),int(localized.size()),f,r,&format,&b);
 }
 inline bool button(DRAWITEMSTRUCT* item,bool primary=false,bool selected=false,float customScale=0){
     if(item->CtlType!=ODT_BUTTON)return false;Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
@@ -104,11 +104,38 @@ inline bool button(DRAWITEMSTRUCT* item,bool primary=false,bool selected=false,f
     SolidBrush brush(fill);g.FillPath(&brush,&shape);
     Pen outline(border,1*dpi);g.DrawPath(&outline,&shape);
     int n=studio_i18n::getWindowTextLength(item->hwndItem);std::wstring value(size_t(n)+1,0);studio_i18n::getWindowText(item->hwndItem,&value[0],n+1);value.resize(n);
-    float size=12*dpi;auto localized=studio_i18n::tr(value);RectF bounds;StringFormat measure;measure.SetFormatFlags(StringFormatFlagsNoWrap);
+    float size=12*dpi;bool literal=studio_i18n::protectedText(item->hwndItem);auto localized=literal?value:studio_i18n::tr(value);RectF bounds;StringFormat measure;measure.SetFormatFlags(StringFormatFlagsNoWrap);
     g.MeasureString(localized.c_str(),int(localized.size()),cachedFont(size,primary||selected),PointF(0,0),&measure,&bounds);
     if(bounds.Width>r.Width-16*dpi)size=std::max(9*dpi,size*(r.Width-16*dpi)/bounds.Width);
-    label(g,value,RectF(8*dpi,0,r.Width-16*dpi,r.Height),size,disabled?muted():primary?Color(255,255,255,255):selected?accent():ink(),primary||selected,true);
+    label(g,value,RectF(8*dpi,0,r.Width-16*dpi,r.Height),size,disabled?muted():primary?Color(255,255,255,255):selected?accent():ink(),primary||selected,true,literal);
     if(item->itemState&ODS_FOCUS){RECT focus=item->rcItem;InflateRect(&focus,-4,-4);DrawFocusRect(item->hDC,&focus);}return true;
+}
+// Retain the native button class, keyboard handling and accessibility state.
+inline LRESULT CALLBACK nativeButtonPaint(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
+    const DWORD style=DWORD(GetWindowLongPtrW(h,GWL_STYLE));
+    const DWORD type=style&BS_TYPEMASK;
+    if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&(type==BS_PUSHBUTTON||type==BS_DEFPUSHBUTTON)){
+        HIGHCONTRASTW contrast={sizeof(HIGHCONTRASTW)};
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0);
+        if(contrast.dwFlags&HCF_HIGHCONTRASTON)return DefSubclassProc(h,msg,w,l);
+        DRAWITEMSTRUCT item={};item.CtlType=ODT_BUTTON;item.hwndItem=h;item.CtlID=GetDlgCtrlID(h);
+        GetClientRect(h,&item.rcItem);
+        if(!IsWindowEnabled(h))item.itemState|=ODS_DISABLED;
+        if(SendMessageW(h,BM_GETSTATE,0,0)&BST_PUSHED)item.itemState|=ODS_SELECTED;
+        if(GetFocus()==h&&!(SendMessageW(h,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS))item.itemState|=ODS_FOCUS;
+        PAINTSTRUCT ps={};item.hDC=msg==WM_PAINT?BeginPaint(h,&ps):reinterpret_cast<HDC>(w);
+        if(item.hDC)button(&item,type==BS_DEFPUSHBUTTON);
+        if(msg==WM_PAINT)EndPaint(h,&ps);
+        return 0;
+    }
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(h,nativeButtonPaint,id);
+    return DefSubclassProc(h,msg,w,l);
+}
+inline void styleNativeButton(HWND h){
+    auto style=DWORD(GetWindowLongPtrW(h,GWL_STYLE));
+    auto type=style&BS_TYPEMASK;
+    if((type==BS_PUSHBUTTON||type==BS_DEFPUSHBUTTON)&&!(style&(BS_BITMAP|BS_ICON|BS_MULTILINE)))
+        SetWindowSubclass(h,nativeButtonPaint,0x518,0);
 }
 inline HFONT font(HWND h,int size=13,bool bold=false){return CreateFontW(-MulDiv(size,GetDpiForWindow(h),96),0,0,0,bold?FW_SEMIBOLD:FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");}
 }

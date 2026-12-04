@@ -110,6 +110,7 @@ struct TableGrid {
     std::vector<MergedRegion> merged;         // reserved; always empty in v1
     std::string               title;
     double                    borderWidth;    // document units, 0 == default
+    double threeOuterWidth = 0.0; // zero follows the classic 2:1 ratio
     TableGrid() : borderWidth(0.0) {}
     uint32_t rows() const { return static_cast<uint32_t>(rowHeights.size()); }
     uint32_t columns() const { return static_cast<uint32_t>(columnWidths.size()); }

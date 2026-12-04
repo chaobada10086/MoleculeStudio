@@ -31,6 +31,6 @@ print(result)
 
 调用形式是 `engine.call(function_name, arguments_dict)`，不是 HTTP 请求，也不是对 ai_assistant.py 的 CLI 子命令。lookup_compound 与 draw_compound 要用同一个 engine；CID 不能脱离本轮查询凭空提供。对象引用不能跨轮复用。
 
-`engine.actions` 是 XML 元素列表；构造 `<result ok="true"><actions>…</actions></result>` 只是宿主交换格式，不是可直接打开的 CDXML。当前没有通用外部注入入口，不要使用 --ai-check 等测试开关冒充生产接口。外部客户端要直接编辑现有画布，需要另行实现原生适配器，获取 aiContext 快照并保留文档 ID/serial 检查、批量回滚和单步撤销。
+`engine.actions` 是 XML 元素列表；构造 `<result ok="true"><actions>…</actions></result>` 只是宿主交换格式，不是可直接打开的 CDXML。当前桌面版通过 scripts/draw.py --window 提供实时提交，文件模式使用 --source 和 --output。实时模式沿用桌面的文档版本检查、批量回滚和单步撤销。
 
 函数选择：结构库先 search_drawing_templates 再 draw_library_template；真实命名分子先 lookup_compound 再 draw_compound；用户给定 SMILES 用 draw_smiles；反应排版 draw_reaction，多步 draw_scheme；已有对象先 inspect_document，再用返回 refs 编辑。layout_report 用于查看布局。参数逐项查 JSON，不猜测字段。

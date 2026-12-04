@@ -127,6 +127,18 @@ public:
         return Error();
     }
     void setTransparentBackground(bool transparent){transparentBackground_=transparent;}
+    bool savePng(const wchar_t* path,double dpi){
+        if(!image_)return false;
+        UINT count=0,bytes=0;
+        Gdiplus::GetImageEncodersSize(&count,&bytes);
+        std::vector<BYTE> storage(bytes);
+        auto codecs=reinterpret_cast<Gdiplus::ImageCodecInfo*>(storage.data());
+        if(Gdiplus::GetImageEncoders(count,bytes,codecs)!=Gdiplus::Ok)return false;
+        image_->SetResolution(float(dpi),float(dpi));
+        for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/png")==0)
+            return image_->Save(path,&codecs[i].Clsid,nullptr)==Gdiplus::Ok;
+        return false;
+    }
     bool present(HDC target){return memory_&&BitBlt(target,0,0,width_,height_,memory_,0,0,SRCCOPY);}
     r62::core::Error readPixels(int x,int y,int w,int h,std::vector<uint8_t>* rgba)const override{
         using namespace r62::core;

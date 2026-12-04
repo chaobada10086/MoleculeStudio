@@ -106,7 +106,7 @@ inline const std::map<std::string,std::set<std::string>>& ambiguousGroups(){
         }
         for(auto it=groups.begin();it!=groups.end();)if(it->second.size()<2)it=groups.erase(it);else ++it;
         // Both case variants in each of these pairs describe the same substituent.
-        groups.erase("chx");groups.erase("thexyl");
+        groups.erase("chx");groups.erase("thexyl");groups.erase("ad");
         return groups;
     }();
     return choices;

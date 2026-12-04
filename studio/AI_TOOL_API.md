@@ -1,7 +1,15 @@
 # MoleculeStudio AI 绘图工具（当前版）
 
-适配 MoleculeStudio 0.95，绘图增强插件 1.9.0，更新于 2026-11-18。
-基础工具 38 个，插件工具 24 个，合计 62 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
+适配 MoleculeStudio 1.1.0.0，绘图增强插件 1.9.0，更新于 2026-12-04。
+基础工具 43 个，插件工具 24 个，文件工具 12 个，合计 79 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
+
+## 桌面助手、文件批绘与 MCP
+
+- **桌面助手**使用当前标签页的选区与文档快照。基础工具涵盖查询、检索和绘图，插件向助手注册组合绘图操作。下表是不同入口工具的去重并集。
+- **文件批绘**从 `draw.py --schemas` 读取本机可用的函数及参数，或通过 MCP 调用 `catalog(scope="batch")`。将一组 `{tool,args}` 顺序交给 `draw.calls`，输出可编辑 CDXML。`source`、`output` 与附件使用绝对路径，附件从 1 开始编号。文件页面原点在左上角，单位 pt。
+- **MCP 直连**在客户端用 `tools/list` 获取顶级入口及各自的参数。`catalog(scope="direct", keyword="export")` 返回导出入口的参数。常用绘图、布局和导出命令可直接调用。管理入口包含 `catalog`、`draw`、`inspect_file`、`job_status`。矢量描图直接调用 `trace_image`，将其输出的 CDXML 作为后续绘图的 `source`。
+- **任务回读**可用同一 `request_id` 重试同一个批绘请求。当返回 `running` 时，使用返回的 `job_id` 调用 `job_status`。成功后用 `inspect_file` 核对文件、页面边界和对象数，或用 `render_preview` 检查排版。
+- **桌面实时画布**由 CLI 的 `--windows` 枚举。先用 `--window <编号> --inspect` 获取 revision 和引用，再用 `--window <编号> --revision <版本> --input <计划>` 提交。当前支持命令见同一窗口的 `--catalog`。设置、首启动画、窗口视角和识别计时属于界面交互。
 
 ## 使用流程
 
@@ -19,7 +27,7 @@
 
 大文件快照最多 1500 个对象，优先当前选区及其分子；会返回全文总量、快照是否截断和选区是否完整。截断时 matched 只是快照匹配数，不得据此推断全文数量或未返回对象的坐标。全文筛选的实际修改仍由宿主处理。
 
-AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版、改颜色线宽和文字。现有工具没有开放任意改键级、原子语义编辑、重新整理已有分子的内部坐标、表格单元格编辑或核磁预测。软件界面存在这些功能，不代表 AI 可调用；禁止只在回复中声称完成。
+当前运行时目录包含原子和键编辑、原生表格逐格写入与结构透视。外部文件接口另提供二维/三维整理、结构转换、谱学和物性查询、PNG 预览及原生手势。具体函数与参数以 draw.py --catalog 为准。实时画布使用 --windows 和 --window。
 
 软件界面的核磁默认 CDCl3、仪器氢频率 400 MHz；Ctrl 拖动可实时预览；开始标签页的其他环按钮单击打开结构库。这些是当前界面行为，AI 不需要模拟鼠标操作。
 
@@ -43,6 +51,9 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 
 | 函数 | 用途 |
 |---|---|
+| `set_structure_query` | 设置原子映射、自由位点上限、替代基团或立体标记。立体标记用 x,y 放置。替代模板 ID 由 list_query_templates 返回。 |
+| `tilt_structure` | 对指定分子、原子选区或整个文档执行桌面结构透视。yaw 与 pitch 为角度。 |
+| `write_table` | 创建原生表格并逐格填入文字。提供 table 引用时从指定行列开始更新现有表格，行列从 1 开始。 |
 | `attach_fragment` | 在已有原子上直接接入一个新支链或环状取代基，优先于整分子重画。smiles 用 * 标记骨架，如 *c1ccccc1；refs 省略使用选中的原子。 |
 | `edit_structure` | 原位编辑已有分子。element/sprout/insert 传元素符号 element；charge/isotope/order 传整数 value；connect/close_ring 传两个原子；delete_atom 删除原子及其关联键；break/open_ring 删除键；wedge/hash/plain 设置单键样式。refs 省略时使用选区。 |
 | `replace_fragment` | 原位替换单连接取代基。old 与 new 为带一个 * 的 SMILES；old 为空表示替换选中的支链。anchor 可限制保留端的元素，target 为 auto/document/selection/molecule 引用，multiple 控制是否同时替换所有匹配。 |
@@ -69,7 +80,7 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 | `add_mechanism_reagent` | 插入有化学语义的试剂原子，返回可直接作为电子端点的 ref。 |
 | `mark_electron_state` | 在指定原子上调用编辑器的孤对电子、自由基或离子工具。正负离子和自由基按工具栏规则处理氢数。 |
 | `draw_mechanism_step` | 绘制原生机理箭头。已有结构上补一支或多支弯箭头：提交同一步的 moves，并传 generate=false。推演下一步时传 generate=true。省略 generate 时，补箭头请求默认只画箭头，其他请求沿用生成下一步；refs 可指定已有箭头及参与结构。产物引用在应用后的下一轮可读。 |
-| `inspect_document` | 查看当前画布及本轮已暂存对象，返回纸张尺寸和张数、引用、元素、坐标、包围盒、分子分组及匹配数量。编辑前用它确定对象；所有坐标相对本轮插入点。 |
+| `inspect_document` | 查看当前画布及本轮已暂存对象，返回纸张尺寸和张数、引用、元素、坐标、包围盒、分子分组及匹配数量。编辑前用它确定对象；文件接口使用 CDXML 页面坐标（pt，向右、向下）；交互画布坐标相对本轮插入点。 |
 | `style_objects` | 按范围/元素/类型/文本筛选后改色或线宽。只改匹配对象，不自动给相邻键改色。无需用户手选。 |
 | `move_objects` | 平移匹配对象。移动整个分子请使用 molecule 引用，避免只拉动局部原子。 |
 | `transform_objects` | 以匹配对象的中心旋转和等比缩放；正角顺时针。保留化学连接与立体化学。 |
@@ -77,8 +88,9 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 | `delete_objects` | 删除明确要求移除的对象，可撤销。删除原子同时删除连接它的键。 |
 | `edit_text` | 修改文字。局部调色或格式必须用 substring 指定原文词组，保留同一文字对象和其它字的样式；例如 substring=Cyan LEDs、color=#00AABB。occurrence 指定第几次出现，默认首次。letter_case 可转换片段大小写。text 支持局部 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<sub>下标</sub>、<sup>上标</sup> 与字面连字符；自动限于 text 类型，未指定属性保持原样。 |
 | `arrange_objects` | 按 refs 的顺序将独立分子/图形/文字横排或竖排，gap 为包围盒之间的间距；x,y 为第一项左边/顶部的位置和排列中心线。 |
-| `draw_path` | 绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。返回可继续编辑的引用。 |
-| `draw_curve` | 绘制可编辑的平滑二次贝塞尔曲线。points 依次为起点、控制点、终点，继续追加控制点和终点。可设置线宽、颜色或闭合填充。 |
+| `draw_path` | 绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。可用 d 代替 points，支持 SVG M L H V Q T C S A Z 单轮廓，闭合路径 fill 和 gradient_end 使用 #RRGGBB 左右渐变。返回可继续编辑的引用。 |
+| `edit_curve` | 替换指定曲线的控制点与端点。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。 |
+| `draw_curve` | 绘制可编辑的平滑二次贝塞尔曲线。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。 |
 | `search_drawing_templates` | 查询与新版软件结构库同步的 110 类母体、112 个环变体；支持中文、英文、别名和分类。返回准确模板 ID，离线可用。 |
 | `draw_library_template` | 按查询返回的模板 ID 绘制新版环库的精确二维骨架，保持原子、键级、楔键和当前文档键长。返回可继续编辑的引用。 |
 | `layout_report` | 查看当前画布的顶层对象组、包围盒、组间重叠、建议插入位置和 ASCII 布局图。排版、检查遮挡或落笔前使用；不会修改文档。 |
@@ -93,7 +105,7 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 | `repeat_objects` | 把一个顶层对象复制成 rows×cols 网格，保留格式并返回所有新引用。用于化合物系列、对照图。 |
 | `inspect_reaction_sites` | 在绘制基元步骤前读取反应物的原子、电荷与实际键。返回可直接复制到 electron_moves.source/target 的地址。支持 SMILES 和上一调用的 next_reactant。 |
 | `draw_mitsunobu` | 以 PPh₃、DEAD、醇和羧酸绘制常见 Mitsunobu 酯化路径。给定醇、酸 SMILES 后自动生成四行可编辑机理，含双电子箭头、质子转移、烷氧基鏻盐、酯和氧化膦；已指定的醇碳构型按 SN2 翻转。支持单一适用位点的甲醇、伯醇或仲醇与羧酸。步骤 3 合并表示醇活化。 |
-| `draw_scheme` | 一次绘制多步流程：统一三列中心、箭头长度和行距，自动避开已有文档。顶层可设置 label_size、labels、arrow、color、width、gap 作为整组默认值，每步可覆盖；每步可从 electron_moves 推演产物；下一步可用 previous:N 引用该行第 N 个产物。 |
+| `draw_scheme` | 一次绘制多步流程：统一三列中心、箭头长度和行距，未给 y 时自动避开已有文档；给 y 时以该坐标作为整组顶部。顶层可设置 label_size、labels、arrow、color、width、gap 作为整组默认值，每步可覆盖；每步可从 electron_moves 推演产物；下一步可用 previous:N 引用该行第 N 个产物。 |
 | `revise_scheme_plan` | 只校正尚未落笔的完整机理草稿。按行替换、插入或追加失败步骤，整体验证成功后一次绘入画布。 |
 | `draw_compounds` | 一次绘制一组化合物，自动按行/列/网格排列，统一编号字号并避免覆盖已有对象。任一结构失败则撤回本次整组绘图。返回每项结构及标签的引用和最终 bounds。 |
 | `place_relative` | 将一个已有顶层对象放到另一个对象的上/下/左/右方，按真实包围盒计算间距，连同本轮关联标签一起移动。默认沿放置方向继续避让其他对象，无需手算 dx/dy。 |
@@ -105,6 +117,19 @@ AI 可以绘制、查询、移动、缩放、旋转、复制、删除、排版�
 | `draw_diagram` | 一次绘制可编辑流程图或步骤图。nodes 按输入顺序紧凑排列，edges 通过节点 id 连接，支持跨节点外侧折线路由。自动容纳文字、统一节点尺寸、避开原有画布。 |
 | `list_biomolecules` | 列出已验证的生物分子组件及支持的构象；无需联网。 |
 | `draw_biomolecule` | 绘制可编辑生物分子组件。六元糖 auto 默认 4C1 椅式，支持环翻转 1C4、Haworth 投影；区分 α/β 和 D 型。可画天然 L 氨基酸、短肽、碱基、核苷、ATP 与脂质。 |
+| `read_pdf_pages` | 读取本轮附件中的 PDF 页面或图片（pages=[1]），返回原图与文字供核对。页码从1开始，每次最多4页。先查看目录定位合成路线和实验步骤，再分批读取相关页；不能仅凭目录猜结构。 |
+| `list_query_templates` | 列出替代基团查询所用模板及连接点数量。 |
+| `list_native_tools` | 按工具类别或命令关键词查询原生绘图命令。 |
+| `render_preview` | 离屏导出整页 PNG。指定 path 返回文件路径；省略时返回 data URL。宽高均给时等比居中留白。 |
+| `export_document` | 按文档实际页面大小导出矢量 SVG、PDF 或 PNG。path 为绝对路径。 |
+| `clean_structure` | 按文档默认键长整理文件中的分子。 |
+| `clean_structure_3d` | 对文件内元素原子调用桌面三维构象整理，写回三维坐标和立体键。缩写须先展开。 |
+| `expand_abbreviations` | 展开文件中的结构缩写。 |
+| `structure_to_format` | 读取分子的 SMILES、Molfile、HELM 或系统名称。 |
+| `inspect_stereochemistry` | 读取结构中的立体化学标注与位置。 |
+| `predict_properties` | 预测单分子物性。pressure 单位 kPa。 |
+| `predict_nmr` | 使用桌面本地预测服务计算单分子核磁共振谱。 |
+| `native_gesture` | 按 --native-tools 返回的原生命令在文档坐标绘图。points 使用 --inspect 的相对坐标。 |
 
 ## 数据与接口
 
@@ -116,3 +141,12 @@ API Key 通过匿名管道传给后台进程，不进入命令行或请求文件
 
 ## 本地 OCSR 来源
 三个 OCSR 工具与 read_pdf_pages 使用本轮上传的附件编号。例如 read_pdf_pages(attachment=1, pages=[2]) 读取第一份附件的第二页。
+
+
+### 可编辑矢量路径
+
+draw_path 可使用 SVG 路径数据 d 代替 points。支持 M L H V Q T C S A Z 及相对坐标。每次调用绘制一个轮廓，三次曲线和圆弧转换成可编辑的二次曲线，转换后最多 128 个节点。复杂插画可按图层从底到顶拆成多个对象。闭合轮廓可指定 fill 和 gradient_end，分别代表左侧和右侧颜色。ChemDraw 中显示起点纯色。
+
+```json
+{"d":"M0 20 Q20 -10 40 20 T80 20 L80 50 H0 Z","color":"#273A56","fill":"#BDEBFF","gradient_end":"#A88AEF"}
+```

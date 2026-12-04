@@ -5,7 +5,12 @@ def run(source):
     import numpy as np
     from rdkit import Chem
     from rdkit.Chem import AllChem
-    lines=source.splitlines(); n,m=map(int,lines[0].split()); length=float(lines[1]); mol=Chem.RWMol(); positions=[]; depths=[]
+    lines=source.splitlines()
+    n, m = map(int, lines[0].split())
+    flags = set(lines[2+n+m:])
+    optimize = 'EMBED_ONLY' not in flags
+    model_units = 'MODEL_UNITS' in flags
+    length=float(lines[1]); mol=Chem.RWMol(); positions=[]; depths=[]
     if not 1<=n<=1000: raise ValueError('三维整理支持 1–1000 个原子')
     for line in lines[2:2+n]:
         z,charge,isotope,hydrogens,x,y,*depth=map(float,line.split()); atom=Chem.Atom(int(z));atom.SetFormalCharge(int(charge));atom.SetIsotope(int(isotope))
@@ -35,6 +40,7 @@ def run(source):
             for bond in bonds:
                 a, b, order, wedge = map(int, lines[2+n+bond.GetIdx()].split())
                 sub.append(f'{local[a]} {local[b]} {order} {wedge}')
+            sub.extend(flags)
             result = run('\n'.join(sub)).splitlines()
             points = xy[list(fragment)]
             offset = (points.min(axis=0) + points.max(axis=0)) / 2 - center
@@ -66,7 +72,7 @@ def run(source):
     if refine:
         seed = mol.GetConformer()
         seed.Set3D(True)
-        for i, point in enumerate(target * (1.5 / mean_length(target))):
+        for i, point in enumerate(target * (1.5 / (length if model_units else mean_length(target)))):
             seed.SetAtomPosition(i, point)
     work = Chem.AddHs(mol, addCoords=bool(refine))
     if refine:
@@ -79,13 +85,17 @@ def run(source):
         ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=params))
         if not ids:
             raise ValueError('无法为该结构生成三维构象')
-    if AllChem.MMFFHasAllMoleculeParams(work):
+    if not optimize:
+        scores=[(0,0.)]*len(ids)
+    elif AllChem.MMFFHasAllMoleculeParams(work):
         scores = AllChem.MMFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=400)
     elif AllChem.UFFHasAllMoleculeParams(work):
         scores = AllChem.UFFOptimizeMoleculeConfs(work, numThreads=1, maxIters=400)
     else:
-        scores = [(0, 0.)] * len(ids)
+        raise ValueError("力场缺少该结构所需的参数")
     best = min(range(len(ids)), key=lambda i: (scores[i][0], scores[i][1]))
+    if optimize and scores[best][0] != 0:
+        raise ValueError("力场优化未收敛")
     xyz = work.GetConformer(ids[best]).GetPositions()[:n]
     xyz -= xyz.mean(axis=0)
     # Fit by a proper rotation so screen orientation is stable and chirality survives.
@@ -94,7 +104,9 @@ def run(source):
     xyz = xyz @ (u @ vt)
     measured = mean_length(xyz if refine else xyz[:, :2])
     desired = mean_length(target) if edges else length
-    xyz *= desired / max(measured, 1e-8)
+    # A 3D model stores one angstrom as BondLength / 1.5 document units.
+    # Only a 2D layout may rescale a projection to match drawn bonds.
+    xyz *= length / 1.5 if model_units else desired / max(measured, 1e-8)
     rows = xyz * [1., -1., 1.]
     rows[:, :2] -= (rows[:, :2].min(axis=0) + rows[:, :2].max(axis=0)) / 2
     # Recompute the drawing's wedge placement for the new projection. Keeping

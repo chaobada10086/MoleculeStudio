@@ -28,7 +28,7 @@ SELECTOR = {
 
 def extra_tools(tool, STR, NUM, STYLE):
     return [
-        tool('inspect_document', '查看当前画布及本轮已暂存对象，返回纸张尺寸和张数、引用、元素、坐标、包围盒、分子分组及匹配数量。编辑前用它确定对象；所有坐标相对本轮插入点。', {**SELECTOR, 'limit': {'type':'integer'}, 'offset': {'type':'integer'}}),
+        tool('inspect_document', '查看当前画布及本轮已暂存对象，返回纸张尺寸和张数、引用、元素、坐标、包围盒、分子分组及匹配数量。编辑前用它确定对象；文件接口使用 CDXML 页面坐标（pt，向右、向下）；交互画布坐标相对本轮插入点。', {**SELECTOR, 'limit': {'type':'integer','minimum':1,'maximum':150}, 'offset': {'type':'integer','minimum':0}}),
         tool('style_objects', '按范围/元素/类型/文本筛选后改色或线宽。只改匹配对象，不自动给相邻键改色。无需用户手选。', {**SELECTOR, **STYLE}),
         tool('move_objects', '平移匹配对象。移动整个分子请使用 molecule 引用，避免只拉动局部原子。', {**SELECTOR, 'dx':NUM, 'dy':NUM}, ['dx','dy']),
         tool('transform_objects', '以匹配对象的中心旋转和等比缩放；正角顺时针。保留化学连接与立体化学。', {**SELECTOR, 'angle':NUM, 'scale':NUM}),
@@ -36,8 +36,9 @@ def extra_tools(tool, STR, NUM, STYLE):
         tool('delete_objects', '删除明确要求移除的对象，可撤销。删除原子同时删除连接它的键。', SELECTOR),
         tool('edit_text', '修改文字。局部调色或格式必须用 substring 指定原文词组，保留同一文字对象和其它字的样式；例如 substring=Cyan LEDs、color=#00AABB。occurrence 指定第几次出现，默认首次。letter_case 可转换片段大小写。text 支持局部 <b>粗体</b>、<i>斜体</i>、<u>下划线</u>、<sub>下标</sub>、<sup>上标</sup> 与字面连字符；自动限于 text 类型，未指定属性保持原样。', {**SELECTOR, 'substring':STR, 'occurrence':{'type':'integer','minimum':1,'maximum':2000}, 'letter_case':{'type':'string','enum':['upper','lower']}, **{k:{'type':'boolean'} for k in ('underline','superscript','subscript')}, 'text':STR, 'size':NUM, 'font':STR, 'bold':{'type':'boolean'}, 'italic':{'type':'boolean'}, 'color':STR}),
         tool('arrange_objects', '按 refs 的顺序将独立分子/图形/文字横排或竖排，gap 为包围盒之间的间距；x,y 为第一项左边/顶部的位置和排列中心线。', {'refs':{'type':'array','items':STR}, 'direction':{'type':'string','enum':['row','column']}, 'gap':NUM,'x':NUM,'y':NUM}, ['refs']),
-        tool('draw_path', '绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。返回可继续编辑的引用。', {'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':2,'maxItems':128}, 'closed':{'type':'boolean'}, 'fill':STR, **STYLE}, ['points']),
-        tool('draw_curve', '绘制可编辑的平滑二次贝塞尔曲线。points 依次为起点、控制点、终点，继续追加控制点和终点。可设置线宽、颜色或闭合填充。', {'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':3,'maxItems':127}, 'closed':{'type':'boolean'}, 'fill':STR, **STYLE}, ['points']),
+        tool('draw_path', '绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。可用 d 代替 points，支持 SVG M L H V Q T C S A Z 单轮廓，闭合路径 fill 和 gradient_end 使用 #RRGGBB 左右渐变。返回可继续编辑的引用。', {'d':STR,'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':2,'maxItems':128}, 'closed':{'type':'boolean'}, 'dashed':{'type':'boolean'}, 'fill':STR,'gradient_end':STR, **STYLE}, []),
+        tool('edit_curve', '替换指定曲线的控制点与端点。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。', {'target':STR,'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':3,'maxItems':127}, 'closed':{'type':'boolean'}, 'dashed':{'type':'boolean'}, 'fill':STR, **STYLE}, ['target','points']),
+        tool('draw_curve', '绘制可编辑的平滑二次贝塞尔曲线。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。', {'points':{'type':'array','items':{'type':'array','items':NUM,'minItems':2,'maxItems':2},'minItems':3,'maxItems':127}, 'closed':{'type':'boolean'}, 'dashed':{'type':'boolean'}, 'fill':STR,'gradient_end':STR, **STYLE}, ['points']),
     ]
 
 MECHANISM_GUIDE = """完整多步机理优先一次调用 draw_scheme，普通步骤给 reactants、products、electron_moves。电子移动端点位于同一步反应物侧；步骤标题和条件随行排版。只有用户要求时另画总反应。双分子进攻时，将亲核体和亲电体同时列入 reactants，放在相邻位置；碱若参与弯箭头，必须画成可引用的分子，不能用条件或文字代替。质子转移需显式画出参与的 H。醇盐夺取羰基 α-H（如 Dieckmann 环化第一步）用 enolate 对象，reactants 依次放醇盐和底物的 smiles: 结构，省略 products 和 electron_moves。环化另起一步。已有图上补绘时，先用 inspect_document 读反应物的 atom、bond 引用及连接关系。
@@ -410,7 +411,7 @@ class EditingTools:
             raise ValueError('对象引用无效；请使用 inspect_document 或绘图返回的引用')
         if element and (not isinstance(element,str) or element not in [Chem.GetPeriodicTable().GetElementSymbol(i) for i in range(1,119)]):
             raise ValueError('element 必须是正确的元素符号，例如 O')
-        if target=='auto': target='selection' if self.context.get('selected') else 'document'
+        if target=='auto': target='selection' if int(self.context.get('selected') or 0) else 'document'
         targets=refs or [target]
         known={'document','selection','created'}|{o['ref'] for o in self.scene}|{o.get('owner','') for o in self.scene}|{o.get('molecule','') for o in self.scene}
         known.discard('')
@@ -441,7 +442,7 @@ class EditingTools:
             from chemistry_open import Chem
             root=ET.fromstring(node.text);atoms=list(root.iter('n'));raw={a.get('id'):tuple(map(float,a.get('p','0 0').split())) for a in atoms}
             box=[min(p[0] for p in raw.values()),min(p[1] for p in raw.values()),max(p[0] for p in raw.values()),max(p[1] for p in raw.values())]
-            factor=float(self.context.get('bond_length',14.4))/max(.1,float(root.get('BondLength',14.4)))
+            factor=float(node.get('bond_length',self.context.get('bond_length',14.4)))/max(.1,float(root.get('BondLength',14.4)))
             points={i:((p[0]-(box[0]+box[2])/2)*factor+float(node.get('x',0)),(p[1]-(box[1]+box[3])/2)*factor+float(node.get('y',0))) for i,p in raw.items()}
             for a in atoms:
                 x,y=points[a.get('id')];objects.append({**common,'ref':handle+'/atom:'+a.get('id'),'kind':'atom','charge':int(a.get('Charge','0')),'element':Chem.GetPeriodicTable().GetElementSymbol(int(a.get('Element','6'))),'x':x,'y':y,'x2':x,'y2':y})

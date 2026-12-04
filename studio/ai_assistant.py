@@ -21,7 +21,12 @@ import xml.etree.ElementTree as ET
 
 BASE = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE))
-from dsh_proxy import DEFAULT_OUTPUT_TOKENS, rejects_output_budget
+DEFAULT_OUTPUT_TOKENS = 100_000
+
+
+def rejects_output_budget(status, detail):
+    return status in (400, 422) and any(word in detail.lower() for word in (
+        "max_tokens", "max_completion_tokens", "max output tokens", "maximum context length"))
 
 _ACTIVE_API_KEY = ""
 DRAW_REQUEST_TIMEOUT_SECONDS = 300
@@ -29,6 +34,7 @@ REFERENCE_REQUEST_TIMEOUT_SECONDS = 600
 ADVANCED_TIMEOUT_SECONDS = 1800
 ADVANCED_PLAN_CALLS = 120
 ADVANCED_FIX_CALLS = 48
+MAX_SHEETS_PER_AXIS = 30
 
 def advanced_watchdog(output, seconds=ADVANCED_TIMEOUT_SECONDS, label="高级绘图"):
     """Bound the whole worker, including a blocked tool or network operation."""
@@ -117,6 +123,15 @@ SYSTEM += "\n已有结构的取代基替换优先调用 replace_fragment。保�
 from ai_graph_edit import OPERATIONS as GRAPH_OPERATIONS
 SYSTEM += "\n已有分子改元素、电荷、同位素、接原子、插入原子、删原子、改键级或楔键、连接、断键、开闭环时先 inspect_document 确定引用再 edit_structure。对选中目标可省略 refs。楔尖在现有键起点；闭环沿现有坐标连接。多处无法确定位置时询问用户。"
 TOOLS = [
+    tool("set_structure_query","设置原子映射、自由位点上限、替代基团或立体标记。立体标记用 x,y 放置。替代模板 ID 由 list_query_templates 返回。",
+         {"refs":{"type":"array","items":STR},"mode":{"type":"string","enum":["atom_map","free_sites","alternative_group","absolute","racemic","relative"]},
+          "value":{"type":"integer"},"name":STR,"templates":{"type":"array","items":STR},"x":{"type":"number"},"y":{"type":"number"}},["refs","mode"]),
+    tool("tilt_structure","对指定分子、原子选区或整个文档执行桌面结构透视。yaw 与 pitch 为角度。",
+         {"target":STR,"yaw":{"type":"number","minimum":-360,"maximum":360},"pitch":{"type":"number","minimum":-360,"maximum":360}},["target","yaw","pitch"]),
+    tool("write_table", "创建原生表格并逐格填入文字。提供 table 引用时从指定行列开始更新现有表格，行列从 1 开始。",
+         {"cells":{"type":"array","items":{"type":"array","items":{"type":"string"}}},
+          "table":STR,"row":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1},"bold":{"type":"boolean"},"align":{"type":"string","enum":["left","center","right"]},"color":STR,
+          "x":{"type":"number"},"y":{"type":"number"},"cell_width":{"type":"number"},"cell_height":{"type":"number"},"size":{"type":"number","minimum":4,"maximum":96}},["cells"]),
     tool("attach_fragment","在已有原子上直接接入一个新支链或环状取代基，优先于整分子重画。smiles 用 * 标记骨架，如 *c1ccccc1；refs 省略使用选中的原子。",{"smiles":STR,"refs":{"type":"array","items":STR}},["smiles"]),
     tool("edit_structure","原位编辑已有分子。element/sprout/insert 传元素符号 element；charge/isotope/order 传整数 value；connect/close_ring 传两个原子；delete_atom 删除原子及其关联键；break/open_ring 删除键；wedge/hash/plain 设置单键样式。refs 省略时使用选区。",{"operation":{"type":"string","enum":list(GRAPH_OPERATIONS)},"refs":{"type":"array","items":STR},"element":STR,"value":{"type":"integer"}},["operation"]),
     tool("replace_fragment","原位替换单连接取代基。old 与 new 为带一个 * 的 SMILES；old 为空表示替换选中的支链。anchor 可限制保留端的元素，target 为 auto/document/selection/molecule 引用，multiple 控制是否同时替换所有匹配。", {"old":STR,"new":STR,"target":STR,"anchor":STR,"multiple":{"type":"boolean"}}, ["old","new"]),
@@ -124,14 +139,14 @@ TOOLS = [
     tool("correct_coordination_candidate", "依据用户原图核对当前 OCSR 候选并提交。只填需要修改的项目，编号从1开始。atom_edits 每项为 '编号 标签 电荷 孤对数'，显式碳写 [C]；bond_edits 每项为 '起点 终点 键级'，方向按供体到受体，键级 1/2/3/dative，删除写 remove。", {"atom_edits":{"type":"array","items":STR},"bond_edits":{"type":"array","items":STR}}, ["atom_edits","bond_edits"]),
     tool("trace_coordination_structure", "按已查看的文献结构逐个原子描绘有机分子或配合物。atoms 逐项写 '符号 x y [形式电荷 [孤对数]]'，显式碳写 [C]。包括隐式碳顶点和缩写，每条 bonds 写 '起点编号 终点编号 键级 [样式]'。编号从1开始，键级1/2/3/dative，配位键从供体指向受体。单键可附 wedge（实楔）、hash（虚楔）或 bold（粗键）；楔尖在起点。保持原图比例，普通键长约30。", {"atoms":{"type":"array","items":STR},"bonds":{"type":"array","items":STR}, **POS}, ["atoms","bonds"]),
     tool("lookup_compound", "联网查询 PubChem 化合物结构，使用英文名称或 CAS 号。返回 CID、分子式、立体 SMILES、来源。", {"name": STR}, ["name"]),
-    tool("draw_compound", "绘制本轮 lookup_compound 已确认的 CID，保留立体化学，可编辑且可撤销。", {"cid": {"type": "integer"}, **POS, **STYLE, **LAYOUT}, ["cid"]),
+    tool("draw_compound", "绘制本轮 lookup_compound 已确认的 CID，保留立体化学，可编辑且可撤销。", {"cid": {"type": "integer"}, "bond_length":{"type":"number","minimum":2,"maximum":144,"description":"结构键长，单位 pt"}, **POS, **STYLE, **LAYOUT}, ["cid"]),
     tool("draw_smiles", "绘制用户提供的 SMILES 或用户明确请求的假想结构。真实已命名分子应检索数据库。", {"smiles": STR, "keep_explicit_hydrogens":{"type":"boolean","description":"保留输入 SMILES 中单独列出的 [H] 原子，供电子箭头绑定"},
          "face_site":{"type":"object","description":"旋转结构，让指定原子的空侧朝向另一反应物。","properties":{"atom":{"type":"integer","minimum":1},"side":{"type":"string","enum":["left","right"]}},"required":["atom","side"],"additionalProperties":False},
-         **POS, **STYLE, **LAYOUT}, ["smiles"]),
-    tool("set_page_layout", "调整当前文档的纸张尺寸、方向和拼接张数。宽高单位 mm；省略的参数保持当前值。", {"width_mm": NUM, "height_mm": NUM, "across": {"type": "integer", "description": "横向张数 1–20"}, "down": {"type": "integer", "description": "纵向张数 1–20"}, "orientation": {"type": "string", "enum": ["portrait", "landscape"]}}, []),
+         "bond_length":{"type":"number","minimum":2,"maximum":144,"description":"结构键长，单位 pt"}, **POS, **STYLE, **LAYOUT}, ["smiles"]),
+    tool("set_page_layout", "调整当前文档的纸张尺寸、方向和拼接张数。宽高单位 mm；省略的参数保持当前值。", {"width_mm": NUM, "height_mm": NUM, "across": {"type": "integer", "description": "横向张数 1–30"}, "down": {"type": "integer", "description": "纵向张数 1–30"}, "orientation": {"type": "string", "enum": ["portrait", "landscape"]}}, []),
     tool("draw_shape", "绘制基本图形。x,y 为左上角，x2,y2 为右下角；直线则是两端。", {"shape": {"type": "string", "enum": ["line", "rectangle", "ellipse"]}, **POS, "x2": NUM, "y2": NUM, **STYLE}, ["shape", "x", "y", "x2", "y2"]),
     tool("draw_arrow", "绘制箭头。机理箭头优先指定 source 和 target 的原子或键引用；坐标靠近分子时会吸附至端点。", {"style": {"type": "string", "enum": ["forward", "equilibrium", "retrosynthetic", "both", "mechanism"]}, "source":STR,"target":STR, "bend": NUM, "head": NUM, "route": {"type":"boolean"}, "fishhook": {"type":"boolean"}, **POS, "x2": NUM, "y2": NUM, **STYLE}, ["style"]),
-    tool("add_text", "添加文字标签，x,y 是文字基线位置。文字可用 b、i、u、sub、sup 成对尖括号标签混排。", {"text": STR, **POS, "size": NUM, "color": STR, "centered": {"type":"boolean","description":"以 x 为文字水平中心"}, "chemical_scripts": {"type":"boolean","description":"将 Unicode 角标转为可编辑上下标"}}, ["text", "x", "y"]),
+    tool("add_text", "添加文字标签，x,y 是文字基线位置。文字可用 b、i、u、sub、sup 成对尖括号标签混排。", {"text": STR, **POS, "rotation":NUM, "size": NUM, "color": STR, "centered": {"type":"boolean","description":"以 x 为文字水平中心"}, "chemical_scripts": {"type":"boolean","description":"将 Unicode 角标转为可编辑上下标"}}, ["text", "x", "y"]),
     tool("recognize_and_draw_structure", "调用本地图片转结构识别本轮附件中的图片/PDF选区，将结果暂存为可编辑结构；返回原子、键、置信度及立体校验警告。需要对照原图核对，勿把置信度当正确率。", {
         "attachment": {"type":"integer", "description":"本轮附件编号，从1开始"},
         "page": {"type":"integer", "description":"PDF 页码，从1开始，图片为1"},
@@ -196,6 +211,10 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
+class PubChemUnavailable(ValueError):
+    """The public compound database could not complete this lookup."""
+
+
 def request_json(url, payload=None, key=None, timeout=55, *, retry=True):
     headers = {"Accept": "application/json", "User-Agent": "MoleculeStudio/0.9.4"}
     if key:
@@ -204,8 +223,9 @@ def request_json(url, payload=None, key=None, timeout=55, *, retry=True):
     if data is not None:
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, headers=headers)
+    pubchem = data is None and urllib.parse.urlsplit(url).hostname == "pubchem.ncbi.nlm.nih.gov"
     try:
-        attempts = 2 if retry and url == "https://api.commandcode.ai/provider/v1/chat/completions" else 1
+        attempts = 2 if retry and (pubchem or url == "https://api.commandcode.ai/provider/v1/chat/completions") else 1
         for attempt in range(attempts):
             try:
                 with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
@@ -213,9 +233,12 @@ def request_json(url, payload=None, key=None, timeout=55, *, retry=True):
                     if len(raw) > 2_000_000:
                         raise ValueError("服务返回的数据过大")
                     return json.loads(raw)
-            except urllib.error.HTTPError:
-                raise
-            except (urllib.error.URLError, ConnectionError, http.client.IncompleteRead, json.JSONDecodeError):
+            except urllib.error.HTTPError as exc:
+                if not pubchem or attempt + 1 == attempts or exc.code not in (502, 503, 504):
+                    raise
+                exc.close()
+                time.sleep(1)
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead, json.JSONDecodeError):
                 if attempt + 1 == attempts:
                     raise
     except urllib.error.HTTPError as exc:
@@ -228,9 +251,16 @@ def request_json(url, payload=None, key=None, timeout=55, *, retry=True):
                     404: "未找到记录或接口/模型地址不正确", 429: "请求过于频繁，请稍后重试"}
         if exc.code == 404 and urllib.parse.urlsplit(url).hostname == "pubchem.ncbi.nlm.nih.gov":
             raise ValueError("PubChem 未找到此化合物。请核对英文名称，或改用从结构确定的 smiles:SMILES。") from None
+        if pubchem and (exc.code >= 500 or exc.code == 429):
+            raise PubChemUnavailable(f"PubChem 暂时无法完成查询（HTTP {exc.code}）") from None
+        if exc.code == 550:
+            host = urllib.parse.urlsplit(url).hostname
+            raise ValueError(f"服务 {host} 返回 HTTP 550，请检查服务商的网关状态和模型配置") from None
         # Response bodies can echo credentials; do not persist or show them.
         raise ValueError(messages.get(exc.code, "服务暂不可用") + f"（HTTP {exc.code}）") from None
     except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
+        if pubchem:
+            raise PubChemUnavailable("连接 PubChem 失败或超时") from None
         raise ValueError("网络连接失败或超时，请检查 API 地址与网络后重试") from None
 
 def endpoint_url(endpoint):
@@ -290,7 +320,7 @@ def style(args):
 
 def validate_native_actions(actions):
     """Check computed action values before a tool reports successful staging."""
-    allowed = {'attach_fragment', 'graph_edit', 'replace_fragment', 'extend_methyl', 'molecule', 'draw_shape', 'draw_arrow', 'add_text', 'draw_path', 'style_objects',
+    allowed = {'set_structure_query','tilt_structure','write_table', 'attach_fragment', 'graph_edit', 'replace_fragment', 'extend_methyl', 'molecule', 'draw_shape', 'draw_arrow', 'add_text', 'draw_path', 'edit_curve', 'style_objects',
                'move_objects', 'duplicate_objects', 'transform_objects', 'edit_text', 'arrange_objects',
                'delete_objects', 'style_selection', 'move_selection', 'page', 'mechanism_reagent', 'electron_state', 'mechanism_step', 'mechanism_symbol', 'catalytic_cycle'}
     limits = {'width': (.1, 12), 'size': (4, 96), 'angle': (-3600, 3600), 'scale': (.05, 20), 'gap': (0, 500)}
@@ -310,9 +340,9 @@ def validate_native_actions(actions):
         if node.tag == 'page':
             numeric(node, 'height', (72, 14400), index)
             for key in ('across', 'down'):
-                numeric(node, key, (1, 20), index)
+                numeric(node, key, (1, MAX_SHEETS_PER_AXIS), index)
                 if key in node.attrib and not float(node.get(key)).is_integer(): raise ValueError('纸张张数必须为整数')
-        if node.tag == 'draw_path':
+        if node.tag in ('draw_path','edit_curve'):
             points = node.findall('point')
             if not 2 <= len(points) <= 128: raise ValueError('原生路径需要 2–128 个点')
             for point in points:
@@ -326,6 +356,7 @@ class DrawingTools(EditingTools):
     def __init__(self, context, progress=lambda message: None):
         self.context, self.progress = context, progress
         self.compounds, self.actions, self.sources = {}, [], []
+        self.lookup_matches = {}
         self.molecules = 0
         self._ocsr_staged = False
         self.load_scene(None)
@@ -333,6 +364,9 @@ class DrawingTools(EditingTools):
     def lookup_compound(self, name):
         if not isinstance(name, str) or not name.strip() or len(name) > 240:
             raise ValueError("化合物名称为空或过长")
+        name = name.strip()
+        if name in self.lookup_matches:
+            return self.lookup_matches[name]
         self.progress("正在检索 PubChem：" + name)
         url = "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/" + urllib.parse.quote(name.strip(), safe="") + "/property/SMILES,MolecularFormula,InChIKey,IUPACName/JSON"
         data = request_json(url, timeout=25)
@@ -349,7 +383,8 @@ class DrawingTools(EditingTools):
             result.append(item)
         if not result:
             raise ValueError("PubChem 未返回可用的立体结构，请尝试英文名、CAS 号或用户提供的 SMILES")
-        return {"matches": result, "ambiguous": len(records) > 1}
+        self.lookup_matches[name] = {"matches": result, "ambiguous": len(records) > 1}
+        return self.lookup_matches[name]
 
     def molecule(self, smiles, args, source=None):
         from chemistry_open import Chem, to_cdxml, identity, rdMolDescriptors
@@ -422,6 +457,8 @@ class DrawingTools(EditingTools):
         for font in root.iter("font"):
             font.set("name", self.context.get("font", "Times New Roman"))
         attrs = {"x": str(number(args, "x", self.molecules * 120)), "y": str(number(args, "y")), **style(args)}
+        if "bond_length" in args:
+            attrs["bond_length"]=str(number(args,"bond_length",14.4,2,144))
         node = ET.Element("molecule", attrs)
         node.text = ET.tostring(root, encoding="unicode")
         created = self.record_creation(node)
@@ -433,12 +470,13 @@ class DrawingTools(EditingTools):
 
     def insert_recognized(self, args):
         """Insert only the last user-confirmed OCSR record (fixed path)."""
-        registry = BASE / "recognition_records" / "last-confirmed.json"
+        from ai_ocsr_bridge import state_dir
+        records_root = (state_dir(BASE) / "recognition_records").resolve()
+        registry = records_root / "last-confirmed.json"
         if not registry.is_file():
             raise ValueError("没有已确认的文献识别结构。请先在“文献结构识别”窗口中框选、审核并插入一次。")
         data = json.loads(registry.read_text(encoding="utf-8"))
         cdxml_path = Path(data.get("cdxml", ""))
-        records_root = (BASE / "recognition_records").resolve()
         try:
             cdxml_path.resolve().relative_to(records_root)
         except Exception:
@@ -467,8 +505,8 @@ class DrawingTools(EditingTools):
         across = args["across"] if "across" in args else int(self.context.get("page_across", 1))
         down = args["down"] if "down" in args else int(self.context.get("page_down", 1))
         for label, value in (("across", across), ("down", down)):
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value or not 1 <= int(value) <= 20:
-                raise ValueError(label + " 必须是 1–20 的整数")
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or int(value) != value or not 1 <= int(value) <= MAX_SHEETS_PER_AXIS:
+                raise ValueError(label + " 必须是 1–30 的整数")
         orientation = args.get("orientation")
         if orientation is not None and orientation not in ("portrait", "landscape"):
             raise ValueError("orientation 必须为 portrait 或 landscape")
@@ -485,6 +523,18 @@ class DrawingTools(EditingTools):
                                           "across": int(across), "down": int(down)}}
 
     def call(self, name, args):
+        def resolve_ordinal(value):
+            if isinstance(value,dict):return {k:resolve_ordinal(v) for k,v in value.items()}
+            if isinstance(value,list):return [resolve_ordinal(v) for v in value]
+            if isinstance(value,str):
+                match=re.fullmatch(r"(new:[1-9]\d*)/(atom|bond)#([1-9]\d*)",value)
+                if match:
+                    candidates=[o["ref"] for o in self.scene if o.get("owner")==match[1] and o["kind"]==match[2]]
+                    index=int(match[3])-1
+                    if index>=len(candidates):raise ValueError("引用序号超出结构范围："+value)
+                    return candidates[index]
+            return value
+        args=resolve_ordinal(args)
         validate_xml_strings(args)
         # The base tools retain atomicity even if the optional plugin fails to load.
         state = None
@@ -508,6 +558,62 @@ class DrawingTools(EditingTools):
             raise ValueError("未知工具或参数")
         if set(schema["parameters"]["required"]) - set(args):
             raise ValueError("缺少工具参数")
+        if name == "set_structure_query":
+            mode,refs=args["mode"],args["refs"]
+            if not isinstance(refs,list) or not 1<=len(refs)<=500 or not all(isinstance(ref,str) for ref in refs):
+                raise ValueError("需要 1–500 个原子引用")
+            node=ET.Element(name,mode=mode)
+            if mode in ("atom_map","free_sites"):
+                value=args.get("value")
+                if set(args)-{"mode","refs","value"} or type(value) is not int or not 0<=value<=(999 if mode=="atom_map" else 15):
+                    raise ValueError("映射号需为 0–999，自由位点需为 0–15")
+                node.set("value",str(value))
+            elif mode=="alternative_group":
+                keys=args.get("templates")
+                if set(args)-{"mode","refs","templates","name"} or not isinstance(keys,list) or not 1<=len(keys)<=128:
+                    raise ValueError("替代基团需要模板列表")
+                node.set("name",args.get("name",""))
+                for key in keys: ET.SubElement(node,"option",id=key)
+            elif mode in ("absolute","racemic","relative"):
+                if set(args)!={"mode","refs","x","y"}: raise ValueError("立体标记需要 x、y 和原子引用")
+                for k in ("x","y"): node.set(k,str(number(args,k)))
+            else: raise ValueError("未知查询操作")
+            for ref in refs: ET.SubElement(node,"ref",id=ref)
+            self.actions.append(node)
+            return {"staged":True,"mode":mode,"atoms":refs}
+        if name == "tilt_structure":
+            angle = {k:str(number(args,k,lower=-360,upper=360)) for k in ("yaw","pitch")}
+            target = args["target"]
+            if not isinstance(target,str) or not re.fullmatch(r"document|selection|(?:molecule|new):\d+",target):
+                raise ValueError("请指定分子、选区或文档")
+            self.actions.append(ET.Element(name,target=target,**angle))
+            return {"staged":True,"target":target}
+        if name == "write_table":
+            cells = args["cells"]
+            if not isinstance(cells,list) or not 1 <= len(cells) <= 64 or not all(
+                    isinstance(row,list) and 1 <= len(row) <= 64 and all(isinstance(v,str) and len(v)<=6000 for v in row) for row in cells):
+                raise ValueError("表格需要 1–64 行，每行 1–64 个文本单元格")
+            table = args.get("table")
+            if table is None and ("row" in args or "column" in args): raise ValueError("新建表格请省略起始行列")
+            if table is not None and (not isinstance(table,str) or not re.fullmatch(r"(?:table|new):\d+",table)):
+                raise ValueError("请传入有效表格引用")
+            if table is not None and set(args) & {"x","y","cell_width","cell_height"}: raise ValueError("更新单元格仅接受行列位置")
+            for key in ("row","column"):
+                if type(args.get(key,1)) is not int or not 1 <= args.get(key,1) <= 65535: raise ValueError("行列编号无效")
+            attrs = {key:str(value) for key,value in args.items() if key not in ("cells","table")}
+            if table is None:
+                ref = self.new_handle()
+                attrs["handle"] = ref
+            else:
+                ref = table
+                attrs["target"] = table
+            if "bold" in args:attrs["bold"]=str(args["bold"]).lower()
+            action = ET.Element(name,attrs)
+            for row in cells:
+                node = ET.SubElement(action,"row")
+                for value in row: ET.SubElement(node,"cell").text = value
+            self.actions.append(action)
+            return {"staged":True,"ref":ref,"rows":len(cells),"columns":max(map(len,cells))}
         if name == "attach_fragment":
             from ai_graph_edit import attach
             return attach(self,**args)
@@ -548,23 +654,49 @@ class DrawingTools(EditingTools):
         if name == "arrange_objects":
             return self.arrange(args, number)
         if name in ("move_selection", "style_selection"):
-            if not self.context.get("selected"):
-                raise ValueError("请先在画布中选择要修改的对象")
+            if not int(self.context.get("selected") or 0):
+                raise ValueError("请先在画布中选择要修改的对象。编辑文件时可用 move_objects 或 style_objects 指定对象引用。")
             return self.edit("move_objects" if name == "move_selection" else "style_objects",
                              {**args, "target": "selection"}, number, style)
-        if name in ("draw_path","draw_curve"):
-            points=args["points"]
+        if name in ("draw_path","draw_curve","edit_curve"):
+            controls=set()
+            if name=="draw_path" and "d" in args:
+                from ai_vector import knots
+                points,controls,closed=knots(args["d"])
+                args=dict(args,points=points,closed=closed)
+            points=args.get("points")
             if not isinstance(points,list) or not 2<=len(points)<=128 or any(not isinstance(p,list) or len(p)!=2 for p in points):
                 raise ValueError("路径需要 2–128 个 [x,y] 坐标")
-            if name=="draw_curve" and (len(points)<3 or len(points)%2==0):
-                raise ValueError("曲线需要起点和一组或多组控制点、终点")
+            if name in ("draw_curve","edit_curve"):
+                if not 3 <= len(points) <= 127:
+                    raise ValueError("曲线需要 3–127 个坐标，例如 [[0,0],[12,24],[30,0]]")
+                if len(points)%2 == 0:
+                    from ai_vector import knots
+                    tail = [[number({"v":v},"v") for v in p] for p in points[-4:]]
+                    cubic = "M {} {} C {} {} {} {} {} {}".format(*(v for pair in tail for v in pair))
+                    converted, _, _ = knots(cubic, limit=128-len(points[:-4]))
+                    points = points[:-4] + converted
             if type(args.get("closed",False))!=bool:raise ValueError("closed 必须为布尔值")
-            attrs=style(args);attrs["closed"]=str(args.get("closed",False)).lower()
+            attrs=style(args);attrs["dashed"]="true" if args.get("dashed") else "false";attrs["closed"]=str(args.get("closed",False)).lower()
             if "fill" in args:attrs["fill"]=style({"color":args["fill"]})["color"]
-            node=ET.Element("draw_path",attrs)
+            if "gradient_end" in args:
+                if not args.get("closed") or "fill" not in args:raise ValueError("Gradient needs closed path and fill")
+                attrs["gradient_end"]=style({"color":args["gradient_end"]})["color"]
+            if name=="edit_curve":
+                chosen=[o for o in self.scene if args["target"] in (o["ref"],o.get("owner")) and o["kind"]=="path"]
+                if len(chosen)!=1:raise ValueError("请选择一条曲线")
+                if "dashed" not in args:attrs.pop("dashed",None)
+                if "closed" not in args:attrs.pop("closed",None)
+                attrs["target"]=args["target"]
+            node=ET.Element("edit_curve" if name=="edit_curve" else "draw_path",attrs)
             for index,(x,y) in enumerate(points):
                 point=ET.SubElement(node,"point",{"x":str(number({"v":x},"v")),"y":str(number({"v":y},"v"))})
-                if name=="draw_curve" and index%2: point.set("control","true")
+                if index in controls or (name in ("draw_curve","edit_curve") and index%2): point.set("control","true")
+            if name=="edit_curve":
+                xs,ys=zip(*points)
+                chosen[0].update(x=min(xs),y=min(ys),x2=max(xs),y2=max(ys))
+                self.actions.append(node)
+                return {"staged":True,"ref":args["target"]}
             created=self.record_creation(node);self.actions.append(node)
             return {"staged":True,**created}
         if name == "draw_compound":
@@ -717,8 +849,8 @@ class DrawingTools(EditingTools):
             return self.insert_recognized(args)
         attrs = style(args)
         if name in ("style_selection", "move_selection"):
-            if not self.context.get("selected"):
-                raise ValueError("请先在画布中选择要修改的对象")
+            if not int(self.context.get("selected") or 0):
+                raise ValueError("请先在画布中选择要修改的对象。编辑文件时可用 move_objects 或 style_objects 指定对象引用。")
             if name == "style_selection" and not attrs:
                 raise ValueError("请指定颜色或线宽")
         if name == "move_selection":
@@ -766,7 +898,9 @@ class DrawingTools(EditingTools):
                     raise ValueError(key + " 必须为布尔值")
             if args.get("centered"):
                 node.set("centered", "true")
-            write_styled_text(node, args["text"], args.get("chemical_scripts", False))
+            import html
+            node.set("rotation",str(number(args,"rotation",0,-360,360)))
+            write_styled_text(node, html.unescape(args["text"]), args.get("chemical_scripts", False))
         created = self.record_creation(node) if name in ("draw_shape", "draw_arrow", "add_text") else {}
         if name=="draw_arrow" and self.scene[-1].get("reaction_divider") and getattr(self,"_plugin_call_depth",0)<=1:
             self.check_reaction_position(self.scene[-1])
@@ -851,82 +985,8 @@ def drawing_tool_catalog(attachments):
     return TOOLS + [PDF_TOOL] if attachments is not None else list(TOOLS)
 
 
-def _advanced_scene(request, limit=600):
-    scene = request.find("scene")
-    objects = []
-    if scene is not None:
-        for node in scene.findall("object")[:limit]:
-            objects.append(dict(node.attrib))
-    return objects
 
 
-def _advanced_execute(engine, items, limit, progress, attachments=None, deadline=None):
-    names = {entry["function"]["name"] for entry in drawing_tool_catalog(attachments)}
-    if getattr(engine, "whole_scheme", False):
-        names &= SCHEME_TOOLS
-    results = []
-    used = 0
-    for item in items:
-        if deadline is not None and time.monotonic() >= deadline:
-            results.append({'tool': '', 'ok': False, 'error': '已达到高级绘图总时间上限'})
-            break
-        if used >= limit:
-            results.append({"tool": "", "ok": False, "error": "已达到本轮调用上限 %d" % limit})
-            break
-        if not isinstance(item, dict):
-            results.append({"tool": "", "ok": False, "error": "调用项不是对象"})
-            continue
-        name = item.get("tool") or item.get("name")
-        args = item.get("args")
-        if args is None:
-            args = item.get("arguments")
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except Exception:
-                args = None
-        if not isinstance(name, str) or name not in names:
-            results.append({"tool": str(name)[:80], "ok": False, "error": "工具不在白名单"})
-            continue
-        if not isinstance(args, dict):
-            results.append({"tool": name, "ok": False, "error": "args 必须是对象"})
-            continue
-        if getattr(engine, "whole_scheme", False) and getattr(engine, "verified_scheme", None):
-            break
-        used += 1
-        if progress:
-            progress("高级绘图：正在执行计划 %d/%d…" % (used, min(len(items), limit)))
-        if name == "read_pdf_pages" and attachments is not None:
-            try:
-                value, blocks = attachments.read_pages(args)
-                from ai_local_sources import save_previews
-                if getattr(attachments, "workspace", None) is not None:
-                    value["preview_images"] = save_previews(blocks, attachments.workspace)
-                else:
-                    images = [b for b in blocks if b.get("type") == "image_url"]
-                    attachments.verification_images = (getattr(attachments, "verification_images", []) + images)[-4:]
-                text = "\n".join(str(block.get("text", "")) for block in blocks if isinstance(block, dict) and block.get("type") == "text")
-                results.append({"tool": name, "arguments": args, "ok": True, "result": (json.dumps(value, ensure_ascii=False) + "\n" + text)[:6000]})
-            except Exception as exc:
-                results.append({"tool": name, "arguments": args, "ok": False, "error": str(exc)[:400]})
-            continue
-        try:
-            if getattr(engine, "whole_scheme", False):
-                if name == "draw_scheme" and not args.get("target_product"):
-                    raise ValueError("完整机理应同时提交题给目标 target_product。")
-                if name == "recognize_regions":
-                    args = {**args, "stage":False}
-            value = arrow_tool_result(engine, name, engine.call(name, args))
-            if getattr(engine, "whole_scheme", False) and isinstance(value, dict) and value.get("verified_target"):
-                engine.verified_scheme = value["verified_target"]
-            text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
-            results.append({"tool": name, "arguments": args, "ok": True, "result": text[:4000]})
-        except Exception as exc:
-            failure = {"tool": name, "arguments": args, "ok": False, "error": str(exc)[:400]}
-            if hasattr(exc, 'diagnostics'):
-                failure['diagnostics'] = exc.diagnostics
-            results.append(failure)
-    return results
 
 
 def canvas_reply(result, actions, reply, reason="", drawing=False):
@@ -952,65 +1012,8 @@ def asks_for_drawing(request):
             and not re.search(r'为什么|为何|怎么画|如何|解释|只.{0,2}说明|不用画|不要画|why|how to|explain',prompt,re.I))
 
 
-def _advanced_result(request, engine, plugins, message, executions=(), warnings=()):
-    result = ET.Element("result", {"model": "dsh", "ok": "true"})
-    failures = [item for item in executions if not item.get('ok')]
-    warnings = list(warnings)
-    if failures:
-        warnings.append('本轮有 %d 次工具调用失败，请核对遗漏项：%s' %
-                        (len(failures), '；'.join(str(item.get('tool') or '计划') + '：' + str(item.get('error', ''))[:160] for item in failures[:6])))
-    if not engine.actions and failures:
-        result.set('ok', 'false')
-        message = '高级绘图未生成可应用的动作。'
-    if not engine.actions and not failures:
-        message=canvas_reply(result,engine.actions,message,drawing=asks_for_drawing(request))
-    if warnings:
-        result.set('partial', 'true')
-        message = ((message or '') + '\n' + '\n'.join(warnings)).strip()
-    if getattr(engine, '_ocsr_staged', False):
-        message = (message or '') + '\n图片识别结构请对照原图核对，尤其是楔键和立体化学。'
-    ET.SubElement(result, "message").text = (message or f"本轮已提交 {len(engine.actions)} 个画布动作。")[:12000]
-    actions = ET.SubElement(result, "actions")
-    actions.extend(engine.actions)
-    for item in engine.sources:
-        ET.SubElement(result, 'source', {k: str(v) for k, v in item.items() if k != 'smiles'})
-    for item in executions:
-        entry = ET.SubElement(result, 'execution', {'tool': str(item.get('tool', '')), 'ok': str(bool(item.get('ok'))).lower(),
-                                          'error': str(item.get('error', ''))[:400]})
-        if item.get('diagnostics'):
-            ET.SubElement(entry, 'diagnostics').text = json.dumps(item['diagnostics'], ensure_ascii=False)
-        if isinstance(item.get('arguments'), dict):
-            ET.SubElement(entry, 'arguments').text = json.dumps(item['arguments'], ensure_ascii=True)
-    _append_plugins(result, plugins)
-    return result
 
 
-def _stage_attachments(request, workspace):
-    import re as _re
-    import shutil
-    import uuid
-    from pathlib import Path
-    try:
-        target = workspace / "molecule_studio_attachments"
-        target.mkdir(parents=True, exist_ok=True)
-    except Exception:
-        return []
-    staged = []
-    for element in request.findall("image"):
-        raw = element.get("path")
-        if not raw:
-            continue
-        source = Path(raw)
-        try:
-            if not source.is_file() or source.stat().st_size > 64 * 1024 * 1024:
-                continue
-            safe = _re.sub(r"[^A-Za-z0-9._-]+", "_", source.name)[:80] or "attachment"
-            name = uuid.uuid4().hex[:8] + "-" + safe
-            shutil.copyfile(source, target / name)
-            staged.append("molecule_studio_attachments/" + name)
-        except Exception:
-            continue
-    return staged
 
 
 
@@ -1187,170 +1190,8 @@ def single_structure_upload(request, prompt):
     return None
 
 
-def run_advanced(request, progress=lambda message: None):
-    from contextlib import ExitStack
-    with ExitStack() as resources:
-        return _run_advanced(request, progress, resources)
 
 
-def _run_advanced(request, progress, resources):
-    import ai_dsh
-    deadline = time.monotonic() + ADVANCED_TIMEOUT_SECONDS
-    def remaining():
-        seconds = deadline - time.monotonic()
-        if seconds <= 0: raise ValueError('高级绘图已达到 1800 秒总时间上限')
-        return seconds
-    key = request.findtext("key", "").strip()
-    endpoint = endpoint_url(request.findtext("endpoint", "https://api.deepseek.com"))
-    prompt = request.findtext("prompt", "").strip()
-    if not prompt or len(prompt) > 6000:
-        raise ValueError("请输入 1–6000 字的绘图要求")
-    if single_structure_upload(request,prompt) is not None:
-        progress("高级绘图：调用基础参考图绘制流程…")
-        return run_basic(request,progress)
-    model_name = request.findtext("model", "").strip()
-    if model_name in ("", "auto", "自动"):
-        try:
-            model_name = choose_model(endpoint, key, "auto")
-        except Exception:
-            raise ValueError("高级绘图需要具体模型：请先在 AI 设置中选择模型，不要用 auto")
-    use_harness = ai_dsh.available() or bool(__import__("os").environ.get("MOLECULE_STUDIO_DSH_STUB"))
-    workspace = None
-    adapter = None
-    if use_harness:
-        import dsh_proxy
-        workspace = resources.enter_context(ai_dsh.task_workspace())
-        adapter = dsh_proxy.start_adapter(endpoint, key, model_name)
-        resources.callback(adapter.close)
-    from ai_attachments import Attachments
-    attachments = Attachments(request, progress)
-    attachments.workspace = workspace
-    attachments.verification_images = []
-    def plan_turn(task):
-        if use_harness:
-            return ai_dsh.run_task(task, adapter.session_token, workspace=workspace, timeout=remaining(),
-                                   progress=progress, base_url=adapter.url, model=model_name)
-        payload={"model":model_name,"messages":[attachments.user_message(task)],"stream":False,"max_tokens":DEFAULT_OUTPUT_TOKENS}
-        if attachments.verification_images:
-            payload["messages"].append({"role":"user", "content":attachments.verification_images})
-        reply=request_json(endpoint+"/chat/completions",payload,key,timeout=remaining())
-        try:
-            content=reply["choices"][0]["message"]["content"]
-        except (KeyError,TypeError,IndexError):
-            raise ValueError("高级绘图模型返回了无效响应") from None
-        if not isinstance(content,str) or not content.strip(): raise ValueError("高级绘图模型返回了空计划")
-        return content
-
-    plugins = load_plugins(request)
-    context = dict(request.find("context").attrib) if request.find("context") is not None else {}
-    context["selected"] = int(context.get("selected", 0))
-    engine = DrawingTools(context, progress)
-    engine.load_scene(request.find("scene"))
-    engine.attachments = attachments
-    arrow_request = configure_arrow_request(engine, request)
-    engine.whole_scheme = whole_mechanism_request(engine, request)
-    arrow_guide = (WHOLE_SCHEME_GUIDE if engine.whole_scheme else ARROW_CALL_GUIDE) if arrow_request else ""
-    schema = [item["function"] for item in drawing_tool_catalog(attachments)]
-    if engine.whole_scheme and attachments.sources and "临摹" in prompt:
-        arrow_guide += "\n" + COPY_GUIDE
-    if engine.whole_scheme:
-        schema = [tool for tool in schema if tool["name"] in SCHEME_TOOLS]
-    staged = _stage_attachments(request, workspace) if use_harness else []
-    attachment_lines = []
-    for index, source in enumerate(attachments.sources, 1):
-        kind = "PDF" if source["kind"] == "pdf" else "图片"
-        pages = ""
-        if source["kind"] == "pdf":
-            for path, count in attachments.pdfs:
-                if path == source["path"]:
-                    pages = "，共 %d 页" % count
-        attachment_lines.append("- 附件%d：%s%s，来源 %s" % (index, kind, pages, source.get("origin") or "upload"))
-    for path in staged:
-        attachment_lines.append("- 工作区副本：%s" % path)
-    attachment_text = ""
-    if attachment_lines:
-        attachment_text = ("附件：\n" + "\n".join(attachment_lines) + "\n"
-            "识别图片/PDF 中的结构时，先调用 detect_structure_regions 定位，再用 recognize_regions(attachment=编号, page=页码, regions=[...], stage=false) 取得候选；由本地 OCSR 处理，PDF 页码从 1 开始。必须先与原图比对、修正并核实一致，再插入最终结构。"
-            "需要原图或PDF文字时调用 read_pdf_pages(attachment=编号, pages=[...])。也可以用你的文件/命令工具读取工作区副本。\n\n")
-    planning = (
-        "[MoleculeStudio 高级绘图 · 规划]\n"
-        "本轮由你指挥 MoleculeStudio 的画布工具。你不能直接改画布；"
-        "宿主会按你输出的 JSON 计划逐条执行，执行结果会再交给你校验。\n"
-        "请根据可用工具制定计划，最终只输出一个 JSON 对象，"
-        "不要输出解释文字或 Markdown 代码块。\n\n"
-        + STRUCTURE_RECONSTRUCTION_POLICY + "\n" + MECHANISM_GUIDE + "\n" + arrow_guide + "\n"
-        + "用户要求：\n" + prompt + "\n\n" + attachment_text +
-        "用户保存的绘图偏好：\n" + request.findtext('preset', '')[:6000] + "\n\n"
-        "本次聊天历史（作为上下文，不代表本轮已执行）：\n" + json.dumps([
-            {'role': item.get('role'), 'content': (item.text or '')[:6000]}
-            for item in request.findall('history/message')[-10:] if item.get('role') in ('user', 'assistant')
-        ], ensure_ascii=False) + "\n\n" +
-        "当前文档概况：\n" + json.dumps(context, ensure_ascii=False) + "\n\n"
-        "已有对象（最多 600 个，坐标相对本轮插入点）：\n"
-        + json.dumps(_advanced_scene(request), ensure_ascii=False) + "\n\n"
-        "可用工具（只能使用这些名称，参数遵循 JSON Schema）：\n"
-        + json.dumps(schema, ensure_ascii=False) + "\n\n"
-        "如果整项任务适合基础绘图（例如参考图复原、单步反应、催化循环或需要逐次调用工具），可直接委托完整原始请求，返回 {\"workflow\":\"basic\",\"plan\":[]}。宿主将执行基础流程并返回原生画布动作。\n"
-        "输出格式示例：\n"
-        '{"plan":[{"tool":"draw_smiles","args":{"smiles":"c1ccccc1","x":0,"y":0}}],"message":"给用户的简短说明"}\n'
-        f"限制：本次高级绘图总时间上限 {ADVANCED_TIMEOUT_SECONDS} 秒，规划最多 {ADVANCED_PLAN_CALLS} 个调用；坐标单位为 pt；不要编造工具。结构优先用 draw_smiles / draw_compound / "
-        "draw_reaction / draw_scheme 等组合工具，不要用大量基本图形拼。"
-    )
-    text = plan_turn(planning)
-    plan = ai_dsh.extract_object(text, ("plan",))
-    if not plan or not isinstance(plan.get("plan"), list):
-        raise ValueError("高级绘图没有生成可执行的绘图步骤，请重试或关闭高级绘图")
-    if plan.get("workflow") == "basic" and not plan["plan"]:
-        progress("高级绘图：调用基础绘图流程…")
-        return run_basic(request,progress,plugins)
-    progress("高级绘图：正在执行绘图步骤…")
-    results = _advanced_execute(engine, plan.get("plan", []), ADVANCED_PLAN_CALLS, progress, attachments, deadline=deadline)
-    message = str(plan.get("message") or "")[:4000]
-    if engine.whole_scheme and getattr(engine, "verified_scheme", None):
-        return _advanced_result(request, engine, plugins, "整条机理已校验并一次绘入画布。", results)
-    fixes = []
-    warnings = []
-    try:
-        report = engine.call("layout_report", {"include_ascii": True})
-    except Exception as exc:
-        report = {"error": str(exc)[:300]}
-    verification = (
-        "[MoleculeStudio 高级绘图 · 校验]\n"
-        "你是内置 DSH。上一轮计划已由宿主执行，下面是执行结果和布局报告。\n"
-        + STRUCTURE_RECONSTRUCTION_POLICY + "\n" + MECHANISM_GUIDE + "\n" + arrow_guide + "\n"
-        + "read_pdf_pages执行结果的preview_images是可直接用read_image读取的原图文件，先实际看图；没有视觉工具时done必须为false，不凭文本推断图像内容。核对来自原图的每个候选是否实际经过结构比对；结构比对先于排版检查。发现不一致时修正或移除该候选，未能确认一致时 done 必须为 false，并说明具体未核实项。\n"
-        + "用户要求：\n" + prompt + "\n\n"
-        + (missing_arrow_feedback(engine) + "\n" if arrow_request else "")
-        + "执行结果：\n" + json.dumps(results, ensure_ascii=False)[:120000] + "\n\n"
-        "布局报告：\n" + json.dumps(report, ensure_ascii=False)[:48000] + "\n\n"
-        "可用工具：\n" + json.dumps(schema, ensure_ascii=False) + "\n\n"
-        "请检查结构是否正确、对象是否重叠、文字/箭头是否遮挡、间距是否合理。只输出 JSON：\n"
-        '{"fixes":[{"tool":"move_objects","args":{"target":"document","dx":10,"dy":0}}],"done":true,"message":"..."}\n'
-        f"最多 {ADVANCED_FIX_CALLS} 个修正调用；规划、执行和校验共享 {ADVANCED_TIMEOUT_SECONDS} 秒总预算。没有问题时 fixes 为空、done 为 true。"
-    )
-    try:
-        second = plan_turn(verification)
-        check = ai_dsh.extract_object(second, ("fixes", "done"))
-        if not check or not isinstance(check.get('fixes'), list):
-            warnings.append('校验轮没有返回有效修正计划，布局尚未确认。')
-        elif check.get('done') is not True:
-            warnings.append('高级绘图校验尚未确认完成，请检查绘图结果。')
-        if check and isinstance(check.get("fixes"), list) and check["fixes"]:
-            progress("高级绘图：正在修正绘图结果…")
-            fixes = _advanced_execute(engine, check["fixes"], ADVANCED_FIX_CALLS, progress, attachments, deadline=deadline)
-            extra = str(check.get("message") or "")[:2000]
-            if extra:
-                message = (message + "\n" + extra).strip()
-    except Exception as exc:
-        warnings.append("校验轮未完成：" + str(exc)[:300])
-    if arrow_request and missing_arrow_feedback(engine):
-        message = missing_arrow_message(engine)
-        warnings.append("电子流动箭头未通过工具记录核对。")
-    if not message:
-        message = "高级绘图已完成 %d 个动作。" % len(engine.actions)
-    result = _advanced_result(request, engine, plugins, message, results + fixes, warnings)
-    if not use_harness: result.set("model",model_name)
-    return result
 
 
 COORDINATION_METALS = ({3, 4, 11, 12, 13} | set(range(19, 32)) | set(range(37, 51))
@@ -1474,8 +1315,6 @@ def run(request, progress=lambda message: None):
         raise ValueError("请填写有效的 API Key")
     global _ACTIVE_API_KEY
     _ACTIVE_API_KEY = key
-    if request.get("advanced") == "1" and request.get("mode", "draw") == "draw":
-        return run_advanced(request, progress)
     return run_basic(request,progress)
 
 
@@ -1501,6 +1340,9 @@ def run_basic(request, progress, plugins=None):
     if plugins is None:
         plugins = load_plugins(request)
     engine = DrawingTools(context, progress)
+    service = urllib.parse.urlsplit(endpoint)
+    if service.scheme == "https" and service.hostname == "api.deepseek.com" and service.port in (None, 443):
+        engine.web_search_key = key
     engine.load_scene(request.find("scene"))
     preset = request.findtext("preset", "")
     if len(preset) > 6000:
@@ -1626,11 +1468,21 @@ def run_basic(request, progress, plugins=None):
         add_recognition_hint()
     net_retry = False
     unresolved_errors = {}
+    pending_lookups = {}
     provider_reason = ""
     def finish(reply):
         reason = "；".join(list(unresolved_errors.values())[-3:])
         if provider_reason:
             reason = (reason+" "+provider_reason).strip()
+        if pending_lookups:
+            details = "；".join(f"「{name}」{error}" for name, error in pending_lookups.items())
+            if not engine.actions:
+                reason = "。".join(filter(None, (reason, details)))
+            elif not reason and result.get("partial") != "true" and any(action.tag == "molecule" for action in engine.actions):
+                result.set("partial", "true")
+                reply = f"结构已绘入画布。{details}。请核对以上名称与所绘结构的对应关系。"
+            else:
+                reason = "。".join(filter(None, (reason, details)))
         if engine.actions and reason:
             result.set("partial","true")
             reply=f"本轮已提交 {len(engine.actions)} 个画布动作。另有步骤未完成。"+reason
@@ -1832,6 +1684,8 @@ def run_basic(request, progress, plugins=None):
         messages.append({k: message[k] for k in ("role", "content", "tool_calls", "reasoning_content") if k in message})
         page_blocks = []
         for call in calls:
+            args = {}
+            lookup_unavailable = False
             try:
                 function = call["function"]
                 if building_row and (function["name"]!="draw_reaction" or row_committed):
@@ -1886,6 +1740,7 @@ def run_basic(request, progress, plugins=None):
                             if row['electron_arrows'] and row['products'] and row['product_source'] in ('verified','rule'):
                                 return finish(f"已绘制本步的反应物、{row['electron_arrows']} 支电子箭头和产物。")
             except (ValueError, KeyError, TypeError) as exc:
+                lookup_unavailable = isinstance(exc, PubChemUnavailable)
                 value = {"error": str(exc)[:500], "staged": False}
                 if hasattr(exc, "diagnostics"):
                     value["diagnostics"] = exc.diagnostics
@@ -1899,10 +1754,18 @@ def run_basic(request, progress, plugins=None):
                         failed_plans.add(failure)
                         value["next_call"] = "使用 revise_scheme_plan，只校正错误行。"
             tool_name=(call.get("function") or {}).get("name") or "未知工具"
-            if isinstance(value,dict) and value.get("error"):
-                unresolved_errors[tool_name]=f"工具 {tool_name} 执行失败："+str(value["error"])[:350]
+            lookup_name = args.get("name") if tool_name == "lookup_compound" and isinstance(args,dict) else None
+            if isinstance(lookup_name,str) and lookup_name.strip():
+                lookup_name = lookup_name.strip()
+                if lookup_unavailable:
+                    pending_lookups[lookup_name] = value["error"]
+                else:
+                    pending_lookups.pop(lookup_name,None)
+            error_key = (tool_name, lookup_name) if isinstance(lookup_name,str) else tool_name
+            if isinstance(value,dict) and value.get("error") and not lookup_unavailable:
+                unresolved_errors[error_key]=f"工具 {tool_name} 执行失败："+str(value["error"])[:350]
             else:
-                unresolved_errors.pop(tool_name,None)
+                unresolved_errors.pop(error_key,None)
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(value, ensure_ascii=False)})
             if building_row and value.get("error"):
                 row_problem = "绘图工具未能执行："+str(value["error"])[:350]
@@ -1952,7 +1815,7 @@ def main():
             raise ValueError("请求过大")
         request = ET.fromstring(raw)
         if request.get('mode','draw') == 'draw':
-            timer = advanced_watchdog(output,label="高级绘图" if request.get('advanced')=='1' else "绘图")
+            timer = advanced_watchdog(output,label="绘图")
         result = run(request, progress)
     except Exception as exc:
         result = ET.Element("result", {"ok": "false"})

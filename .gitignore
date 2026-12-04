@@ -84,3 +84,6 @@ Thumbs.db
 /studio/tools/template_expansion_failures.json
 /studio/reagent_geometry_audit.json
 /studio/tools/generation_report.json
+/studio/ai_plugins/composition-results/
+/studio/ai_plugins/palytoxin-fast.cdxml
+/studio/ai_plugins/palytoxin-rdkit.cdxml

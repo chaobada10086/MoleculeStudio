@@ -1,9 +1,151 @@
 {
-  "application": "MoleculeStudio 0.95",
-  "revision": "2026-11-18",
+  "application": "MoleculeStudio",
+  "revision": "2026-12-04",
+  "application_version": "1.1.0.0",
   "plugin_version": "1.9.0",
-  "count": 62,
+  "count": 79,
   "functions": [
+    {
+      "name": "set_structure_query",
+      "description": "设置原子映射、自由位点上限、替代基团或立体标记。立体标记用 x,y 放置。替代模板 ID 由 list_query_templates 返回。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "refs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "atom_map",
+              "free_sites",
+              "alternative_group",
+              "absolute",
+              "racemic",
+              "relative"
+            ]
+          },
+          "value": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "refs",
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "tilt_structure",
+      "description": "对指定分子、原子选区或整个文档执行桌面结构透视。yaw 与 pitch 为角度。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "yaw": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          },
+          "pitch": {
+            "type": "number",
+            "minimum": -360,
+            "maximum": 360
+          }
+        },
+        "required": [
+          "target",
+          "yaw",
+          "pitch"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "write_table",
+      "description": "创建原生表格并逐格填入文字。提供 table 引用时从指定行列开始更新现有表格，行列从 1 开始。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "table": {
+            "type": "string"
+          },
+          "row": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "column": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "left",
+              "center",
+              "right"
+            ]
+          },
+          "color": {
+            "type": "string"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "cell_width": {
+            "type": "number"
+          },
+          "cell_height": {
+            "type": "number"
+          },
+          "size": {
+            "type": "number",
+            "minimum": 4,
+            "maximum": 96
+          }
+        },
+        "required": [
+          "cells"
+        ],
+        "additionalProperties": false
+      }
+    },
     {
       "name": "attach_fragment",
       "description": "在已有原子上直接接入一个新支链或环状取代基，优先于整分子重画。smiles 用 * 标记骨架，如 *c1ccccc1；refs 省略使用选中的原子。",
@@ -207,6 +349,12 @@
           "cid": {
             "type": "integer"
           },
+          "bond_length": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 144,
+            "description": "结构键长，单位 pt"
+          },
           "x": {
             "type": "number"
           },
@@ -272,6 +420,12 @@
             ],
             "additionalProperties": false
           },
+          "bond_length": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 144,
+            "description": "结构键长，单位 pt"
+          },
           "x": {
             "type": "number"
           },
@@ -316,11 +470,11 @@
           },
           "across": {
             "type": "integer",
-            "description": "横向张数 1–20"
+            "description": "横向张数 1–30"
           },
           "down": {
             "type": "integer",
-            "description": "纵向张数 1–20"
+            "description": "纵向张数 1–30"
           },
           "orientation": {
             "type": "string",
@@ -453,6 +607,9 @@
             "type": "number"
           },
           "y": {
+            "type": "number"
+          },
+          "rotation": {
             "type": "number"
           },
           "size": {
@@ -945,7 +1102,7 @@
     },
     {
       "name": "inspect_document",
-      "description": "查看当前画布及本轮已暂存对象，返回纸张尺寸和张数、引用、元素、坐标、包围盒、分子分组及匹配数量。编辑前用它确定对象；所有坐标相对本轮插入点。",
+      "description": "查看当前画布及本轮已暂存对象，返回纸张尺寸和张数、引用、元素、坐标、包围盒、分子分组及匹配数量。编辑前用它确定对象；文件接口使用 CDXML 页面坐标（pt，向右、向下）；交互画布坐标相对本轮插入点。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -988,10 +1145,13 @@
             "description": "仅匹配包含此文字的文本对象。"
           },
           "limit": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 150
           },
           "offset": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [],
@@ -1403,10 +1563,13 @@
     },
     {
       "name": "draw_path",
-      "description": "绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。返回可继续编辑的引用。",
+      "description": "绘制折线或闭合多边形，可填色，用于自定义示意图、框线和图案。可用 d 代替 points，支持 SVG M L H V Q T C S A Z 单轮廓，闭合路径 fill 和 gradient_end 使用 #RRGGBB 左右渐变。返回可继续编辑的引用。",
       "parameters": {
         "type": "object",
         "properties": {
+          "d": {
+            "type": "string"
+          },
           "points": {
             "type": "array",
             "items": {
@@ -1423,6 +1586,56 @@
           "closed": {
             "type": "boolean"
           },
+          "dashed": {
+            "type": "boolean"
+          },
+          "fill": {
+            "type": "string"
+          },
+          "gradient_end": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "description": "#RRGGBB；省略使用软件当前颜色"
+          },
+          "width": {
+            "type": "number",
+            "description": "线宽（磅），0.1–12；省略沿用当前值"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "edit_curve",
+      "description": "替换指定曲线的控制点与端点。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 3,
+            "maxItems": 127
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "dashed": {
+            "type": "boolean"
+          },
           "fill": {
             "type": "string"
           },
@@ -1436,6 +1649,7 @@
           }
         },
         "required": [
+          "target",
           "points"
         ],
         "additionalProperties": false
@@ -1443,7 +1657,7 @@
     },
     {
       "name": "draw_curve",
-      "description": "绘制可编辑的平滑二次贝塞尔曲线。points 依次为起点、控制点、终点，继续追加控制点和终点。可设置线宽、颜色或闭合填充。",
+      "description": "绘制可编辑的平滑二次贝塞尔曲线。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1463,7 +1677,13 @@
           "closed": {
             "type": "boolean"
           },
+          "dashed": {
+            "type": "boolean"
+          },
           "fill": {
+            "type": "string"
+          },
+          "gradient_end": {
             "type": "string"
           },
           "color": {
@@ -1682,6 +1902,12 @@
           "width": {
             "type": "number",
             "description": "结构的线宽（磅），0.1–12，可选"
+          },
+          "bond_length": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 144,
+            "description": "结构键长，单位 pt"
           },
           "skeleton_check": {
             "type": "object",
@@ -2224,7 +2450,7 @@
     },
     {
       "name": "draw_scheme",
-      "description": "一次绘制多步流程：统一三列中心、箭头长度和行距，自动避开已有文档。顶层可设置 label_size、labels、arrow、color、width、gap 作为整组默认值，每步可覆盖；每步可从 electron_moves 推演产物；下一步可用 previous:N 引用该行第 N 个产物。",
+      "description": "一次绘制多步流程：统一三列中心、箭头长度和行距，未给 y 时自动避开已有文档；给 y 时以该坐标作为整组顶部。顶层可设置 label_size、labels、arrow、color、width、gap 作为整组默认值，每步可覆盖；每步可从 electron_moves 推演产物；下一步可用 previous:N 引用该行第 N 个产物。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2352,6 +2578,12 @@
                 "width": {
                   "type": "number",
                   "description": "结构的线宽（磅），0.1–12，可选"
+                },
+                "bond_length": {
+                  "type": "number",
+                  "minimum": 2,
+                  "maximum": 144,
+                  "description": "结构键长，单位 pt"
                 },
                 "skeleton_check": {
                   "type": "object",
@@ -2517,6 +2749,12 @@
           "gap": {
             "type": "number",
             "description": "分子与箭头之间、分子之间的间距（磅），8–160，默认 12；整组默认值，可在 steps 中逐步覆盖。"
+          },
+          "bond_length": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 144,
+            "description": "结构键长，单位 pt；整组默认值，可在 steps 中逐步覆盖。"
           }
         },
         "required": [
@@ -2667,6 +2905,12 @@
                 "width": {
                   "type": "number",
                   "description": "结构的线宽（磅），0.1–12，可选"
+                },
+                "bond_length": {
+                  "type": "number",
+                  "minimum": 2,
+                  "maximum": 144,
+                  "description": "结构键长，单位 pt"
                 },
                 "skeleton_check": {
                   "type": "object",
@@ -2865,6 +3109,12 @@
           },
           "width": {
             "type": "number"
+          },
+          "bond_length": {
+            "type": "number",
+            "minimum": 2,
+            "maximum": 144,
+            "description": "结构键长，单位 pt"
           }
         },
         "required": [
@@ -3564,6 +3814,262 @@
         },
         "required": [
           "component"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_pdf_pages",
+      "description": "读取本轮附件中的 PDF 页面或图片（pages=[1]），返回原图与文字供核对。页码从1开始，每次最多4页。先查看目录定位合成路线和实验步骤，再分批读取相关页；不能仅凭目录猜结构。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "attachment": {
+            "type": "integer",
+            "description": "本轮附件编号，从1开始"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "minItems": 1,
+            "maxItems": 4
+          }
+        },
+        "required": [
+          "attachment",
+          "pages"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_query_templates",
+      "description": "列出替代基团查询所用模板及连接点数量。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "list_native_tools",
+      "description": "按工具类别或命令关键词查询原生绘图命令。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "render_preview",
+      "description": "离屏导出整页 PNG。指定 path 返回文件路径；省略时返回 data URL。宽高均给时等比居中留白。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "dpi": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1200
+          },
+          "path": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "export_document",
+      "description": "按文档实际页面大小导出矢量 SVG、PDF 或 PNG。path 为绝对路径。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "overwrite": {
+            "type": "boolean"
+          },
+          "dpi": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 1200
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "clean_structure",
+      "description": "按文档默认键长整理文件中的分子。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "clean_structure_3d",
+      "description": "对文件内元素原子调用桌面三维构象整理，写回三维坐标和立体键。缩写须先展开。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "expand_abbreviations",
+      "description": "展开文件中的结构缩写。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "structure_to_format",
+      "description": "读取分子的 SMILES、Molfile、HELM 或系统名称。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "smiles",
+              "mol2000",
+              "mol3000",
+              "helm",
+              "name"
+            ]
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "inspect_stereochemistry",
+      "description": "读取结构中的立体化学标注与位置。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "predict_properties",
+      "description": "预测单分子物性。pressure 单位 kPa。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ph": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 14
+          },
+          "pressure": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "ph"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "predict_nmr",
+      "description": "使用桌面本地预测服务计算单分子核磁共振谱。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "nucleus": {
+            "type": "string",
+            "enum": [
+              "1H",
+              "13C",
+              "19F"
+            ]
+          },
+          "solvent": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "nucleus"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "native_gesture",
+      "description": "按 --native-tools 返回的原生命令在文档坐标绘图。points 使用 --inspect 的相对坐标。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "x": {
+                  "type": "number"
+                },
+                "y": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "x",
+                "y"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "modifiers": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 15
+          }
+        },
+        "required": [
+          "command",
+          "points"
         ],
         "additionalProperties": false
       }

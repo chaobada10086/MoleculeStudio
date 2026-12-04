@@ -21,9 +21,13 @@
 
 namespace ole {
 
-static const CLSID kDocClsid = {0xC000BC8C,0x8C39,0x4722,{0xB9,0x3C,0xD4,0x0D,0x33,0x19,0xE7,0xB5}};
-static const wchar_t kProgId[] = L"MoleculeStudio.Document.1";
-static const wchar_t kProgIdVerInd[] = L"MoleculeStudio.Document";
+// Packaged previews declare their class in the MSIX manifest. Give the loose
+// desktop distribution its own stable identity so Word can activate that build.
+static const CLSID kPackagedDocClsid={0xC000BC8C,0x8C39,0x4722,{0xB9,0x3C,0xD4,0x0D,0x33,0x19,0xE7,0xB5}};
+static const CLSID kDesktopDocClsid={0x596632CA,0x3D9F,0x49FA,{0xAE,0xB5,0x18,0xB0,0x15,0x2D,0xAD,0xE7}};
+static const CLSID& kDocClsid=apppaths::packaged()?kPackagedDocClsid:kDesktopDocClsid;
+static const wchar_t* const kProgId=apppaths::packaged()?L"MoleculeStudio.Document.1":L"MoleculeStudio.DesktopDocument.1";
+static const wchar_t* const kProgIdVerInd=apppaths::packaged()?L"MoleculeStudio.Document":L"MoleculeStudio.DesktopDocument";
 static const wchar_t kUserType[] = L"Molecule Studio 2D Structure";
 static const wchar_t kNativeFormat[] = L"MoleculeStudio.DocumentSelection.v2";
 static const wchar_t kCdxmlFormat[] = L"ChemDraw XML";
@@ -89,6 +93,7 @@ inline bool registerServer(const std::wstring& exe,bool unregister){
     ok=setReg(root,clsid+L"\\DefaultIcon",nullptr,icon)&&ok;
     ok=setReg(root,clsid+L"\\InprocHandler32",nullptr,L"ole32.dll")&&ok;
     ok=setReg(root,clsid+L"\\Insertable",nullptr,L"")&&ok;
+    ok=setReg(root,clsid+L"\\MiscStatus\\1",nullptr,std::to_wstring(OLEMISC_SETCLIENTSITEFIRST|OLEMISC_CANTLINKINSIDE|OLEMISC_RECOMPOSEONRESIZE))&&ok;
     ok=setReg(root,clsid+L"\\LocalServer32",nullptr,server)&&ok;
     // COM passes this named value as CreateProcess's application name. An old
     // value overrides the executable in the command line even after an update.
@@ -127,11 +132,11 @@ inline bool ensureRegistered(){
 }
 
 // ---------------------------------------------------------------- helpers
-inline std::string readContents(IStorage* stg){
+inline std::string readContents(IStorage* stg,const wchar_t* name=kContentsStream){
     std::string data;
     if(!stg)return data;
     IStream* s=nullptr;
-    if(FAILED(stg->OpenStream(kContentsStream,0,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&s)))return data;
+    if(FAILED(stg->OpenStream(name,0,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&s)))return data;
     STATSTG stat={};s->Stat(&stat,STATFLAG_DEFAULT);
     if(stat.cbSize.QuadPart>0&&stat.cbSize.QuadPart<(1ull<<30)){
         data.resize((size_t)stat.cbSize.QuadPart);
@@ -397,7 +402,7 @@ class DocumentObject : public IOleObject, public IDataObject, public IPersistSto
         // ChemDraw's WriteTo(IStorage*) writes only CompObj + CONTENTS; the
         // container/OLE owns the \1Ole stream. Match that exactly.
         if(!m_userType.empty())WriteFmtUserTypeStg(stg,m_cfNative,const_cast<LPOLESTR>(m_userType.c_str()));
-        if(!writeContents(stg,m_contents))return STG_E_ACCESSDENIED;
+        if(!writeStreamChunked(stg,L"MoleculeStudio.Document.v1",m_contents.data(),m_contents.size())||!writeContents(stg,m_contents))return STG_E_ACCESSDENIED;
         // The container asks the server for CF_ENHMETAFILE before it calls
         // SetExtent, so the extent must travel inside the object storage too.
         {IStream* s=nullptr;if(SUCCEEDED(stg->CreateStream(L"MSXT",STGM_CREATE|STGM_WRITE|STGM_SHARE_EXCLUSIVE,0,0,&s))&&s){SIZEL sz=m_extent;ULONG written=0;s->Write(&sz,sizeof(sz),&written);s->Release();}}
@@ -593,12 +598,12 @@ public:
     STDMETHODIMP GetClassID(CLSID* id)override{if(!id)return E_POINTER;*id=kDocClsid;return S_OK;}
     STDMETHODIMP IsDirty()override{collectFromHost();return m_dirty?S_OK:S_FALSE;}
     STDMETHODIMP InitNew(IStorage* stg)override{
-        useStorage(stg);m_contents.clear();m_dirty=true;m_closed=false;dropCache();
+        useStorage(stg);if(!m_preview)m_preview=previewFactory();m_contents.clear();m_dirty=true;m_closed=false;dropCache();
         logf("IPersistStorage::InitNew");
         return S_OK;
     }
     STDMETHODIMP Load(IStorage* stg)override{
-        useStorage(stg);m_contents=readContents(stg);m_dirty=false;dropCache();
+        useStorage(stg);m_contents=readContents(stg,L"MoleculeStudio.Document.v1");if(m_contents.empty())m_contents=readContents(stg);m_dirty=false;dropCache();
         {IStream* s=nullptr;if(SUCCEEDED(stg->OpenStream(L"MSXT",0,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&s))&&s){SIZEL sz={};ULONG read=0;if(SUCCEEDED(s->Read(&sz,sizeof(sz),&read))&&read==sizeof(sz)&&sz.cx>0&&sz.cy>0)m_extent=sz;s->Release();}}
         m_legacyPresentation=true;
         {IStream* stream=nullptr;if(SUCCEEDED(stg->OpenStream(L"MSPV",0,STGM_READ|STGM_SHARE_EXCLUSIVE,0,&stream))&&stream){DWORD version=0;ULONG got=0;stream->Read(&version,sizeof(version),&got);stream->Release();if(got==sizeof(version)&&version>=2)m_legacyPresentation=false;}}
@@ -978,7 +983,7 @@ public:
 
 inline HRESULT registerClassObject(DWORD* cookie){
     ClassFactory* factory=new ClassFactory();
-    HRESULT hr=CoRegisterClassObject(kDocClsid,factory,CLSCTX_LOCAL_SERVER,REGCLS_SINGLEUSE,cookie);
+    HRESULT hr=CoRegisterClassObject(kDocClsid,factory,CLSCTX_LOCAL_SERVER,REGCLS_SINGLEUSE|REGCLS_SUSPENDED,cookie);
     factory->Release();
     logf("CoRegisterClassObject clsid=%ls hr=0x%08lx cookie=%lu",guidText(kDocClsid).c_str(),(unsigned long)hr,(unsigned long)(cookie?*cookie:0));
     return hr;

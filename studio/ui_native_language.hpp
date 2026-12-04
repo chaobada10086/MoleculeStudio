@@ -1,5 +1,6 @@
 #pragma once
 #include "ui_language.hpp"
+#include "window_icons.hpp"
 #include <commctrl.h>
 #include <vector>
 #include <map>
@@ -26,10 +27,51 @@ inline BOOL setWindowText(HWND h,LPCWSTR value){
     if(!refreshing()){controls()[h].caption=value;track(h);}auto text=tr(value);return ::SetWindowTextW(h,text.c_str());
 }
 inline BOOL setDlgItemText(HWND h,int id,LPCWSTR text){return setWindowText(GetDlgItem(h,id),text);}
+using ButtonStyler=void(*)(HWND);
+inline ButtonStyler& buttonStyler(){static ButtonStyler value=nullptr;return value;}
+// Apply to this UI thread's owned, captioned dialogs only, on their first activation.
+inline LRESULT CALLBACK prepareDialog(int code,WPARAM w,LPARAM l){
+    if(code==HCBT_ACTIVATE){
+        HWND h=reinterpret_cast<HWND>(w),owner=GetWindow(h,GW_OWNER);
+        DWORD style=DWORD(GetWindowLongPtrW(h,GWL_STYLE));
+        auto cls=className(h);
+        bool resource=cls==L"#32770";
+        if(owner&&!(style&WS_CHILD)&&(style&WS_CAPTION)==WS_CAPTION
+            &&(resource||cls.find(L"MoleculeStudio")==0)&&!GetPropW(h,L"MoleculeStudioDialogReady")){
+            SetPropW(h,L"MoleculeStudioDialogReady",HANDLE(1));
+            RECT r;MONITORINFO mi={sizeof(mi)};
+            if(GetWindowRect(h,&r)&&GetMonitorInfoW(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST),&mi)){
+                const RECT work=mi.rcWork;
+                int x=work.left+std::max(0L,(work.right-work.left-r.right+r.left)/2);
+                int y=work.top+std::max(0L,(work.bottom-work.top-r.bottom+r.top)/2);
+                SetWindowPos(h,nullptr,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
+            }
+            if(resource&&GetWindowLongPtrW(h,GWLP_HINSTANCE)==LONG_PTR(GetModuleHandleW(nullptr))){
+                studio_icons::attach(h);
+                EnumChildWindows(h,[](HWND child,LPARAM)->BOOL{
+                    auto cls=className(child);
+                    if(cls==L"Button"&&buttonStyler())buttonStyler()(child);
+                    if((cls==L"Static"||cls==L"Button")&&!protectedText(child)&&!controls().count(child)){
+                        wchar_t caption[2048]={};GetWindowTextW(child,caption,2048);
+                        if(caption[0]&&hasHan(caption))setWindowText(child,caption);
+                    }
+                    return TRUE;
+                },0);
+            }
+        }
+    }
+    return CallNextHookEx(nullptr,code,w,l);
+}
+struct DialogHook{
+    HHOOK handle=SetWindowsHookExW(WH_CBT,prepareDialog,nullptr,GetCurrentThreadId());
+    ~DialogHook(){if(handle)UnhookWindowsHookEx(handle);}
+};
 inline HWND createWindowEx(DWORD ex,LPCWSTR cls,LPCWSTR title,DWORD style,int x,int y,int width,int height,HWND owner,HMENU menu,HINSTANCE instance,LPVOID data){
     bool input=cls&&ULONG_PTR(cls)>65535&&(wcscmp(cls,L"EDIT")==0||wcsstr(cls,L"RichEdit")||wcsstr(cls,L"RICHEDIT"));
     auto text=title&&!input?tr(title):std::wstring(title?title:L"");
     auto h=::CreateWindowExW(ex,cls,title?text.c_str():nullptr,style,x,y,width,height,owner,menu,instance,data);
+    if(h&&!(style&WS_CHILD)&&(style&WS_CAPTION)==WS_CAPTION)studio_icons::attach(h);
+    if(h&&cls&&ULONG_PTR(cls)>65535&&_wcsicmp(cls,L"BUTTON")==0&&buttonStyler())buttonStyler()(h);
     if(h&&!input&&title&&className(h)!=L"MoleculeStudioShell"&&className(h)!=L"MoleculeStudioTabs"){controls()[h].caption=title;track(h);}return h;
 }
 inline HWND createWindow(DWORD exDummy,LPCWSTR cls,LPCWSTR title,DWORD style,int x,int y,int width,int height,HWND owner,HMENU menu,HINSTANCE instance,LPVOID data)=delete;

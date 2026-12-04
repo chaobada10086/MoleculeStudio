@@ -35,6 +35,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <usp10.h>
+#include <algorithm>
 #endif
 
 #include <cmath>
@@ -210,6 +212,95 @@ public:
         }
         // Bound uncommon pairs; the per-font table remains reusable.
         if(ctx->pairCache.size()>=8192)ctx->pairCache.clear();ctx->pairCache.emplace(pair,result);return result;
+    }
+
+    // Itemize the complete line so that embedded Latin commands, digits and
+    // punctuation keep their Unicode order alongside Arabic or Devanagari.
+    bool shapeLine(const std::vector<uint32_t>& text,const std::vector<FontSpec>& fonts,
+                   std::vector<size_t>& visual,std::vector<Glyph>& glyphs) {
+        if(text.empty() || text.size()>16000 || text.size()!=fonts.size())return false;
+        std::wstring utf16; std::vector<size_t> owner;
+        for(size_t i=0;i<text.size();++i){
+            const auto cp=text[i];
+            if(cp<0x10000)utf16.push_back(wchar_t(cp));
+            else { utf16.push_back(wchar_t(0xd800+((cp-0x10000)>>10))); owner.push_back(i);
+                   utf16.push_back(wchar_t(0xdc00+((cp-0x10000)&1023))); }
+            owner.push_back(i);
+        }
+        SCRIPT_CONTROL control={};
+        SCRIPT_STATE state={};
+        for(auto cp:text){
+            if((cp>=0x600&&cp<=0x8ff)){state.uBidiLevel=1;break;}
+            if((cp>='A'&&cp<='Z')||(cp>='a'&&cp<='z')||(cp>=0x900&&cp<=0x97f))break;
+        }
+        std::vector<SCRIPT_ITEM> items(utf16.size()+2);
+        int itemCount=0;
+        if(FAILED(ScriptItemize(utf16.data(),int(utf16.size()),int(items.size()-1),&control,&state,items.data(),&itemCount)))return false;
+        struct Span {int first,last;SCRIPT_ANALYSIS analysis;};
+        std::vector<Span> spans; std::vector<BYTE> levels;
+        for(int i=0;i<itemCount;++i){
+            for(int a=items[i].iCharPos;a<items[i+1].iCharPos;){
+                int b=a+1;while(b<items[i+1].iCharPos&&fonts[owner[a]]==fonts[owner[b]])++b;
+                spans.push_back({a,b,items[i].a});levels.push_back(BYTE(items[i].a.s.uBidiLevel));a=b;
+            }
+        }
+        std::vector<int> order(spans.size());
+        if(FAILED(ScriptLayout(int(spans.size()),levels.data(),order.data(),nullptr)))return false;
+        glyphs.assign(text.size(),Glyph());visual.clear();
+        for(int which:order){
+            Span span=spans[which];const int count=span.last-span.first;
+            const FontSpec& font=fonts[owner[span.first]];
+            DeviceContext* ctx=contextFor(font.family,font.bold,font.italic);
+            if(!ctx)return false;
+            const int capacity=count*3+32;
+            std::vector<WORD> indices(capacity),clusters(count);
+            std::vector<SCRIPT_VISATTR> attr(capacity);
+            int used=0;
+            struct Cache {SCRIPT_CACHE value=nullptr;~Cache(){ScriptFreeCache(&value);}} cache;
+            auto shape=[&](){return ScriptShape(ctx->dc,&cache.value,utf16.data()+span.first,count,capacity,
+                &span.analysis,indices.data(),clusters.data(),attr.data(),&used);};
+            auto hr=shape();
+            if(hr==USP_E_SCRIPT_NOT_IN_FONT){
+                ScriptFreeCache(&cache.value);
+                ctx=contextFor(text[owner[span.first]]>=0x900&&text[owner[span.first]]<=0x97f?"Nirmala UI":"Segoe UI",font.bold,font.italic);
+                if(!ctx)return false;
+                hr=shape();
+            }
+            if(FAILED(hr)||used<=0)return false;
+            std::vector<int> advances(used);std::vector<GOFFSET> offsets(used);ABC abc={};
+            if(FAILED(ScriptPlace(ctx->dc,&cache.value,indices.data(),used,attr.data(),&span.analysis,advances.data(),offsets.data(),&abc)))return false;
+            std::map<int,std::vector<size_t>> members;
+            for(int c=0;c<count;++c){
+                if(c&&owner[span.first+c]==owner[span.first+c-1])continue;
+                if(clusters[c]>=used)return false;
+                members[clusters[c]].push_back(owner[span.first+c]);
+            }
+            for(auto cluster=members.begin();cluster!=members.end();++cluster){
+                auto next=std::next(cluster);int end=next==members.end()?used:next->first;
+                auto& chars=cluster->second;
+                if(span.analysis.fRTL)std::reverse(chars.begin(),chars.end());
+                visual.insert(visual.end(),chars.begin(),chars.end());
+                Glyph& target=glyphs[chars.front()];
+                double pen=0;
+                for(int g=cluster->first;g<end;++g){
+                    Glyph outlineGlyph;
+                    if(!outline(ctx,indices[g],&outlineGlyph))return false;
+                    const double x=pen+double(offsets[g].du)/kEmUnits,y=double(offsets[g].dv)/kEmUnits;
+                    for(auto& contour:outlineGlyph.contours){
+                        for(auto& p:contour){p[0]+=float(x);p[1]+=float(y);}
+                        target.contours.push_back(std::move(contour));
+                    }
+                    if(outlineGlyph.hasInk){
+                        double l=x+outlineGlyph.x0,r=x+outlineGlyph.x1,b=y+outlineGlyph.y0,t=y+outlineGlyph.y1;
+                        if(!target.hasInk){target.x0=l;target.x1=r;target.y0=b;target.y1=t;target.hasInk=true;}
+                        else{target.x0=std::min(target.x0,l);target.x1=std::max(target.x1,r);target.y0=std::min(target.y0,b);target.y1=std::max(target.y1,t);}
+                    }
+                    pen+=double(advances[g])/kEmUnits;
+                }
+                for(auto c:chars)glyphs[c].advance=pen/chars.size();
+            }
+        }
+        return visual.size()==text.size();
     }
 
     size_t sampleCount() const { return samples_; }
@@ -434,6 +525,14 @@ GdiProvider* g_lastProvider = 0;
 #endif // _WIN32
 
 } // namespace
+
+#ifdef _WIN32
+bool shapeStudioScriptLine(GlyphProvider* provider,const std::vector<uint32_t>& text,
+        const std::vector<FontSpec>& fonts,std::vector<size_t>& visual,std::vector<Glyph>& glyphs){
+    auto gdi=dynamic_cast<GdiProvider*>(provider);
+    return gdi&&gdi->shapeLine(text,fonts,visual,glyphs);
+}
+#endif
 
 bool gdiGlyphProviderAvailable() {
 #ifdef _WIN32

@@ -1,55 +1,18 @@
 {
-  "schema": 2,
-  "min_installer_protocol": 2,
+  "schema": 3,
+  "min_installer_protocol": 3,
   "channel": "stable",
-  "release": "v1.0.7.0",
-  "generated_utc": "2026-11-30T00:58:57.282472+00:00",
+  "release": "v1.1.0.0",
   "components": [
     {
       "id": "Core",
-      "version": "1.0.7.0",
-      "name": "MoleculeStudio-v1.0.7.0-Core-win64.zip",
-      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.0.7.0/MoleculeStudio-v1.0.7.0-Core-win64.zip",
-      "sha256": "18c023798f895781d4412e92c3051198f62397f9bfd8e393bc496489426e1387",
-      "bytes": 1079709180,
+      "display_name": "MoleculeStudio 完整版",
+      "name": "MoleculeStudio-1.1.0.0-win64.zip",
+      "version": "1.1.0.0",
+      "bytes": 912698680,
+      "sha256": "86e6c3b88ddba3776fbb7da075f2f53265c2ee9ff2cc94c1d918b0f14ce2adf7",
       "requires": [],
-      "requires_core_version": null
-    },
-    {
-      "id": "AIBasic",
-      "version": "1.0.7.0",
-      "name": "MoleculeStudio-v1.0.7.0-AIBasic-addon-win64.zip",
-      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.0.7.0/MoleculeStudio-v1.0.7.0-AIBasic-addon-win64.zip",
-      "sha256": "a9676acfe7bacd460511bbf18961c66f41a455de2167628b199d586caa50fd63",
-      "bytes": 2728537,
-      "requires": [
-        "Core"
-      ],
-      "requires_core_version": "1.0.7.0"
-    },
-    {
-      "id": "AIAdvanced",
-      "version": "1.0.7.0",
-      "name": "MoleculeStudio-v1.0.7.0-AIAdvanced-addon-win64.zip",
-      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.0.7.0/MoleculeStudio-v1.0.7.0-AIAdvanced-addon-win64.zip",
-      "sha256": "edbe523c74d4f75082761506a30135a1f3500dd7b919e4aa53832e7ba2d259dc",
-      "bytes": 808220699,
-      "requires": [
-        "AIBasic"
-      ],
-      "requires_core_version": "1.0.7.0"
-    },
-    {
-      "id": "OCSR",
-      "version": "1.0.7.0",
-      "name": "MoleculeStudio-v1.0.7.0-OCSR-addon-win64.zip",
-      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.0.7.0/MoleculeStudio-v1.0.7.0-OCSR-addon-win64.zip",
-      "sha256": "06df0f7e19e39a9d76c8268c731c1ac28c0ca38d7fa31f58d3a949232eb85532",
-      "bytes": 736036436,
-      "requires": [
-        "Core"
-      ],
-      "requires_core_version": "1.0.7.0"
+      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.0.0/MoleculeStudio-1.1.0.0-win64.zip"
     }
   ]
 }

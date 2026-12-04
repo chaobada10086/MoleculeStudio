@@ -15,9 +15,17 @@ void App::textWrapCheck(const std::string& dir){
     }
     {
         Session sample;ObjectId atom,id;sample.doc.addAtom(Vec2(),6,&atom);
-        const std::string name="(2R,3S)-tetrahydroxycyclohexane carboxylic acid";
+        const std::string shortName="(2R,3S)-" + std::string(92,'a');
         const double limit=1.2*68;
-        require(studioNaming::createCaption(sample.doc,name,Vec2(),{{ObjectKind::Atom,atom}},&id,limit,&sample.glyphs).ok(),"create bounded naming caption");
+        const std::vector<ObjectRef> refs={{ObjectKind::Atom,atom}};
+        require(studioNaming::createCaption(sample.doc,shortName,Vec2(),refs,&id,limit,&sample.glyphs).ok(),"create 100-character naming caption");
+        require(!sample.doc.extensions({ObjectKind::Text,id}).findValue("studio.text.width")&&
+            sample.doc.texts().alive(id)->size==12&&sample.doc.plainText(id)==shortName,"100-character name stays full-size and unwrapped");
+        std::string name;
+        for(int i=0;i<11;++i)name+="cyclohex ";
+        name+="ol";
+        require(name.size()==101,"long name crosses the threshold by one");
+        require(studioNaming::createCaption(sample.doc,name,Vec2(),refs,&id,limit,&sample.glyphs).ok(),"create bounded naming caption");
         auto box=sample.doc.extensions({ObjectKind::Text,id}).findValue("studio.text.width");
         require(box&&std::abs(std::atof(box->c_str())-limit)<1e-6&&sample.doc.plainText(id)==name,"name remains editable without added breaks");
         text::LayoutOptions opts;opts.defaultSize=sample.doc.texts().alive(id)->size;opts.widthLimit=limit;

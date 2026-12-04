@@ -67,10 +67,12 @@ std::string App::aiContext(){
     {auto refs=aiobjects::all(s.doc);std::set<ObjectRef> live(refs.begin(),refs.end());s.selected.erase(std::remove_if(s.selected.begin(),s.selected.end(),[&](ObjectRef ref){return !live.count(ref);}),s.selected.end());}
     aiDocument=s.doc.id();aiDocumentDigest=s.doc.digest();aiSelection=s.selected;aiOrigin=s.view().center;aiWidth=s.graphicsWidth>0?s.graphicsWidth:s.doc.defaultLineWidth();aiColor=s.graphicsColor;
     if(!s.selected.empty()){auto bounds=studioio::selectionBounds(s);if(!bounds.empty())aiOrigin=Vec2((bounds.min.x+bounds.max.x)*.5,bounds.max.y+45);}
+    if(aiFileCoordinates){auto page=studioio::Page::get(s.doc);aiOrigin=Vec2(page.x,page.y);}
     tinyxml2::XMLDocument xml;auto root=xml.NewElement("request");xml.InsertEndChild(root);aiAttachPlugin(xml,root);auto context=xml.NewElement("context");root->InsertEndChild(context);
     context->SetAttribute("application_version","0.95");context->SetAttribute("ai_tools_revision","2026-11-18");context->SetAttribute("native_ring_variants",112);context->SetAttribute("text_size",s.doc.defaultTextSize());
     context->SetAttribute("selected",int(aiSelection.size()));context->SetAttribute("font",s.doc.defaultFont().c_str());context->SetAttribute("bond_length",s.doc.defaultBondLength());context->SetAttribute("line_width",aiWidth>0?aiWidth:s.doc.defaultLineWidth());context->SetAttribute("color",aiobjects::hexColor(aiColor).c_str());context->SetAttribute("atoms",int(s.doc.stats().aliveAtoms));context->SetAttribute("bonds",int(s.doc.stats().aliveBonds));
     auto page=studioio::Page::get(s.doc);
+    context->SetAttribute("coordinate_system",aiFileCoordinates?"cdxml-page-pt":"insertion-relative-pt");
     context->SetAttribute("page_width_mm",page.width*25.4/72);
     context->SetAttribute("page_height_mm",page.height*25.4/72);
     context->SetAttribute("page_across",page.across);
@@ -154,10 +156,10 @@ std::string App::applyAI(const std::string& bytes){
     tinyxml2::XMLDocument xml;if(xml.Parse(bytes.c_str())!=tinyxml2::XML_SUCCESS||!xml.RootElement()||std::string(xml.RootElement()->Name())!="result"||!xml.RootElement()->BoolAttribute("ok"))throw std::runtime_error("AI 结果无效");
     auto actions=xml.RootElement()->FirstChildElement("actions");if(!actions||!actions->FirstChildElement())return "";
     auto originalPage=studioio::Page::get(s.doc);
-    const Vec2 planOrigin=actions->FirstChildElement("catalytic_cycle")&&actions->FirstChildElement("page")&&s.all().empty()?Vec2(originalPage.x+24,originalPage.y+24):aiOrigin;
+    const Vec2 planOrigin=!aiFileCoordinates&&actions->FirstChildElement("catalytic_cycle")&&actions->FirstChildElement("page")&&s.all().empty()?Vec2(originalPage.x+24,originalPage.y+24):aiOrigin;
     if(s.doc.id()!=aiDocument||s.doc.digest()!=aiDocumentDigest)throw std::runtime_error("等待期间文档已更改，本轮绘图未应用。请按当前文档重新发送。");
     struct CycleBranch {int edge;std::string role,label,partnerRef;Vec2 pos;};
-    struct Operation {CaptionSpanEdit span;std::vector<TextRun> textRuns;bool centered=false;std::map<int,CatalyticMetal> metals;std::vector<CycleBranch> branches;std::string kind,style,text,handle,font,sourceRef,targetRef;int arrowStyle=0,graphValue=0;bool keepLossStructures=false,circled=false,clockwise=true;bool sourcePalette=false;double radiusX=85,radiusY=65;aiobjects::Selector selector;std::vector<Vec2> points;std::vector<uint8_t> kinds;Vec2 from,to;double angle=0,factor=1,gap=30,bend=.35,head=3.2;bool route=true,fishhook=false;bool closed=false,filled=false,bold=false,italic=false,hasBold=false,hasItalic=false,hasText=false;uint32_t fill=0;double width=0,size=10;uint32_t color=0;bool setWidth=false,setColor=false;std::shared_ptr<Session> molecule;double pageWidth=0,pageHeight=0;int pageAcross=1,pageDown=1;};std::vector<Operation> plan;
+    struct Operation {std::vector<std::string> queryTemplates;std::vector<std::vector<std::string>> cells;int tableRow=0,tableCol=0;double cellWidth=72,cellHeight=22,yaw=0,pitch=0;CaptionSpanEdit span;std::vector<TextRun> textRuns;bool centered=false;std::map<int,CatalyticMetal> metals;std::vector<CycleBranch> branches;std::string kind,style,text,handle,font,sourceRef,targetRef;int arrowStyle=0,graphValue=0;bool keepLossStructures=false,circled=false,clockwise=true;bool sourcePalette=false;double radiusX=85,radiusY=65;aiobjects::Selector selector;std::vector<Vec2> points;std::vector<uint8_t> kinds;Vec2 from,to;double angle=0,factor=1,gap=30,bend=.35,head=3.2;bool route=true,fishhook=false;bool hasDash=false,hasClosed=false,dashed=false,closed=false,filled=false,bold=false,italic=false,hasBold=false,hasItalic=false,hasText=false;uint32_t gradient=0,fill=0;double width=0,size=10;uint32_t color=0;bool setWidth=false,setColor=false;std::shared_ptr<Session> molecule;double pageWidth=0,pageHeight=0;int pageAcross=1,pageDown=1;};std::vector<Operation> plan;
     auto scalar=[](const tinyxml2::XMLElement* e,const char* key,double fallback,double low,double high){auto value=e->Attribute(key);if(!value)return fallback;char* end=0;double n=std::strtod(value,&end);if(end==value||!end||*end||!std::isfinite(n)||n<low||n>high){std::ostringstream error;error<<"AI 数值参数无效："<<e->Name()<<"."<<key<<"="<<value<<"（允许范围 "<<low<<" 至 "<<high<<"）";throw std::runtime_error(error.str());}return n;};
     for(auto e=actions->FirstChildElement();e;e=e->NextSiblingElement()){
         Operation p;p.kind=e->Name();p.selector=aiobjects::selector(e);if(auto handle=e->Attribute("handle"))p.handle=handle;if(p.handle.size()>50)throw std::runtime_error("AI 对象句柄过长");p.width=aiWidth;p.color=aiColor;p.setWidth=e->Attribute("width")!=nullptr;p.setColor=e->Attribute("color")!=nullptr;
@@ -171,8 +173,33 @@ std::string App::applyAI(const std::string& bytes){
             auto& d=p.molecule->doc;
             for(auto ref:p.molecule->all()){auto ink=static_cast<const Document&>(d).extensions(ref).findValue("studio.color");if(ink&&*ink!="255"){p.sourcePalette=true;break;}}
             if(!d.atoms().size()||d.atoms().size()>400||d.texts().size()||d.arrows().size()||d.paths().size()||d.symbols().size()||d.bioShapes().size()||d.orbitals().size()||d.tables().size()||d.brackets().size())throw std::runtime_error("AI 分子数据含有不支持的对象或超过原子数上限");
-            Box bounds;for(const auto& a:d.atoms().records())if(a.isAlive())bounds.add(a.position);Vec2 center=(bounds.min+bounds.max)*.5;double factor=s.doc.defaultBondLength()/std::max(.1,d.defaultBondLength());
+            Box bounds;for(const auto& a:d.atoms().records())if(a.isAlive())bounds.add(a.position);Vec2 center=(bounds.min+bounds.max)*.5;double factor=scalar(e,"bond_length",s.doc.defaultBondLength(),2,144)/std::max(.1,d.defaultBondLength());
             for(const auto& a:d.atoms().records())if(a.isAlive())d.setAtomPosition(a.id,p.from+(a.position-center)*factor);
+        }else if(p.kind=="set_structure_query"){
+            p.style=e->Attribute("mode")?e->Attribute("mode"):"";p.graphValue=e->IntAttribute("value",-1);
+            p.text=e->Attribute("name")?e->Attribute("name"):"";
+            for(auto node=e->FirstChildElement("option");node;node=node->NextSiblingElement("option")){
+                if(!node->Attribute("id")||p.queryTemplates.size()>=128)throw std::runtime_error("无效的查询模板");
+                p.queryTemplates.push_back(node->Attribute("id"));
+            }
+        }else if(p.kind=="tilt_structure"){
+            p.yaw=scalar(e,"yaw",0,-360,360)*3.141592653589793/180;
+            p.pitch=scalar(e,"pitch",0,-360,360)*3.141592653589793/180;
+        }else if(p.kind=="write_table"){
+            if(e->Attribute("align"))p.style=e->Attribute("align");
+            p.hasBold=e->Attribute("bold");p.bold=e->BoolAttribute("bold");
+            p.size=scalar(e,"size",s.doc.defaultTextSize(),4,96);p.tableRow=int(scalar(e,"row",1,1,65535))-1;p.tableCol=int(scalar(e,"column",1,1,65535))-1;
+            p.cellWidth=scalar(e,"cell_width",72,4,4096);p.cellHeight=scalar(e,"cell_height",22,4,4096);
+            if(e->Attribute("target"))p.targetRef=e->Attribute("target");
+            for(auto row=e->FirstChildElement("row");row;row=row->NextSiblingElement("row")){
+                p.cells.emplace_back();
+                for(auto cell=row->FirstChildElement("cell");cell;cell=cell->NextSiblingElement("cell")){
+                    p.cells.back().push_back(cell->GetText()?cell->GetText():"");
+                    if(p.cells.back().size()>64)throw std::runtime_error("表格列数超限");
+                }
+                if(p.cells.size()>64||p.cells.back().empty())throw std::runtime_error("表格行无效");
+            }
+            if(p.cells.empty())throw std::runtime_error("缺少表格内容");
         }else if(p.kind=="graph_edit"){
             p.style=e->Attribute("operation")?e->Attribute("operation"):"";
             if(e->QueryIntAttribute("value",&p.graphValue)!=tinyxml2::XML_SUCCESS||p.selector.refs.empty())
@@ -235,9 +262,14 @@ std::string App::applyAI(const std::string& bytes){
                 std::set<std::string>{"base","nucleophile","nucleophile-neutral","proton"};
             if(!modes.count(p.style)||(p.kind!="mechanism_reagent"&&p.selector.refs.empty()))throw std::runtime_error("机理操作需要有效模式及明确的对象引用");
         }else if(p.kind=="add_text"){
-            p.text=e->GetText()?e->GetText():"";if(p.text.empty()||p.text.size()>8000)throw std::runtime_error("AI 文字为空或过长");p.size=scalar(e,"size",10,4,96);
-        }else if(p.kind=="draw_path"){
-            p.closed=e->BoolAttribute("closed");p.filled=e->Attribute("fill")!=nullptr;if(p.filled){std::string color=e->Attribute("fill");if(color.size()!=7||color[0]!='#'||color.find_first_not_of("0123456789abcdefABCDEF",1)!=std::string::npos)throw std::runtime_error("AI 填充颜色无效");p.fill=(uint32_t(std::strtoul(color.c_str()+1,0,16))<<8)|255;}
+            p.angle=scalar(e,"rotation",0,-360,360);p.text=e->GetText()?e->GetText():"";if(p.text.empty()||p.text.size()>8000)throw std::runtime_error("AI 文字为空或过长");p.size=scalar(e,"size",10,4,96);
+        }else if(p.kind=="draw_path"||p.kind=="edit_curve"){
+            if(const char* v=e->Attribute("gradient_end")){
+                std::string ink(v);
+                if(!e->BoolAttribute("closed")||!e->Attribute("fill")||ink.size()!=7||ink[0]!='#'||ink.find_first_not_of("0123456789abcdefABCDEF",1)!=std::string::npos)throw std::runtime_error("无效的渐变");
+                p.gradient=(uint32_t(std::strtoul(v+1,nullptr,16))<<8)|255;
+            }
+            p.hasDash=e->Attribute("dashed");p.hasClosed=e->Attribute("closed");p.dashed=e->BoolAttribute("dashed");p.closed=e->BoolAttribute("closed");p.filled=e->Attribute("fill")!=nullptr;if(p.filled){std::string color=e->Attribute("fill");if(color.size()!=7||color[0]!='#'||color.find_first_not_of("0123456789abcdefABCDEF",1)!=std::string::npos)throw std::runtime_error("AI 填充颜色无效");p.fill=(uint32_t(std::strtoul(color.c_str()+1,0,16))<<8)|255;}
             for(auto point=e->FirstChildElement("point");point;point=point->NextSiblingElement("point")){if(p.points.size()>=128)throw std::runtime_error("AI 路径过长");p.kinds.push_back(point->BoolAttribute("control")?1:0);p.points.push_back(aiOrigin+Vec2(scalar(point,"x",0,-200000,200000),scalar(point,"y",0,-200000,200000)));}if(p.points.size()<2)throw std::runtime_error("AI 路径至少需要两个点");
         }else if(p.kind=="style_objects"){
             if(!p.setColor&&!p.setWidth)throw std::runtime_error("未指定对象样式");
@@ -266,7 +298,7 @@ std::string App::applyAI(const std::string& bytes){
         }else if(p.kind=="style_selection"||p.kind=="move_selection"){
             if(aiSelection.empty())throw std::runtime_error("请先选择要修改的对象");if(p.kind=="move_selection")p.from=Vec2(scalar(e,"dx",0,-200000,200000),scalar(e,"dy",0,-200000,200000));else if(!p.setWidth&&!p.setColor)throw std::runtime_error("未指定选中对象的样式");
         }else if(p.kind=="page"){
-            p.pageWidth=scalar(e,"width",0,72,14400);p.pageHeight=scalar(e,"height",0,72,14400);double across=scalar(e,"across",1,1,20),down=scalar(e,"down",1,1,20);
+            p.pageWidth=scalar(e,"width",0,72,14400);p.pageHeight=scalar(e,"height",0,72,14400);double across=scalar(e,"across",1,1,pagedefaults::maxSheetsPerAxis),down=scalar(e,"down",1,1,pagedefaults::maxSheetsPerAxis);
             if(across!=int(across)||down!=int(down))throw std::runtime_error("AI 纸张张数无效");p.pageAcross=int(across);p.pageDown=int(down);
         }else throw std::runtime_error("AI 请求了未开放的绘图操作");
         if(p.kind=="add_text"||p.kind=="edit_text"){
@@ -293,7 +325,7 @@ std::string App::applyAI(const std::string& bytes){
     auto err=s.submit(Command("AI 绘图",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,[plan,selection,inserted,matched,pageChanged,this,aiTarget,centered](CommandContext& c){
         auto fail=[](Error e){return CommandResult::fail(e.code,e.message);};
         try{auto registry=aiobjects::registry(c.document,selection);
-        bool anchored=false;std::vector<ObjectRef> previousCycle;
+        bool anchored=aiFileCoordinates;std::vector<ObjectRef> previousCycle;
         auto exact=[&](const std::string& key,bool allowGuide=false){
             aiobjects::Selector selector;selector.target=key;
             auto refs=aiobjects::resolve(c.document,registry,selector);
@@ -304,6 +336,60 @@ std::string App::applyAI(const std::string& bytes){
         for(const auto& p:plan){Error e;std::vector<ObjectRef> refs;ObjectId id=kInvalidObjectId;
             if(p.kind=="page"){studioio::Page page=studioio::Page::get(c.document);page.width=p.pageWidth;page.height=p.pageHeight;page.across=p.pageAcross;page.down=p.pageDown;if(!page.valid())return CommandResult::fail(ErrorCode::InvalidArgument,"纸张设置无效");page.store(c.document);*pageChanged=true;continue;}
             if(p.kind=="molecule")e=studioio::append(p.molecule->doc,c.document,p.molecule->all(),Vec2(),&refs);
+            else if(p.kind=="set_structure_query"){
+                std::vector<ObjectId> atoms;for(const auto& key:p.selector.refs){auto ref=exact(key);
+                    if(ref.kind!=ObjectKind::Atom)throw std::runtime_error("需要原子引用");
+                    if(std::find(atoms.begin(),atoms.end(),ref.id)==atoms.end())atoms.push_back(ref.id);}
+                aiquery::apply(c,p.style,atoms,p.graphValue,p.text,p.queryTemplates,p.from);*matched+=atoms.size();continue;
+            }
+            else if(p.kind=="tilt_structure"){
+                std::set<ObjectId> ids;Box bounds;
+                for(auto ref:aiobjects::resolve(c.document,registry,p.selector))if(ref.kind==ObjectKind::Atom){
+                    auto point=c.document.atoms().get(ref.id)->position;
+                    if(ids.empty())bounds=Box(point,point);else bounds.add(point);
+                    ids.insert(ref.id);
+                }
+                if(ids.size()<3)throw std::runtime_error("结构透视需要至少三个原子");
+                e=structure_perspective::tilt(c.document,ids,(bounds.min+bounds.max)*.5,p.yaw,p.pitch);
+                if(!e.ok())return fail(e);*matched+=ids.size();continue;
+            }
+            else if(p.kind=="write_table"){
+                if(p.targetRef.empty()){
+                    graphics::TableGrid grid;size_t columns=0;for(const auto& row:p.cells)columns=std::max(columns,row.size());
+                    grid.rowHeights.assign(p.cells.size(),p.cellHeight);grid.columnWidths.assign(columns,p.cellWidth);
+                    grid.frame=Box(p.from,p.from+Vec2(grid.totalWidth(),grid.totalHeight()));
+                    e=graphics::createTable(c.document,grid,&id);if(!e.ok())return fail(e);
+                    refs.emplace_back(ObjectKind::Table,id);
+                }else{
+                    auto chosen=aiobjects::resolve(c.document,registry,p.selector);
+                    if(chosen.size()!=1||chosen.front().kind!=ObjectKind::Table)throw std::runtime_error("表格引用无效");
+                    id=chosen.front().id;++*matched;
+                }
+                for(size_t r=0;r<p.cells.size();++r)for(size_t col=0;col<p.cells[r].size();++col){
+                    e=graphics::setCellText(c.document,id,p.tableRow+r,p.tableCol+col,p.cells[r][col],p.size);
+                    if(!e.ok())return fail(e);
+                }
+                if(p.hasBold||p.setColor||!p.style.empty()){
+                    graphics::TableData grid;bool used=false;
+                    e=graphics::readTable(c.document,id,&grid,&used);if(!e.ok())return fail(e);
+                    for(size_t r=0;r<p.cells.size();++r)for(size_t col=0;col<p.cells[r].size();++col){
+                        auto cell=grid.at(p.tableRow+r,p.tableCol+col);if(!cell||cell->kind!=graphics::CellKind::Text)continue;
+                        auto f=c.document.texts().get(cell->text)->format;
+                        if(p.hasBold){if(p.bold)f.flags|=kBold;else f.flags&=~kBold;}
+                        if(p.setColor)f.colorRGBA=p.color;if(!p.style.empty())f.align=p.style=="right"?2:p.style=="center"?1:0;
+                        e=c.document.setTextFormat(cell->text,f);if(!e.ok())return fail(e);
+                        if(p.hasBold){
+                            auto runs=c.document.runs(cell->text);
+                            for(auto& run:runs)run.flags=p.bold?(run.flags|kBold):(run.flags&~kBold);
+                            e=c.document.setTextRuns(cell->text,runs);if(!e.ok())return fail(e);
+                        }
+                        if(p.setColor){
+                            e=graphic_style::apply(c.document,ObjectRef(ObjectKind::Text,cell->text),0,p.color,false,true);
+                            if(!e.ok())return fail(e);
+                        }
+                    }
+                }
+            }
             else if(p.kind=="graph_edit"){
                 std::vector<ObjectRef> targets;
                 for(const auto& key:p.selector.refs)targets.push_back(exact(key));
@@ -457,7 +543,7 @@ std::string App::applyAI(const std::string& bytes){
                 }
                 refs.emplace_back(ObjectKind::Atom,id);
             }
-            else if(p.kind=="draw_shape"){const char* command=p.style=="line"?"chooseDrawingTool_Line":p.style=="rectangle"?"chooseDrawingTool_Rectangle_Hollow":"chooseDrawingTool_Circle_Hollow";auto preset=graphics::shapePresetByCommand(command);if(!preset)return CommandResult::fail(ErrorCode::InvalidArgument,"未知图形样式");auto params=graphics::resolveShapePreset(preset->presetId,p.from,p.to,c.document.defaultLineWidth());e=graphics::addShape(c.document,params,c.document.defaultLineWidth(),&id);refs.push_back(ObjectRef(ObjectKind::Arrow,id));}
+            else if(p.kind=="draw_shape"){const char* command=p.style=="line"?"chooseDrawingTool_Line":p.style=="rectangle"?"chooseDrawingTool_Rectangle_Hollow":"chooseDrawingTool_Oval_Hollow";auto preset=graphics::shapePresetByCommand(command);if(!preset)return CommandResult::fail(ErrorCode::InvalidArgument,"未知图形样式");auto params=graphics::resolveShapePreset(preset->presetId,p.from,p.to,c.document.defaultLineWidth());e=graphics::addShape(c.document,params,c.document.defaultLineWidth(),&id);refs.push_back(ObjectRef(ObjectKind::Arrow,id));}
             else if(p.kind=="draw_arrow"){const char* command=p.style=="equilibrium"?"chooseArrowTool_Large_Equilibrium":p.style=="retrosynthetic"?"chooseArrowTool_Large_Retrosynthetic":p.style=="both"?"chooseArrowTool_Large_Resonance":"chooseArrowTool_Large_Solid";auto preset=arrows::presetByCommand(command);if(!preset)return CommandResult::fail(ErrorCode::InvalidArgument,"未知箭头样式");auto params=arrows::resolvePreset(p.style=="mechanism"?(p.fishhook?57:49):preset->presetId,p.from,p.to,c.document.defaultLineWidth());if(p.style=="mechanism"){
                 params.family=p.route||std::fabs(p.bend)>1e-9?arrows::ArrowFamily::Arc:arrows::ArrowFamily::Straight;
                 params.sweep=p.route||std::fabs(p.bend)>1e-9?arrows::ArcSweep::Free:arrows::ArcSweep::Straight;
@@ -527,8 +613,17 @@ std::string App::applyAI(const std::string& bytes){
                     }
                 }
             }e=arrows::addArrow(c.document,params,c.document.defaultLineWidth(),&id);refs.push_back(ObjectRef(ObjectKind::Arrow,id));}
-            else if(p.kind=="add_text"){e=c.document.addText(p.from,p.size,p.text,&id);if(e.ok()){TextFormat f;f.fontName=c.document.defaultFont();f.colorRGBA=p.color;f.align=p.centered?1:0;e=c.document.setTextFormat(id,f);if(e.ok()&&!p.textRuns.empty())e=c.document.setTextRuns(id,p.textRuns);}refs.push_back(ObjectRef(ObjectKind::Text,id));}
-            else if(p.kind=="draw_path"){PathRecord path;path.points=p.points;path.pointKind=p.kinds;path.closed=p.closed;path.fillEnabled=p.filled;path.fillRGBA=p.fill;path.style.width=p.width>0?p.width:c.document.defaultLineWidth();path.style.colorRGBA=p.color;e=c.document.addPath(path,&id);refs.push_back(ObjectRef(ObjectKind::Path,id));}
+            else if(p.kind=="add_text"){e=c.document.addText(p.from,p.size,p.text,&id);if(e.ok()){TextFormat f;f.fontName=c.document.defaultFont();f.colorRGBA=p.color;f.align=p.centered?1:0;e=c.document.setTextFormat(id,f);if(e.ok()&&p.angle){auto ref=ObjectRef(ObjectKind::Text,id);c.document.extensions(ref).set("studio.text.RotationAngle",std::to_string(p.angle*65536));c.document.noteTouchedExtensions(ref,false);}if(e.ok()&&!p.textRuns.empty())e=c.document.setTextRuns(id,p.textRuns);}refs.push_back(ObjectRef(ObjectKind::Text,id));}
+            else if(p.kind=="edit_curve"){
+                auto chosen=aiobjects::resolve(c.document,registry,p.selector);
+                if(chosen.size()!=1||chosen.front().kind!=ObjectKind::Path)throw std::runtime_error("请选择一条路径");
+                auto id=chosen.front().id;auto path=c.document.paths().mutableGet(id);
+                if(!path||!path->isAlive())throw std::runtime_error("路径已删除");
+                path->points=p.points;path->pointKind=p.kinds;if(p.hasClosed)path->closed=p.closed;if(p.hasDash)path->style.dash=p.dashed?1:0;
+                if(p.setWidth)path->style.width=p.width;if(p.setColor)path->style.colorRGBA=p.color;
+                if(p.filled){auto& ink=c.document.extensions(ObjectRef(ObjectKind::Path,id));ink.erase("studio.gradient");if(p.gradient)ink.set("studio.gradient",std::to_string(p.gradient));path->fillEnabled=true;path->fillRGBA=p.fill;}c.document.noteTouchedPath(id);++*matched;continue;
+            }
+            else if(p.kind=="draw_path"){PathRecord path;path.points=p.points;path.pointKind=p.kinds;path.closed=p.closed;path.fillEnabled=p.filled;path.fillRGBA=p.fill;path.style.width=p.width>0?p.width:c.document.defaultLineWidth();path.style.dash=p.dashed?1:0;path.style.colorRGBA=p.color;e=c.document.addPath(path,&id);refs.push_back(ObjectRef(ObjectKind::Path,id));if(e.ok()&&p.gradient)c.document.extensions(refs.back()).set("studio.gradient",std::to_string(p.gradient));}
             else if(p.kind=="style_objects"||p.kind=="move_objects"||p.kind=="transform_objects"||p.kind=="delete_objects"||p.kind=="duplicate_objects"||p.kind=="edit_text"){
                 auto chosen=aiobjects::resolve(c.document,registry,p.selector);if(chosen.empty())return CommandResult::fail(ErrorCode::NotFound,"没有找到符合条件的对象，本轮未修改画布");*matched+=chosen.size();
                 if(p.kind=="style_objects"){for(auto ref:chosen){e=graphic_style::apply(c.document,ref,p.width,p.color,p.setWidth,p.setColor);if(!e.ok())break;}}

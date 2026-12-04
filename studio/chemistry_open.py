@@ -87,8 +87,21 @@ def ring_name_stereo(name):
     return result
 
 
-def name_molecule(name):
-    if not name.strip() or len(name) > 6000 or '\n' in name.strip() or '\r' in name.strip():
+def name_or_smiles(value):
+    value = value.strip()
+    if value and len(value) <= 6000 and not any(c.isspace() for c in value):
+        from rdkit import rdBase
+        options = Chem.SmilesParserParams()
+        options.parseName = False
+        with rdBase.BlockLogs():
+            molecule = Chem.MolFromSmiles(value, options)
+        if molecule is not None and molecule.GetNumAtoms():
+            return molecule
+    return name_molecule(value)
+
+
+def name_molecule(name, *, generated=False):
+    if not name.strip() or (not generated and len(name) > 6000) or '\n' in name.strip() or '\r' in name.strip():
         raise ValueError('请输入单个英文系统名称或 OPSIN 支持的常用名称')
     output = java('opsin.jar', ['-osmi'], name.strip() + '\n')
     lines = [line.strip() for line in output.splitlines() if line.strip()]
@@ -388,18 +401,169 @@ def local_reference_name(mol):
     return None
 
 
-def systematic_name(mol):
+def systematic_name_candidates(mol):
+    """Try established names first, then run the pinned NISPO rules without a length ceiling."""
     from nispo import mol_to_iupac
-    name = mol_to_iupac(mol) or local_reference_name(mol)
-    if not name:
-        raise ValueError('本地命名引擎未返回系统名称，参考库中也未找到立体结构完全匹配的记录')
-    try:
-        recovered = name_molecule(name)
-    except ValueError as exc:
-        raise ValueError(f"已生成候选名称 {name}，但无法从名称验证原结构，请核对命名与立体构型") from exc
-    if identity(recovered) != identity(mol):
-        raise ValueError('生成的名称未通过 OPSIN 往返校验，已拒绝插入不一致的名称')
-    return name
+    yield mol_to_iupac(mol)
+    yield local_reference_name(mol)
+
+    from nispo.parent_rules import parent_rules
+    from nispo.naming_context import MoleculeContext
+    from nispo.rule_engine import _prepare_candidates, _select_best_prepared_candidate
+
+    probe = Chem.Mol(mol)
+    rules = parent_rules(Chem)
+    for fallback in (False, True):
+        if fallback:
+            probe.SetProp('_nispo_allow_fragment_substituent_fallback', '1')
+            probe.SetProp('_nispo_enable_retained_partial_hydro_fallback', '1')
+        prepared = _prepare_candidates(probe, Chem, MoleculeContext(probe, Chem),
+                                       rules, max_length=sys.maxsize)
+        if prepared:
+            best = _select_best_prepared_candidate(prepared)
+            yield best
+            yield from (item.output_name for item in prepared)
+
+
+# An absolute stereo prefix belongs to the parent or substituent that follows
+# it. Leave relative descriptors and stereochemistry implied by names intact.
+_ABSOLUTE_STEREO = re.compile(r"\((?:\d*[a-z']*[RSEZrs],)*\d*[a-z']*[RSEZrs]\)-")
+
+
+def _stereo_sites(molecule):
+    """CIP labels keyed by a single atom or the two ends of a double bond."""
+    from rdkit.Chem import rdCIPLabeler
+
+    mol = Chem.Mol(molecule)
+    for item in itertools.chain(mol.GetAtoms(), mol.GetBonds()):
+        if item.HasProp('_CIPCode'):
+            item.ClearProp('_CIPCode')
+    rdCIPLabeler.AssignCIPLabels(mol)
+    sites = {(a.GetIdx(),): a.GetProp('_CIPCode') for a in mol.GetAtoms() if a.HasProp('_CIPCode')}
+    for bond in mol.GetBonds():
+        if bond.HasProp('_CIPCode'):
+            ends = tuple(sorted((bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())))
+            sites[ends] = bond.GetProp('_CIPCode')
+    return sites
+
+
+def _mapped_stereo_sites(source, atom_map):
+    return {tuple(sorted(atom_map[i] for i in site)): code for site, code in _stereo_sites(source).items()}
+
+
+def _name_with_mapped_stereo(mol, base):
+    """Determine which numbered positions each bracketed name can describe."""
+    def locant_order(value):
+        return int(re.match(r'\d+', value)[0]), value
+
+    bare = java('opsin.jar', ['-oextendedsmi'], base + '\n').strip()
+    template = Chem.MolFromSmiles(bare) if bare else None
+    if template is None or template.GetNumAtoms() != mol.GetNumAtoms():
+        return None
+    source_to_template = template.GetSubstructMatch(mol, useChirality=False)
+    if not source_to_template:
+        return None
+    wanted = _mapped_stereo_sites(mol, source_to_template)
+    implicit = _stereo_sites(template)
+    if wanted == implicit:
+        return base
+
+    labels = {}
+    for atom in template.GetAtoms():
+        if atom.HasProp('molFileValue'):
+            for value in atom.GetProp('molFileValue').split(';'):
+                if re.fullmatch(r"\d+[a-z']*", value):
+                    labels[atom.GetIdx()] = value
+                    break
+    locants = {}
+    for site in wanted:
+        numbers = [labels[i] for i in site if i in labels]
+        if numbers:
+            locants[site] = min(numbers, key=locant_order)
+
+    # Probe each scope independently. OPSIN may ignore inapplicable test
+    # descriptors here; only the final strict, whole-molecule parse can pass.
+    trial = {v + ('R' if len(site) == 1 else 'E') for site, v in locants.items()}
+    if not trial:
+        return None
+    prefix = '(' + ','.join(sorted(trial, key=locant_order)) + ')-'
+    scopes = [0] + [match.end() for match in re.finditer(r'[\[(]', base)]
+    queries = [base[:pos] + prefix + base[pos:] for pos in scopes]
+    rows = java('opsin.jar', ['-s', '-oextendedsmi'], '\n'.join(queries) + '\n').splitlines()
+    if len(rows) != len(scopes):
+        return None
+    assignments = {}
+    for pos, row in zip(scopes, rows):
+        test = Chem.MolFromSmiles(row) if row else None
+        if test is None or test.GetNumAtoms() != template.GetNumAtoms():
+            continue
+        mapping = template.GetSubstructMatch(test, useChirality=False)
+        if not mapping:
+            continue
+        for site, observed in _mapped_stereo_sites(test, mapping).items():
+            if site not in locants or observed == implicit.get(site):
+                continue
+            pair = ('R', 'S') if len(site) == 1 else ('E', 'Z')
+            desired = wanted[site]
+            if observed in pair and desired in pair:
+                # A substituent's priority order can change upon attachment.
+                descriptor = pair[0] if observed == desired else pair[1]
+                assignments[site] = pos, locants[site] + descriptor
+
+    if any(site not in assignments and implicit.get(site) != code for site, code in wanted.items()):
+        return None
+    groups = collections.defaultdict(list)
+    for pos, descriptor in assignments.values():
+        groups[pos].append(descriptor)
+    for pos, descriptors in sorted(groups.items(), reverse=True):
+        if len(set(descriptors)) != len(descriptors):
+            return None
+        prefix = '(' + ','.join(sorted(descriptors, key=locant_order)) + ')-'
+        base = base[:pos] + prefix + base[pos:]
+    return base
+
+
+def systematic_name(mol):
+    expected = identity(mol)
+    def connectivity(molecule):
+        copy = Chem.RemoveHs(molecule)
+        Chem.RemoveStereochemistry(copy)
+        return identity(copy)
+
+    expected_graph = connectivity(mol)
+    matched_graph = False
+    repaired_bases = set()
+    tried = set()
+    for name in systematic_name_candidates(mol):
+        if not name or name in tried:
+            continue
+        tried.add(name)
+        try:
+            recovered = name_molecule(name, generated=True)
+        except ValueError:
+            continue
+        if identity(recovered) == expected:
+            return name
+        if connectivity(recovered) != expected_graph:
+            continue
+        matched_graph = True
+        base = _ABSOLUTE_STEREO.sub('', name)
+        if base in repaired_bases:
+            continue
+        repaired_bases.add(base)
+        try:
+            repaired = _name_with_mapped_stereo(mol, base)
+            if repaired and repaired not in tried:
+                tried.add(repaired)
+                if identity(name_molecule(repaired, generated=True)) == expected:
+                    return repaired
+        except ValueError:
+            continue
+    if matched_graph:
+        raise ValueError('候选名称回读后的原子连接与所选结构一致，但立体化学未能完全匹配，无法确认系统名称')
+    if tried:
+        raise ValueError('已生成候选系统名称，但没有一个能通过 OPSIN 回读还原为当前结构（含立体化学）')
+    raise ValueError('本地命名规则未生成候选名称，参考库中也没有完全匹配的结构')
 
 
 def face_site(mol, atom_number, side):
@@ -607,7 +771,11 @@ def predict_ml_nmr(mol, nucleus, solvent=None):
     explicit = Chem.AddHs(Chem.Mol(mol))
     target_count = sum(a.GetAtomicNum()==atom_number for a in explicit.GetAtoms())
     if not target_count: raise ValueError({'1H':'当前结构不含可预测的氢原子', '13C':'当前结构不含碳原子', '19F':'当前结构不含氟原子，无需预测氟谱'}[nucleus])
-    if any(a.GetIsotope() for a in mol.GetAtoms()): raise ValueError('当前模型不支持同位素标记结构')
+    # Preserve isotope identities for observability, and feed the shift model
+    # its supported elemental representation without changing atom indices.
+    isotope_mass={'1H':1,'13C':13,'19F':19}[nucleus]
+    silent={a.GetIdx() for a in explicit.GetAtoms() if a.GetAtomicNum()==atom_number and a.GetIsotope() not in (0,isotope_mass)}
+    for atom in explicit.GetAtoms(): atom.SetIsotope(0)
     if mol.GetNumAtoms()>120: raise ValueError('CSP5 本地预测支持最多 120 个重原子，请缩小选区')
     model = 'CSP5q-'+nucleus
     spec = get_model_spec(nucleus, model_name=model)
@@ -625,6 +793,9 @@ def predict_ml_nmr(mol, nucleus, solvent=None):
     if result.predictions.empty or result.failures: raise ValueError('CSP5 无法预测该结构：'+'; '.join(map(str,result.failures)))
     rows = result.predictions.to_dict('records')
     if len(rows)!=target_count: raise ValueError('模型输出原子数不完整，已拒绝错标')
+    rows=[row for row in rows if int(row['atom_index']) not in silent]
+    target_count-=len(silent)
+    if not rows: raise ValueError('所选结构没有该核种的可观察原子')
     symmetry = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
     per_parent = collections.defaultdict(list)
     seen = set()
@@ -674,9 +845,323 @@ def predict_ml_nmr(mol, nucleus, solvent=None):
     return '\n'.join(records)+'\n'
 
 
-def predict_hnmr(mol): return predict_ml_nmr(mol,'1H')
-def predict_cnmr(mol): return predict_ml_nmr(mol,'13C')
-def predict_fnmr(mol): return predict_ml_nmr(mol,'19F')
+
+def gaussian_cartesian_molecule(source):
+    from rdkit.Chem import rdDetermineBonds
+    sections=re.split(r'\n\s*\n',source.replace('\r','').strip())
+    if len(sections)<3:raise ValueError('Gaussian 文件缺少笛卡尔坐标。')
+    route,title,geometry=sections[:3]
+    rows=geometry.strip().splitlines()
+    charge=int(rows.pop(0).split()[0])
+    atoms=[]
+    for row in rows:
+        fields=row.replace(',',' ').split()
+        if len(fields) not in (4,5):raise ValueError('请选择笛卡尔坐标形式的 Gaussian 输入文件。')
+        sym=fields[0]
+        if sym.isdigit():sym=Chem.GetPeriodicTable().GetElementSymbol(int(sym))
+        xyz=[float(v.replace('D','E')) for v in fields[-3:]]
+        if re.search(r'units\s*=\s*(bohr|au)',route,re.I):xyz=[v*.529177210903 for v in xyz]
+        atoms.append(sym+' '+' '.join(map(str,xyz)))
+    mol=Chem.MolFromXYZBlock(str(len(atoms))+'\n\n'+'\n'.join(atoms)+'\n')
+    if mol is None:raise ValueError('Gaussian 原子坐标无效。')
+    if 'connectivity' not in route.lower():
+        rdDetermineBonds.DetermineBonds(mol,charge=charge)
+        return mol
+    if len(sections)<4:raise ValueError('Gaussian 文件缺少连接表。')
+    editable=Chem.RWMol(mol)
+    orders={1.:Chem.BondType.SINGLE,2.:Chem.BondType.DOUBLE,3.:Chem.BondType.TRIPLE,1.5:Chem.BondType.AROMATIC}
+    for row in sections[3].splitlines():
+        parts=row.split()
+        for i in range(1,len(parts),2):
+            editable.AddBond(int(parts[0])-1,int(parts[i])-1,orders[float(parts[i+1])])
+    mol=editable.GetMol()
+    if charge:rdDetermineBonds.DetermineBondOrders(mol,charge=charge)
+    Chem.SanitizeMol(mol)
+    return mol
+
+
+def import_model(source, ext, planar=False):
+    from rdkit.Chem import rdDetermineBonds
+    import shlex, math, re
+    ext = {'sd':'sdf','ent':'pdb','mdl':'mol','v3k':'mol','v3000':'mol','mcif':'cif','mmcif':'cif','com':'gjf'}.get(ext,ext)
+    if ext in ('mol','sdf'):
+        blocks = source.split('$$$$')
+        mol = None
+        for number, block in enumerate(blocks):
+            if not block.strip(): continue
+            if number: block = block.removeprefix('\n')
+            part = Chem.MolFromMolBlock(block,removeHs=False,strictParsing=False)
+            if part is None: raise ValueError('MOL/SDF 记录无效')
+            mol = Chem.CombineMols(mol,part) if mol else part
+    elif ext=='cml':
+        runtime=str(BASE / 'property_runtime')
+        if runtime not in sys.path:sys.path.insert(0,runtime)
+        from indigo import Indigo
+        reader=Indigo()
+        mol=Chem.MolFromMolBlock(reader.loadMolecule(source).molfile(),removeHs=False)
+    elif ext=='tpl':
+        mol=Chem.MolFromTPLBlock(source)
+    elif ext=='gjf':
+        mol=gaussian_cartesian_molecule(source)
+    elif ext=='mol2':
+        mol=Chem.MolFromMol2Block(source,removeHs=False)
+    elif ext=='pdb':
+        mol=Chem.MolFromPDBBlock(source,removeHs=False)
+    elif ext in ('xyz','cif'):
+        bonds=[]
+        if ext=='cif':
+            # Atomic coordinate loops in small-molecule CIF and PDBx/mmCIF.
+            tokens=[]
+            multiline=False
+            for line in source.splitlines():
+                if line.startswith(';'):
+                    multiline=not multiline
+                    if multiline: tokens.append('?')
+                elif not multiline:
+                    tokens.extend(re.findall(r"""(?:'[^']*'|"[^"]*"|[^\s#]+)""",line.split('#')[0]))
+            def key(x):return x.lower().replace('.','_')
+            def value(x):return float(x.split('(')[0])
+            rows=[];cell={};i=0
+            while i<len(tokens):
+                tag=key(tokens[i]);i+=1
+                if tag.startswith('_cell_') and i<len(tokens):cell[tag]=tokens[i];i+=1
+                if tag!='loop_':continue
+                fields=[]
+                while i<len(tokens) and tokens[i].startswith('_'):fields.append(key(tokens[i]));i+=1
+                while fields and i+len(fields)<=len(tokens) and not tokens[i].lower().startswith(('_','loop_','data_','stop_')):
+                    row=dict(zip(fields,[x.strip(chr(34)+chr(39)) for x in tokens[i:i+len(fields)]]));i+=len(fields)
+                    if '_chem_comp_atom_type_symbol' in row:
+                        atom={'_atom_site_type_symbol':row['_chem_comp_atom_type_symbol'],'_atom_site_label':row['_chem_comp_atom_atom_id'],
+                              '_atom_site_charge':row.get('_chem_comp_atom_charge','0')}
+                        prefix=next((p for p in ('_chem_comp_atom_model_cartn_', '_chem_comp_atom_pdbx_model_cartn_')
+                                     if all(row.get(p+axis+('_ideal' if 'pdbx_' in p else ''),'?') not in ('?','.') for axis in 'xyz')),None)
+                        if prefix:
+                            for axis in 'xyz':atom['_atom_site_cartn_'+axis]=row[prefix+axis+('_ideal' if 'pdbx_' in prefix else '')]
+                            rows.append(atom)
+                    if '_chem_comp_bond_atom_id_1' in row:
+                        bonds.append({'_geom_bond_atom_site_label_1':row['_chem_comp_bond_atom_id_1'],
+                                      '_geom_bond_atom_site_label_2':row['_chem_comp_bond_atom_id_2'],
+                                      '_geom_bond_type':row.get('_chem_comp_bond_value_order','SING')})
+                    if '_atom_site_type_symbol' in row:rows.append(row)
+                    if '_geom_bond_atom_site_label_1' in row:bonds.append(row)
+            lines=[];labels={};charges=[]
+            for row in rows:
+                if row.get('_atom_site_pdbx_pdb_model_num','1')!='1':continue
+                if '_atom_site_cartn_x' in row:
+                    xyz=[value(row['_atom_site_cartn_'+axis]) for axis in 'xyz']
+                else:
+                    a,b,c=[value(cell['_cell_length_'+k]) for k in 'abc']
+                    u,v,g=[math.radians(value(cell['_cell_angle_'+k])) for k in ('alpha','beta','gamma')]
+                    x,y,z=[value(row['_atom_site_fract_'+axis]) for axis in 'xyz']
+                    t=(math.cos(u)-math.cos(v)*math.cos(g))/math.sin(g)
+                    xyz=[a*x+b*y*math.cos(g)+c*z*math.cos(v),b*y*math.sin(g)+c*z*t,c*z*math.sqrt(max(0,1-t*t-math.cos(v)**2))]
+                labels[row.get('_atom_site_label',row.get('_atom_site_label_atom_id',''))]=len(lines)
+                sym=re.match('[A-Za-z]+',row['_atom_site_type_symbol'])[0].title()
+                lines.append(sym+' '+' '.join(map(str,xyz)))
+                charge=row.get('_atom_site_charge',row.get('_atom_site_pdbx_formal_charge','0'))
+                charges.append(0 if charge in ('.','?') else int(float(charge)))
+            source=str(len(lines))+'\n\n'+'\n'.join(lines)+'\n'
+        mol=Chem.MolFromXYZBlock(source)
+        if mol and ext=='cif':
+            for atom,charge in zip(mol.GetAtoms(),charges):atom.SetFormalCharge(charge)
+        if mol and bonds:
+            mol=Chem.RWMol(mol)
+            for row in bonds:
+                a,b=[labels[row['_geom_bond_atom_site_label_'+k]] for k in '12']
+                order={'D':Chem.BondType.DOUBLE,'T':Chem.BondType.TRIPLE,'A':Chem.BondType.AROMATIC}.get(row.get('_geom_bond_type','S')[0].upper(),Chem.BondType.SINGLE)
+                if a!=b and not mol.GetBondBetweenAtoms(a,b):mol.AddBond(a,b,order)
+            mol=mol.GetMol()
+            for a in mol.GetAtoms():a.SetNoImplicit(False)
+            Chem.SanitizeMol(mol)
+        elif mol:
+            original=Chem.Mol(mol)
+            try: rdDetermineBonds.DetermineBonds(mol)
+            except Exception:
+                mol=original;rdDetermineBonds.DetermineConnectivity(mol)
+    else:raise ValueError('不支持的格式')
+    if not mol or not mol.GetNumConformers() or not 0<mol.GetNumAtoms()<=1000:raise ValueError('需要可读取的坐标和 1–1000 个原子')
+    Chem.Kekulize(mol,clearAromaticFlags=True)
+    if mol.GetConformer().Is3D():Chem.AssignStereochemistryFrom3D(mol)
+    if planar:
+        from rdkit.Chem import rdDepictor
+        original=list(mol.GetConformer().GetPositions())
+        rdDepictor.Compute2DCoords(mol)
+        Chem.WedgeMolBonds(mol,mol.GetConformer())
+    root=ET.Element('CDXML',BondLength='14.4')
+    page=ET.SubElement(root,'page',id='1');frag=ET.SubElement(page,'fragment',id='2')
+    for a in mol.GetAtoms():
+        x,y,z=mol.GetConformer().GetAtomPosition(a.GetIdx())
+        point=f'{x*9.6:.8f} {-y*9.6:.8f}'
+        n=ET.SubElement(frag,'n',id=str(a.GetIdx()+3),Element=str(a.GetAtomicNum()),p=point,xyz=f'{point} {z*9.6:.8f}')
+        if planar:
+            ox,oy,oz=original[a.GetIdx()]
+            n.set('MoleculeStudioOriginalXYZ',f'{ox*9.6} {-oy*9.6} {oz*9.6}')
+        if a.GetIsotope():n.set('Isotope',str(a.GetIsotope()))
+        if a.GetFormalCharge():n.set('Charge',str(a.GetFormalCharge()))
+    for b in mol.GetBonds():
+        edge=ET.SubElement(frag,'b',id=str(2000+b.GetIdx()),B=str(3+b.GetBeginAtomIdx()),E=str(3+b.GetEndAtomIdx()),Order=str(int(b.GetBondTypeAsDouble())))
+        if planar and b.GetBondDir() in (Chem.BondDir.BEGINWEDGE,Chem.BondDir.BEGINDASH):
+            edge.set('Display','WedgeBegin' if b.GetBondDir()==Chem.BondDir.BEGINWEDGE else 'WedgedHashBegin')
+    return ET.tostring(root,encoding='unicode')
+
+
+def export_model(source, extension):
+    root = ET.fromstring(source)
+    nodes = {int(n.get('id')):n for n in root.iter('n') if n.get('id')}
+    mol = one_molecule(source, allow_disconnected=True, preserve_hydrogens=True, max_atoms=1000)
+    scale = 1.5 / float(root.get('BondLength', '14.4'))
+    coords = Chem.Conformer(mol.GetNumAtoms())
+    for atom in mol.GetAtoms():
+        node = nodes[atom.GetIntProp('_STUDIO_CDX_ID')]
+        values = list(map(float, node.get('xyz',node.get('p','')).split()))
+        x,y = values[:2]
+        z = values[2] if len(values)>2 else 0.
+        coords.SetAtomPosition(atom.GetIdx(),(x*scale,-y*scale,z*scale))
+    coords.Set3D(True)
+    mol.RemoveAllConformers()
+    mol.AddConformer(coords)
+    if extension=='v3000':return Chem.MolToMolBlock(mol,forceV3000=True)
+    if extension=='cml':return Chem.MolToCMLBlock(mol)
+    if extension=='tpl':return Chem.MolToTPLBlock(mol)
+    if extension in ('xyz','mol2','gjf'):
+        # Coordinate and atom-typed files are routinely read with explicit H.
+        mol=Chem.AddHs(mol,addCoords=True)
+        coords=mol.GetConformer()
+    if extension=='gjf':
+        charge=Chem.GetFormalCharge(mol)
+        multiplicity=1+sum(a.GetNumRadicalElectrons() for a in mol.GetAtoms())
+        lines=['# geom=connectivity','','MoleculeStudio','',f'{charge} {multiplicity}']
+        for atom in mol.GetAtoms():
+            pos=coords.GetAtomPosition(atom.GetIdx())
+            lines.append(f'{atom.GetSymbol()} {pos.x:.8f} {pos.y:.8f} {pos.z:.8f}')
+        lines.append('')
+        for atom in mol.GetAtoms():
+            idx=atom.GetIdx()
+            row=[str(idx+1)]
+            for bond in atom.GetBonds():
+                other=bond.GetOtherAtomIdx(idx)
+                if other>idx:row.extend((str(other+1),str(bond.GetBondTypeAsDouble())))
+            lines.append(' '.join(row))
+        return '\n'.join(lines)+'\n\n'
+    if extension=='hydrogens':
+        augmented=Chem.AddHs(mol,addCoords=True);conf=augmented.GetConformer();rows=[]
+        for i in range(mol.GetNumAtoms(),augmented.GetNumAtoms()):
+            anchor=augmented.GetAtomWithIdx(i).GetNeighbors()[0].GetIdx()
+            p=conf.GetAtomPosition(anchor);delta=conf.GetAtomPosition(i)-p
+            rows.append(' '.join(str(v/scale) for v in (p.x,-p.y,p.z,delta.x,-delta.y,delta.z)))
+        return '\n'.join(rows)+'\n'
+    if extension in ('cif','mmcif','mol2'):
+        atoms=[];bonds=[]
+        if extension=='mol2':
+            from rdkit.Chem import rdPartialCharges
+            rdPartialCharges.ComputeGasteigerCharges(mol)
+            charges=[a.GetDoubleProp('_GasteigerCharge') for a in mol.GetAtoms()]
+            have_charges=all(math.isfinite(q) for q in charges)
+            amides={b.GetIdx() for b in mol.GetBonds() if b.GetBondType()==Chem.BondType.SINGLE
+                    and sorted((b.GetBeginAtom().GetAtomicNum(),b.GetEndAtom().GetAtomicNum()))==[6,7]
+                    and any(n.GetBondType()==Chem.BondType.DOUBLE and n.GetOtherAtom(c).GetAtomicNum()==8
+                            for c in (b.GetBeginAtom(),b.GetEndAtom()) if c.GetAtomicNum()==6 for n in c.GetBonds())}
+        else:Chem.Kekulize(mol,clearAromaticFlags=True)
+        def label(a):return a.GetSymbol()+str(a.GetIdx()+1)
+        for a in mol.GetAtoms():
+            pos=' '.join(f'{v:.6f}' for v in coords.GetAtomPosition(a.GetIdx()))
+            sym=a.GetSymbol()
+            if extension=='mol2':
+                hyb={'SP':1,'SP2':2,'SP3':3}.get(str(a.GetHybridization()),3)
+                typ=f'{sym}.{hyb}' if sym in ('C','N','O','S','P') else sym
+                if a.GetIsAromatic() and sym in ('C','N'):typ=sym+'.ar'
+                elif sym=='N' and a.GetDegree()==4:typ='N.4'
+                elif sym=='N' and any(b.GetIdx() in amides for b in a.GetBonds()):typ='N.am'
+                charge=charges[a.GetIdx()] if have_charges else 0.
+                atoms.append(f'{a.GetIdx()+1} {label(a)} {pos} {typ} 1 MOL {charge:.6f}')
+            elif extension=='mmcif':atoms.append(f'MOL {label(a)} {sym} {a.GetFormalCharge()} {pos}')
+            else:atoms.append(f'{label(a)} {sym} {pos}')
+        for b in mol.GetBonds():
+            order=int(b.GetBondTypeAsDouble())
+            if extension=='mol2':
+                kind='ar' if b.GetIsAromatic() else 'am' if b.GetIdx() in amides else str(order)
+                bonds.append(f'{b.GetIdx()+1} {b.GetBeginAtomIdx()+1} {b.GetEndAtomIdx()+1} {kind}')
+            elif extension=='mmcif':bonds.append(f"MOL {label(b.GetBeginAtom())} {label(b.GetEndAtom())} {('','SING','DOUB','TRIP')[order]}")
+            else:bonds.append(f"{label(b.GetBeginAtom())} {label(b.GetEndAtom())} {' SDT'[order]}")
+        if extension=='mol2':
+            head=['@<TRIPOS>MOLECULE','MoleculeStudio',f'{len(atoms)} {len(bonds)} 0 0 0','SMALL','GASTEIGER' if have_charges else 'NO_CHARGES','','@<TRIPOS>ATOM']
+            middle=['@<TRIPOS>BOND']
+        elif extension=='mmcif':
+            head=['data_MOL','_chem_comp.id MOL','loop_']+['_chem_comp_atom.'+s for s in ('comp_id','atom_id','type_symbol','charge','model_Cartn_x','model_Cartn_y','model_Cartn_z')]
+            middle=['loop_']+['_chem_comp_bond.'+s for s in ('comp_id','atom_id_1','atom_id_2','value_order')] if bonds else []
+        else:
+            head=['data_molecule','loop_']+['_atom_site_'+k for k in ('label','type_symbol','Cartn_x','Cartn_y','Cartn_z')]
+            middle=['loop_','_geom_bond_atom_site_label_1','_geom_bond_atom_site_label_2','_geom_bond_type'] if bonds else []
+        return '\n'.join(head+atoms+middle+bonds)+'\n'
+    if extension in ('sdf','mol'):
+        return Chem.MolToMolBlock(mol) + ('$$$$\n' if extension=='sdf' else '')
+    if extension=='xyz':
+        return Chem.MolToXYZBlock(mol)
+    if extension=='pdb':
+        return Chem.MolToPDBBlock(mol)
+    raise ValueError('未知三维文件格式')
+
+
+def correlation_map(mol, experiment, solvent):
+    """Approximate correlation positions from predicted shifts and connectivity."""
+    from rdkit.Chem import AllChem
+    hetero = experiment in ('HSQC', 'HMQC', 'HMBC')
+    if experiment not in ('HSQC', 'HMQC', 'HMBC', 'COSY', 'NOESY'):
+        raise ValueError('未知二维谱类型')
+    for atom in mol.GetAtoms():
+        atom.SetIntProp('_STUDIO_CDX_ID', atom.GetIdx()+1)
+
+    def shifts(nucleus):
+        result = []
+        for line in predict_ml_nmr(mol, nucleus, solvent).splitlines():
+            if line.startswith('peak\t'):
+                _, shift, _, ids, *_ = line.split('\t')
+                result.extend((int(idx)-1, float(shift)) for idx in ids.split(','))
+        return result
+
+    proton = shifts('1H')
+    partner = shifts('13C') if hetero else proton
+    distances = Chem.GetDistanceMatrix(mol)
+    contacts = set()
+    if experiment == 'NOESY':
+        explicit = Chem.AddHs(mol)
+        params = AllChem.ETKDGv3()
+        params.randomSeed = 42
+        if AllChem.EmbedMolecule(explicit, params) < 0:
+            raise ValueError('无法生成 NOESY 示意图所需构象')
+        if AllChem.MMFFHasAllMoleculeParams(explicit):
+            AllChem.MMFFOptimizeMolecule(explicit)
+        coordinates = Chem.Get3DDistanceMatrix(explicit)
+        hydrogen = [(a.GetIdx(), a.GetNeighbors()[0].GetIdx()) for a in explicit.GetAtoms() if a.GetAtomicNum()==1]
+        contacts = {(a,b) for i,a in hydrogen for j,b in hydrogen if a!=b and coordinates[i,j]<3.5}
+
+    points = set()
+    for a,x in proton:
+        for b,y in partner:
+            d = distances[a,b]
+            if ((experiment in ('HSQC','HMQC') and d==0) or
+                (experiment=='HMBC' and d in (1,2)) or
+                (experiment=='COSY' and d in (0,1)) or
+                (experiment=='NOESY' and (a==b or (a,b) in contacts))):
+                points.add((x,y))
+    xlo,xhi = min(x for _,x in proton)-0.5,max(x for _,x in proton)+0.5
+    pad = 5 if hetero else 0.5
+    ylo,yhi = min(y for _,y in partner)-pad,max(y for _,y in partner)+pad
+    elements = ['<svg xmlns="http://www.w3.org/2000/svg" width="800" height="620" viewBox="0 0 800 620">',
+                '<rect width="100%" height="100%" fill="white"/>',
+                f'<text x="70" y="30" font-size="22">{experiment} · 预测相关峰位置</text>',
+                '<path d="M75 60V505H740" fill="none" stroke="black"/>']
+    for tick in range(6):
+        f = tick/5
+        elements.append(f'<text x="{75+665*f}" y="528" text-anchor="middle">{xhi-(xhi-xlo)*f:.2f}</text>')
+        elements.append(f'<text x="65" y="{65+440*f}" text-anchor="end">{ylo+(yhi-ylo)*f:.2f}</text>')
+    for x,y in sorted(points):
+        elements.append(f'<ellipse cx="{75+665*(xhi-x)/(xhi-xlo):.2f}" cy="{65+440*(y-ylo)/(yhi-ylo):.2f}" rx="4" ry="3" fill="#186984"><title>{x:.3f}, {y:.3f} ppm</title></ellipse>')
+    axis = '¹³C' if hetero else '¹H'
+    elements.append(f'<text x="395" y="552">¹H / ppm</text><text x="18" y="310" transform="rotate(-90 18 310)">{axis} / ppm</text>')
+    note = '单一构象，质子间距离小于 3.5 Å 的候选接触。' if experiment=='NOESY' else '按键连关系推断候选相关峰。'
+    elements.append(f'<text x="75" y="590">{note} 化学位移由 CSP5 预测，点大小不表示峰强。</text></svg>')
+    return ''.join(elements)
 
 
 def _clean_preserving_pose(mol, reference, fixed_ids, scale):
@@ -756,6 +1241,54 @@ def _clean_preserving_pose(mol, reference, fixed_ids, scale):
     project_alkyl(mol,[a.GetIdx() for a in mol.GetAtoms() if a.GetIntProp('_STUDIO_CDX_ID') in fixed_ids])
 
 
+def _normalize_visible_bonds(root, positions, fixed_ids, target):
+    """Project visible bond lengths onto the document grid, keeping locked atoms fixed."""
+    degree = collections.Counter()
+    edges = []
+    hidden = {fragment for node in root.iter('n') for fragment in node.iter('fragment')}
+    for page in root.iter('page'):
+        for fragment in page.iter('fragment'):
+            if fragment in hidden:
+                continue
+            for bond in fragment.findall('b'):
+                a, b = int(bond.get('B')), int(bond.get('E'))
+                if a in positions and b in positions:
+                    edges.append((a, b))
+                    degree.update((a, b))
+
+    constraints = []
+    for a, b in edges:
+        if a in fixed_ids and b in fixed_ids:
+            continue
+        # Extend a free terminal bond along its ray without moving its scaffold.
+        if a in fixed_ids or (degree[b] == 1 and b not in fixed_ids):
+            share = 0.
+        elif b in fixed_ids or degree[a] == 1:
+            share = 1.
+        else:
+            share = .5
+        constraints.append((a, b, share))
+
+    tolerance = target * 1e-6
+    for _ in range(600):
+        worst = 0.
+        for a, b, share in constraints:
+            ax, ay = positions[a]
+            bx, by = positions[b]
+            dx, dy = bx - ax, by - ay
+            distance = math.hypot(dx, dy)
+            error = distance - target
+            worst = max(worst, abs(error))
+            if abs(error) <= tolerance:
+                continue
+            ux, uy = (dx / distance, dy / distance) if distance else (1., 0.)
+            positions[a] = (ax + share * error * ux, ay + share * error * uy)
+            positions[b] = (bx - (1. - share) * error * ux, by - (1. - share) * error * uy)
+        if worst <= tolerance:
+            return
+    raise ValueError('当前几何约束下无法统一键长，已保留原结构。可尝试选中整个分子再整理。')
+
+
 def clean_structure(source):
     """RDKit 2D depiction, keeping the user's atom IDs and collapsed labels."""
     root=ET.fromstring(source)
@@ -823,6 +1356,7 @@ def clean_structure(source):
         anchors=[anchor for (parent,_),anchor in ports.items()if parent==node_id and anchor in positions]
         members=anchors or children
         if members:positions[node_id]=tuple(sum(positions[i][axis]for i in members)/len(members)for axis in (0,1))
+    _normalize_visible_bonds(root, positions, fixed_ids, scale * 1.5)
     for node_id,point in positions.items():
         if node_id in nodes:nodes[node_id].set('p',f'{point[0]:.10f} {point[1]:.10f}');nodes[node_id].attrib.pop('xyz',None)
     directions={frozenset((a.GetIntProp('_STUDIO_CDX_ID'),b.GetIntProp('_STUDIO_CDX_ID'))):(a.GetIntProp('_STUDIO_CDX_ID'),bond.GetBondDir())for bond in mol.GetBonds()for a,b in [(bond.GetBeginAtom(),bond.GetEndAtom())]}
@@ -1016,7 +1550,7 @@ def run(source, in_mime, out_mime, action):
     # A chemical name is not CDXML: resolve it before every XML path. This used
     # to be checked after the generic "convert" branch, so a name was parsed as
     # CDXML and returned "syntax error" instead of a structure.
-    if in_mime == 'chemical/x-name': return convert_molecule(name_molecule(source), out_mime)
+    if in_mime == 'chemical/x-name': return convert_molecule(name_or_smiles(source), out_mime)
     if action.startswith('properties;'):
         from physical_properties import predict
         conditions = [float(value) for value in action.split(';')[1:]]
@@ -1033,6 +1567,17 @@ def run(source, in_mime, out_mime, action):
         if out_mime == 'chemical/x-name': return systematic_name(one_molecule(source, in_mime))
         mol = one_molecule(source, in_mime, allow_disconnected=True, allow_queries=True)
         return convert_molecule(mol, out_mime)
+    if action.startswith('spin;'):
+        from nmr_spin import spectrum
+        _,solvent,mhz,flags=action.split(';')
+        return spectrum(one_molecule(source,in_mime), solvent,float(mhz),flags,predict_ml_nmr)
+    if action.startswith('import3d;'):
+        return import_model(source,action.split(';')[1],';planar' in action)
+    if action.startswith('export3d;'):
+        return export_model(source,action.split(';')[1])
+    if action.startswith('correlation;'):
+        _,experiment,solvent=action.split(';')
+        return correlation_map(one_molecule(source,in_mime),experiment,solvent)
     if action.split(';',1)[0] in ('nmr1h','nmr13c','nmr19f'):
         parts=action.split(';'); solvent='cdcl3'
         if len(parts)>2 or (len(parts)==2 and not parts[1].startswith('solvent=')):
@@ -1042,10 +1587,6 @@ def run(source, in_mime, out_mime, action):
             if solvent in ('', 'unknown'): solvent='cdcl3'
         mol=one_molecule(source,in_mime)
         return predict_ml_nmr(mol,{'nmr1h':'1H','nmr13c':'13C','nmr19f':'19F'}[parts[0]],solvent)
-    mol = one_molecule(source, in_mime, allow_disconnected=out_mime == 'chemical/x-name')
-    if action == 'nmr1h': return predict_hnmr(mol)
-    if action == 'nmr13c': return predict_cnmr(mol)
-    if action == 'nmr19f': return predict_fnmr(mol)
     raise ValueError('不支持的本地化学操作')
 
 

@@ -10,8 +10,8 @@
 
 | 项目 | 数量 |
 | --- | --- |
-| 授权源数据条目（nicknames.src.json） | 671 |
-| 编译进编辑器目录（nickname_catalog.hpp） | 663 |
+| 授权源数据条目（nicknames.src.json） | 681 |
+| 编译进编辑器目录（nickname_catalog.hpp） | 673 |
 | 未编译条目（独立分子，无连接点） | 8 |
 
 以下名称不在单端基团表中。完整分子和歧义候选另表管理。
@@ -56,9 +56,9 @@
 
 ### 补充目录
 
-- [有明确候选的缩写](../studio/group_choice_sources.json) · 81 条
-- [双端连接基](../studio/bridge_groups.json) · 30 条
-- [补充完整分子](../studio/reference_compounds.json) · 57 条
+- [有明确候选的缩写](../studio/group_choice_sources.json) · 86 条
+- [双端连接基](../studio/bridge_groups.json) · 31 条
+- [补充完整分子](../studio/reference_compounds.json) · 195 条
 - [待定结构](../studio/tools/nicknames_skipped.json) · 45 条
 - 核对来源包括用户提供的《参考缩写表》、[CAS 保护基表](https://web.cas.org/marketing/pdf/blocking.pdf) 和 [Hans Reich 有机化学缩写表](https://organicchemistrydata.org/hansreich/resources/acronyms/)。
 - 大小写冲突的元素符号（`Ac`、`Np`、`Pr`、`Ts`、`Li`）不做自动大小写改写；
@@ -98,6 +98,7 @@
 | `AcO` | acetoxy (attached through O) | `CC(=O)O[*]` | 5/4 | C2H3O2 | high |
 | `Acr` | acridin-9-yl | `*c1c2ccccc2nc2ccccc12` | 15/17 | C13H8N | high |
 | `Ad` | 1-adamantyl | `[*]C12CC3CC(CC(C3)C1)C2` | 11/13 | C10H15 | high |
+| `ad` | 1-adamantyl; supplied abbreviation table | `[*]C12CC3CC(C1)CC(C2)C3` | 11/13 | C10H15 | high |
 | `Adc` | adamantan-1-yloxy | `*OC12CC3CC(CC(C3)C1)C2` | 12/14 | C10H15O | high |
 | `Adoc` | 1-adamantyloxycarbonyl | `[*]C(=O)OC12CC3CC(CC(C3)C1)C2` | 14/16 | C11H15O2 | medium |
 | `Aet` | 2-aminoethyl | `*CCN` | 4/3 | C2H6N | high |
@@ -226,6 +227,7 @@
 | `C7H15` | n-heptyl, linear isomer assumed | `CCCCCCC[*]` | 8/7 | C7H15 | medium |
 | `C8H17` | n-octyl, linear isomer assumed | `CCCCCCCC[*]` | 9/8 | C8H17 | medium |
 | `C9H19` | n-nonyl, linear isomer assumed | `CCCCCCCCC[*]` | 10/9 | C9H19 | medium |
+| `CA` | chloroacetyl; supplied abbreviation table | `[*]C(=O)CCl` | 5/4 | C2H2ClO | high |
 | `Cac` | carboxyacetyl | `*C(=O)CC(=O)O` | 7/6 | C3H3O3 | high |
 | `Cap` | caproyl (n-hexanoyl) | `CCCCCC(=O)[*]` | 8/7 | C6H11O | medium |
 | `Cbm` | aminocarbonyl | `*C(N)=O` | 4/3 | CH2NO | high |
@@ -291,6 +293,7 @@
 | `cyclopentyl` | cyclopentyl | `[*]C1CCCC1` | 6/6 | C5H9 | high |
 | `cyclopropyl` | cyclopropyl | `C1CC1[*]` | 4/4 | C3H5 | high |
 | `Cys` | L-cysteine | `N[C@@H](CS)C(=O)[*]` | 7/6 | C3H6NOS | high |
+| `D` | Deuterium (hydrogen-2) | `*[2H]` | 2/1 | D | high |
 | `Dab` | L-2,4-diaminobutyric acid residue | `N[C@@H](CCN)C(=O)[*]` | 8/7 | C4H9N2O | high |
 | `Dan` | 5-(dimethylamino)naphthalene-1-sulfonyl (dansyl) | `*S(=O)(=O)c1cccc2c(N(C)C)cccc12` | 17/18 | C12H12NO2S | high |
 | `Dansyl` | 5-(dimethylamino)naphthalene-1-sulfonyl (dansyl) | `*S(=O)(=O)c1cccc2c(N(C)C)cccc12` | 17/18 | C12H12NO2S | high |
@@ -316,6 +319,7 @@
 | `Dmoc` | [(dimethylamino)oxy]carbonyl | `*C(=O)ON(C)C` | 7/6 | C3H6NO2 | high |
 | `DMPM` | 3,4-dimethoxybenzyl | `*Cc1ccc(OC)c(OC)c1` | 12/12 | C9H11O2 | high |
 | `DMPS` | dimethylphenylsilyl | `C[Si](C)(c1ccccc1)[*]` | 10/10 | C8H11Si | medium |
+| `DMT` | 4,4′-dimethoxytrityl; supplied abbreviation table | `[*]C(c1ccccc1)(c1ccc(OC)cc1)c1ccc(OC)cc1` | 24/26 | C21H19O2 | high |
 | `Dmt` | bis(4-methoxyphenyl)methyl | `*C(c1ccc(OC)cc1)c1ccc(OC)cc1` | 18/19 | C15H15O2 | high |
 | `DMTr` | 4,4'-dimethoxytrityl | `[*]C(c1ccccc1)(c1ccc(OC)cc1)c1ccc(OC)cc1` | 24/26 | C21H19O2 | high |
 | `DNAA(3'-O)` | DNAA, 3'-O attachment; nucleoside, no phosphate | `*O[C@H]1C[C@H](n2cnc3c(N)ncnc32)O[C@@H]1CO` | 19/21 | C10H12N5O3 | high |
@@ -346,6 +350,7 @@
 | `EOM` | ethoxymethyl; supplied Zhihu abbreviation table | `[*]COCC` | 5/4 | C3H7O | high |
 | `Et` | ethyl | `CC[*]` | 3/2 | C2H5 | high |
 | `Ethyl` | ethyl | `*CC` | 3/2 | C2H5 | high |
+| `Fl` | 9-fluorenyl; supplied abbreviation table | `[*]C1c2ccccc2-c2ccccc21` | 14/16 | C13H9 | high |
 | `Fmoc` | 9-fluorenylmethoxycarbonyl | `O=C(OCC1c2ccccc2c2ccccc21)[*]` | 18/20 | C15H11O2 | high |
 | `For` | formyl | `O=C[*]` | 3/2 | CHO | high |
 | `Formyl` | formyl | `*C=O` | 3/2 | CHO | high |
@@ -448,6 +453,7 @@
 | `MTM` | methylthiomethyl | `CSC[*]` | 4/3 | C2H5S | high |
 | `Mtos` | (2,4,6-trimethoxyphenyl)sulfonyl | `*S(=O)(=O)c1c(OC)cc(OC)cc1OC` | 16/16 | C9H11O5S | high |
 | `Mtp` | 4-(methylthio)phenyl | `*c1ccc(SC)cc1` | 9/9 | C7H7S | high |
+| `Mtr` | 4-methoxy-2,3,6-trimethylbenzenesulfonyl; supplied abbreviation table | `[*]S(=O)(=O)c1c(C)c(C)c(OC)cc1C` | 15/15 | C10H13O3S | high |
 | `Mts` | mesitylenesulfonyl (2,4,6-trimethylbenzenesulfonyl) | `[*]S(=O)(=O)c1c(C)cc(C)cc1C` | 13/13 | C9H11O2S | high |
 | `Mtt` | 4-methyltrityl | `Cc1ccc(C(c2ccccc2)(c2ccccc2)[*])cc1` | 21/23 | C20H17 | medium |
 | `Myr` | myristoyl (n-tetradecanoyl) | `CCCCCCCCCCCCCC(=O)[*]` | 16/15 | C14H27O | high |
@@ -564,6 +570,7 @@
 | `Pcp` | pentachlorophenyl | `[*]c1c(Cl)c(Cl)c(Cl)c(Cl)c1Cl` | 12/12 | C6Cl5 | medium |
 | `Pen` | L-penicillamine residue | `N[C@@H](C(C)(C)S)C(=O)[*]` | 9/8 | C5H10NOS | high |
 | `Pf` | 9-phenylfluoren-9-yl | `*C1(c2ccccc2)c2ccccc2-c2ccccc21` | 20/23 | C19H13 | high |
+| `pfb` | perfluorobutyryloxy; supplied abbreviation table | `[*]OC(=O)C(F)(F)C(F)(F)C(F)(F)F` | 14/13 | C4F7O2 | high |
 | `Pfp` | pentafluorophenyl | `[*]c1c(F)c(F)c(F)c(F)c1F` | 12/12 | C6F5 | high |
 | `pGlu` | L-pyroglutamic acid (5-oxoproline) | `O=C([*])[C@@H]1CCC(=O)N1` | 9/9 | C5H6NO2 | high |
 | `Ph` | phenyl | `[*]c1ccccc1` | 7/7 | C6H5 | high |
@@ -597,6 +604,7 @@
 | `Pro` | L-proline | `O=C([*])[C@@H]1CCCN1` | 8/8 | C5H8NO | high |
 | `pS` | O-phospho-L-serine | `N[C@@H](COP(=O)(O)O)C(=O)[*]` | 11/10 | C3H7NO5P | medium |
 | `pSer` | O-phospho-L-serine residue | `N[C@@H](COP(=O)(O)O)C(=O)[*]` | 11/10 | C3H7NO5P | high |
+| `PT` | 1-phenyl-1H-tetrazol-5-yl; supplied abbreviation table | `[*]c1nnnn1-c1ccccc1` | 12/13 | C7H5N4 | high |
 | `Ptc` | (phenylamino)thioxomethyl | `*C(=S)Nc1ccccc1` | 10/10 | C7H6NS | high |
 | `pThr` | O-phospho-L-threonine | `C[C@@H](OP(=O)(O)O)[C@H](N)C(=O)[*]` | 12/11 | C4H9NO5P | medium |
 | `PTMSE` | 2-phenyl-2-trimethylsilylethyl | `*CC(c1ccccc1)[Si](C)(C)C` | 13/13 | C11H17Si | high |
@@ -704,11 +712,13 @@
 | `TMS` | trimethylsilyl | `C[Si](C)(C)[*]` | 5/4 | C3H9Si | high |
 | `TMSE` | 2-trimethylsilylethyl | `*CC[Si](C)(C)C` | 7/6 | C5H13Si | high |
 | `TNP` | 2,4,6-trinitrophenyl (picryl) | `[O-][N+](=O)c1cc([N+](=O)[O-])cc([N+](=O)[O-])c1[*]` | 16/16 | C6H2N3O6 | medium |
+| `Tol` | p-tolyl; supplied abbreviation table | `[*]c1ccc(C)cc1` | 8/8 | C7H7 | high |
 | `Tos` | p-toluenesulfonyl (tosyl) | `Cc1ccc(S(=O)(=O)[*])cc1` | 11/11 | C7H7O2S | high |
 | `Tosa` | [(4-methylphenyl)sulfonyl]amino | `*NS(=O)(=O)c1ccc(C)cc1` | 12/12 | C7H8NO2S | high |
 | `TPS` | triphenylsilyl | `[*][Si](c1ccccc1)(c1ccccc1)c1ccccc1` | 20/22 | C18H15Si | high |
 | `Tr` | trityl (triphenylmethyl) | `[*]C(c1ccccc1)(c1ccccc1)c1ccccc1` | 20/22 | C19H15 | high |
 | `trans-Cinnamyl` | (E)-cinnamyl | `[*]C/C=C/c1ccccc1` | 10/10 | C9H9 | high |
+| `Trisyl` | 2,4,6-triisopropylbenzenesulfonyl; supplied abbreviation table | `[*]S(=O)(=O)c1c(C(C)C)cc(C(C)C)cc1C(C)C` | 19/19 | C15H23O2S | high |
 | `Trit` | trityl | `c1ccccc1C(c1ccccc1)(c1ccccc1)[*]` | 20/22 | C19H15 | high |
 | `Troc` | 2,2,2-trichloroethoxycarbonyl | `ClC(Cl)(Cl)CCOC(=O)[*]` | 10/9 | C4H4Cl3O2 | high |
 | `Trp` | L-tryptophan | `N[C@@H](Cc1c[nH]c2ccccc12)C(=O)[*]` | 15/16 | C11H11N2O | high |
@@ -732,4 +742,4 @@
 | `Zr(Oi-Pr)3` | Authored metal-centred alkoxide attachment group | `[*][Zr](OC(C)C)(OC(C)C)OC(C)C` | 14/13 | C9H21O3Zr | high |
 | `Zr(Ot-Bu)3` | Authored metal-centred alkoxide attachment group | `[*][Zr](OC(C)(C)C)(OC(C)(C)C)OC(C)(C)C` | 17/16 | C12H27O3Zr | high |
 
-<!-- generated by studio/tools/build_functional_groups_doc.py; catalog-count=663; source-count=671 -->
+<!-- generated by studio/tools/build_functional_groups_doc.py; catalog-count=673; source-count=681 -->

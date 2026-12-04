@@ -4,6 +4,22 @@ static void checkCalculator(App& app,const std::string& dir){
     double grams=0,mol=0,value=0;int cases=0;
     require(yieldcalc::convert(.1,78.114,true,grams,mol)&&std::abs(mol-.00128018024937962)<1e-12,"benzene 100mg reference");++cases;
     require(yieldcalc::convert(.002,78.114,false,grams,mol)&&std::abs(grams-.156228)<1e-12,"2mmol benzene reference");++cases;
+    {
+        // Ph–CH(CH3)–CH2–O–CH2–Si(CH3)2Cl, with implicit hydrogen counts.
+        Session sample;
+        const int elements[]={6,6,6,6,6,6,6,6,6,8,6,14,6,6,17};
+        std::vector<ObjectId> ids;
+        for(int element:elements){ObjectId id;sample.doc.addAtom(Vec2(24.*ids.size(),0),element,&id);ids.push_back(id);}
+        for(int i=0;i<6;++i){ObjectId bond;sample.doc.addBond(ids[i],ids[(i+1)%6],&bond);if(i%2==0)sample.doc.setBondOrder(bond,BondOrder::Double);}
+        const int edges[][2]={{0,6},{6,7},{6,8},{8,9},{9,10},{10,11},{11,12},{11,13},{11,14}};
+        for(const auto& edge:edges)sample.doc.addBond(ids[edge[0]],ids[edge[1]],nullptr);
+        sample.refresh();
+        auto result=yieldcalc::collect(sample,{{ObjectKind::Atom,ids[11]}});
+        require(result.size()==1&&result[0].formula.valid&&result[0].formula.plain=="C12H19ClOSi"&&
+                std::abs(result[0].formula.averageMass-242.82)<.01&&result[0].formula.dbe==4,"chlorosilane calculator result");++cases;
+        ObjectId extra;sample.doc.addAtom(Vec2(),9,&extra);sample.doc.addBond(ids[11],extra,nullptr);
+        require(!studio::analyze(sample.doc,{{ObjectKind::Atom,ids[11]}}).valid,"ambiguous pentacoordinate silicon remains unresolved");++cases;
+    }
     for(int unit=0;unit<4;++unit){double raw=1.25/yieldcalc::massFactor(unit);require(yieldcalc::convert(raw*yieldcalc::massFactor(unit),78.114,true,grams,mol)&&std::abs(grams-1.25)<1e-12,"mass unit conversions");++cases;}
     require(yieldcalc::amountUnit(.09999)==1&&yieldcalc::amountUnit(.1)==2&&yieldcalc::amountUnit(.101)==2,"100mmol display threshold");++cases;
     require(yieldcalc::percent(.088,.1,1,1,value)&&std::abs(value-88)<1e-10,"88 percent");++cases;

@@ -3,6 +3,8 @@
 #include "engine/cdxml_id_repair.hpp"
 #include "engine/projection_interop.hpp"
 #include "engine/atom_runs.hpp"
+#include "annotation_io.hpp"
+#include "next/templates_queries/persist.hpp"
 #include "engine/name_link.hpp"
 #include "persistence.hpp"
 #include "persistence_internal.hpp"
@@ -21,6 +23,7 @@
 #include <set>
 #include <sstream>
 
+#include "../ring_area.hpp"
 namespace r62 {
 namespace persistence {
 
@@ -79,6 +82,7 @@ struct RawRegion {
     ObjectRef ref;             // filled when this region IS one editable object
     int  order;                // position in the source's own object order
     bool orderAssigned;        // set when order was fixed at push time
+    size_t prefixSize = 0;
     RawRegion() : sourceId(0), order(0), orderAssigned(false) {}
 };
 
@@ -407,7 +411,7 @@ void recordRef(RawRegion* region, const XMLElement* element, const char* attribu
 // Instrumentation used only by an off-by-default diagnostic build.
 
 bool sliceSource(ReaderContext& ctx, const XMLElement* element,
-                 size_t* begin, size_t* end) {
+                 size_t* begin, size_t* end, size_t* prefixSize=nullptr) {
     if (!ctx.source) return false;
     const std::string& bytes = *ctx.source;
     std::string open = "<";
@@ -451,6 +455,7 @@ bool sliceSource(ReaderContext& ctx, const XMLElement* element,
     const size_t sliceBegin = (ctx.sourceCursor <= at && ctx.sourceCursor >= ctx.sliceFloor)
                                   ? ctx.sourceCursor : at;
 
+    if(prefixSize)*prefixSize=at-sliceBegin;
     // Depth-aware scan for the matching close tag.
     size_t depth = 0;
     size_t scan = at;
@@ -514,12 +519,12 @@ void captureRegion(ReaderContext& ctx, const XMLElement* element, RawRegion* reg
         // A DEDICATED monotonic counter, not ctx.regions.size(): several regions can be
         // captured before any of them is pushed (a node captures its own region and then
         // its label child's), so the push count is not a unique sequence number.
-        region->order = static_cast<int>(ctx.nextSourceOrder++);
+        region->order = static_cast<int>(2*ctx.nextSourceOrder++ + 1);
         region->orderAssigned = true;
     }
     size_t begin = 0, end = 0;
     const size_t savedFloor = ctx.sliceFloor;
-    if (sliceSource(ctx, element, &begin, &end)) {
+    if (sliceSource(ctx, element, &begin, &end,&region->prefixSize)) {
         region->bytes = ctx.source->substr(begin, end - begin);
         // Advance the outer cursor, and let any CHILD of this element search from the
         // element's own start. An element's children are visited immediately after it,
@@ -591,9 +596,16 @@ std::string currentSignature(const core::Document& document, const core::ObjectR
 
 void sourceAppearance(ReaderContext& ctx,const XMLElement* element,ObjectRef ref){
     auto& bag=ctx.document.extensions(ref);
+    if(ref.kind==ObjectKind::Atom){
+        if(auto value=element->Attribute("MoleculeStudioAtomMap"))bag.set("user.t13.query.atommap",value);
+        if(auto value=element->Attribute("MoleculeStudioFreeSites"))bag.set("user.t13.query.freesite",value);
+        if(auto value=element->Attribute("MoleculeStudioAlternativeGroup"))bag.set(templates_queries::kKeyAltGroupDef,value);
+    }
+    if(ref.kind==ObjectKind::Text)if(auto value=element->Attribute("MoleculeStudioQueryStereo"))bag.set("studio.query.stereo.raw",value);
     if(ref.kind==ObjectKind::Atom&&element->Attribute("MoleculeStudioHydrogens")){bag.set("studio.hydrogens.manual","1");auto atom=ctx.document.atoms().get(ref.id);if(atom)ctx.document.setAtomLabel(ref.id,core::elementSymbol(atom->element));}
     uint32_t color=0x000000ff;ctx.color(element->Attribute("color"),&color);bag.set("studio.color",std::to_string(color));
     if(auto z=element->Attribute("Z"))bag.set("studio.z",z);
+    if(auto v=element->Attribute("MoleculeStudioGradient"))bag.set("studio.gradient",v);
     if(auto v=element->Attribute("Visible"))bag.set("studio.visible",v);
     auto t=std::string(element->Name())=="t"?element:element->FirstChildElement("t");
     if(t){std::ostringstream colors;for(auto run=t->FirstChildElement("s");run;run=run->NextSiblingElement("s")){uint32_t c=color;if(run->Attribute("color"))ctx.color(run->Attribute("color"),&c);colors<<c<<' ';}bag.set("studio.text.colors",colors.str());
@@ -601,7 +613,7 @@ void sourceAppearance(ReaderContext& ctx,const XMLElement* element,ObjectRef ref
     }
     if(std::string(element->Name()?element->Name():"")=="t")if(const char* link=element->Attribute("MoleculeStudioNameLink"))bag.set("studio.nameLink.raw",link);
     if(ref.kind==ObjectKind::Text)if(auto owner=element->Attribute("MoleculeStudioStereoOwner"))bag.set("studio.stereo.raw",owner);
-    const std::string name=element->Name();if(!element->Attribute("MoleculeStudioPath")&&(name=="graphic"||name=="curve"||name=="embeddedobject")){tinyxml2::XMLPrinter out;element->Accept(&out);bag.set("studio.cdxml.graphic",out.CStr());}
+    const std::string name=element->Name();if(!element->Attribute("MoleculeStudioPath")&&!element->Attribute("MoleculeStudioAnnotationFrame")&&(name=="graphic"||name=="curve"||name=="embeddedobject")){tinyxml2::XMLPrinter out;element->Accept(&out);bag.set("studio.cdxml.graphic",out.CStr());}
 }
 
 // Mark the region belonging to an editable object and stash its bytes on that
@@ -633,7 +645,13 @@ void attachSource(ReaderContext& ctx, const ObjectRef& ref, const RawRegion& reg
         ctx.document.extensions(ref).set(std::string(kExtensionPrefix) + "source.order",
                                          std::string(buffer, buffer + length));
     }
-    ctx.document.extensions(ref).set(sourceKey(ref.kind, ref.id), region.bytes);
+    // Container transitions belong to the document. Keeping them on a node
+    // loses them when a cut removes the node or paste reuses its slot.
+    if(region.order>0&&region.prefixSize<region.bytes.size()&&region.bytes.find('<')<region.prefixSize){
+        auto order=std::to_string(region.order-1);
+        ctx.document.documentExtensions().set("pst.source.boundary."+order,region.bytes.substr(0,region.prefixSize));
+        ctx.document.extensions(ref).set(sourceKey(ref.kind, ref.id),region.bytes.substr(region.prefixSize));
+    }else ctx.document.extensions(ref).set(sourceKey(ref.kind, ref.id), region.bytes);
     // The signature is the load-time snapshot the writer compares against to
     // decide whether the source bytes are still valid for this object.
     // NOTE: the signature is NOT stored here. It is stored in a FINAL pass after the
@@ -777,6 +795,7 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
     {std::ostringstream value;value.precision(12);value<<position.x<<' '<<position.y;ctx.document.extensions(ref).set("studio.atom.source.xy",value.str());}
     region.ref = ref;
     if(auto xyz=element->Attribute("xyz")){std::istringstream input(xyz);double x,y,z;if(input>>x>>y>>z&&std::isfinite(z))ctx.document.extensions(ref).set("studio.atom.z",std::to_string(z));}
+    if(element->Attribute("MoleculeStudioLocked","yes"))ctx.document.extensions(ref).set("pst.attr.MoleculeStudioLocked","yes");
     if(auto number=element->Attribute("AtomNumber"))if(element->Attribute("ShowAtomNumber","yes"))ctx.document.extensions(ref).set("studio.atom.number",number);
 
     // Object tags are annotations on an atom, not replacement atom labels.
@@ -884,7 +903,6 @@ void readBondDeferred(ReaderContext& ctx, const XMLElement* element) {
     // The source ORDER is fixed at push time. A bond is resolved later (its endpoints
     // may be defined further down the file), so taking the order at attachSource time
     // would give every bond the order of the LAST object read.
-    region.order = static_cast<int>(ctx.regions.size());
     if (!region.orderAssigned) {
         region.order = static_cast<int>(ctx.regions.size());
         region.orderAssigned = true;
@@ -1205,7 +1223,7 @@ Error readGraphic(ReaderContext& ctx, const XMLElement* element, const char* ele
     if (!r.ok()) return r;
 
     const GraphicFamily family = std::string(elementName)=="embeddedobject" ? kGraphicPath : std::string(elementName)=="curve" ? (element->Attribute("CurvePoints")?kGraphicPath:kGraphicUnknown) : classifyGraphic(element);
-    const ObjectKind kind = objectKindForFamily(family);
+    const ObjectKind kind = element->Attribute("MoleculeStudioBio")&&element->Attribute("MoleculeStudioAnnotationFrame")?ObjectKind::BioShape:objectKindForFamily(family);
 
     if (kind == ObjectKind::Unknown) {
         // Either an unrecognised type, or a recognised vendor type this reader
@@ -1328,10 +1346,21 @@ Error readGraphic(ReaderContext& ctx, const XMLElement* element, const char* ele
     }
 
     core::ObjectId id = core::kInvalidObjectId;
+    if(const char* native=element->Attribute("MoleculeStudioAnnotationFrame")){
+        std::istringstream frame(native);unsigned dash,cap;
+        for(auto& point:record.geometry)if(!(frame>>point.x>>point.y)||!point.finite())return Error(ErrorCode::ParseError,"Invalid native drawing frame");
+        if(!(frame>>record.presetId>>record.scale>>record.rotation>>record.fillRGBA>>record.style.colorRGBA>>dash>>cap)||
+            !std::isfinite(record.scale)||!std::isfinite(record.rotation)||dash>255||cap>255)
+            return Error(ErrorCode::ParseError,"Invalid native drawing parameters");
+        record.style.dash=uint8_t(dash);record.style.lineCap=uint8_t(cap);
+    }
     r = ctx.document.addAnnotation(kind, record, &id);
     if (!r.ok()) return r;
     ++ctx.objectCount;
     const ObjectRef ref(kind, id);
+    if(element->Attribute("MoleculeStudioAnnotationFrame"))
+        for(const auto& field:studio_annotation_io::parameters)if(const char* value=element->Attribute(field.attribute))
+            ctx.document.extensions(ref).set(field.key,value);
     region.ref = ref;
     sourceAppearance(ctx,element,ref);
     attachSource(ctx, ref, region);
@@ -1880,6 +1909,18 @@ Error readInto(const std::string& bytes, core::Document& document,
         document.documentExtensions().set(std::string(kExtensionPrefix) + "source.epilogue",
                                           epilogue);
     }
+    std::map<int,core::ObjectId> areaBonds;
+    for(auto& b:document.bonds().records())if(b.isAlive())areaBonds[b.sourceId]=b.id;
+    std::vector<const XMLElement*> stack{root};
+    while(!stack.empty()){
+        auto item=stack.back();stack.pop_back();
+        for(auto child=item->FirstChildElement();child;child=child->NextSiblingElement())stack.push_back(child);
+        if(std::string(item->Name())!="ColoredMolecularArea"||!item->Attribute("BasisObjects"))continue;
+        uint32_t color;if(!ctx.color(item->Attribute("bgcolor"),&color))continue;
+        std::istringstream list(item->Attribute("BasisObjects"));ringarea::Edges ids;int id;
+        while(list>>id){if(!areaBonds.count(id)){ids.clear();break;}ids.insert(areaBonds[id]);}
+        ringarea::paint(document,ids,color,item->UnsignedAttribute("MoleculeStudioGradient"),item->IntAttribute("id"));
+    }
     if (report) report->objectsImported = ctx.objectCount;
     return document.validate();
 }
@@ -1972,11 +2013,31 @@ static void resolveProjectionGroups(const std::string& bytes, core::Document& do
 // Public entry points
 // ---------------------------------------------------------------------------
 // Declared in persistence.hpp; everything above this point is internal.
-core::Error readCdxml(const std::string& bytes, core::Document& document,
+core::Error readCdxml(const std::string& inputBytes, core::Document& document,
                       CdxmlReadReport* report, RefusalReport* refusals,
                       const CdxmlReadOptions& options) {
     if (document.totalSlotCount() != 0)
         return Error(ErrorCode::AlreadyExists, "Read target document is not empty");
+    std::string merged;
+    if(inputBytes.find("MoleculeStudioOutlineFor")!=std::string::npos){
+        tinyxml2::XMLDocument xml;
+        if(xml.Parse(inputBytes.c_str())==tinyxml2::XML_SUCCESS&&xml.RootElement()){
+            std::vector<XMLElement*> pending{xml.RootElement()},outlines;
+            std::set<int> owners;
+            while(!pending.empty()){
+                auto e=pending.back();pending.pop_back();
+                if(e->Attribute("MoleculeStudioOriginalZ")){e->SetAttribute("Z",e->IntAttribute("MoleculeStudioOriginalZ"));e->DeleteAttribute("MoleculeStudioOriginalZ");}
+                if(e->Attribute("MoleculeStudioOriginalInk")&&e->Attribute("MoleculeStudioPath")){
+                    owners.insert(e->IntAttribute("id"));e->SetAttribute("color",e->IntAttribute("MoleculeStudioOriginalInk"));e->DeleteAttribute("MoleculeStudioOriginalInk");
+                }
+                if(e->Attribute("MoleculeStudioOutlineFor")&&std::string(e->Name())=="curve"&&!e->FirstChild())outlines.push_back(e);
+                for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())pending.push_back(c);
+            }
+            for(auto e:outlines)if(owners.count(e->IntAttribute("MoleculeStudioOutlineFor")))xml.DeleteNode(e);
+            tinyxml2::XMLPrinter printer;xml.Print(&printer);merged=printer.CStr();
+        }
+    }
+    const auto& bytes=merged.empty()?inputBytes:merged;
     CdxmlReadReport local;
     RefusalReport localRefusals;
     // Parse into a scratch document: a refusal must leave the caller untouched.
@@ -2031,6 +2092,18 @@ core::Error readCdxml(const std::string& bytes, core::Document& document,
     if (!parsed.ok()) {
         if (refusals) *refusals = localRefusals;
         return parsed;
+    }
+    {
+        std::map<int,core::ObjectId> atoms;
+        for(const auto& text:scratch.texts().records())if(text.isAlive()){
+            auto& bag=scratch.extensions(ObjectRef(ObjectKind::Text,text.id));
+            auto data=bag.findValue("studio.query.stereo.raw");if(!data)continue;
+            if(atoms.empty())for(const auto& atom:scratch.atoms().records())if(atom.isAlive())atoms[atom.sourceId]=atom.id;
+            templates_queries::StereoFlag flag;
+            if(!templates_queries::decodeStereoFlag(*data,&flag))return Error(ErrorCode::ParseError,"Invalid query stereo flag");
+            for(auto& id:flag.atoms){auto it=atoms.find(id);if(it==atoms.end())return Error(ErrorCode::ParseError,"Missing query stereo atom");id=it->second;}
+            bag.set(templates_queries::kKeyStereoFlagData,templates_queries::encodeStereoFlag(flag));bag.erase("studio.query.stereo.raw");
+        }
     }
     if(!tables.empty()){
         std::map<int,core::ObjectId> textIds;for(const auto& text:scratch.texts().records())if(text.isAlive())textIds[text.sourceId]=text.id;

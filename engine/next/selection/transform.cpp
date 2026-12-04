@@ -267,7 +267,7 @@ TransformReport transformObjects(core::Document& document,
             if (!inRegion(options, core::Box(atom->position, atom->position))) break;
             const core::Vec2 moved = matrix.apply(atom->position);
             if (!moved.finite()) { ++report.refsSkippedUnsupported; break; }
-            document.setAtomPosition(ref.id, moved);
+            if(!document.setAtomPosition(ref.id,moved).ok()){++report.refsSkippedUnsupported;break;}
             movedAtoms.insert(ref.id);
             ++report.atomsMoved;
             break;

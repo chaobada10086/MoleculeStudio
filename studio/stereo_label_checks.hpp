@@ -96,16 +96,15 @@ void App::stereoLabelCheck(const std::string& dir){
         reset();PostQuitMessage(0);return;
     }
     auto position=size_t(it-chemistryQuick.begin());
-    auto image=std::find_if(chemistryQuick.begin(),chemistryQuick.end(),[](const Button& b){return b.cmd=="@textTidy";});
+    auto image=std::find_if(chemistryQuick.begin(),chemistryQuick.end(),[](const Button& b){return b.cmd=="@imageToStructure";});
     auto nmr=std::find_if(chemistryQuick.begin(),chemistryQuick.end(),[](const Button& b){return b.cmd=="@nmr";});
     require(image!=chemistryQuick.end()&&nmr!=chemistryQuick.end(),"neighbouring chemistry buttons exist");
-    require(position==size_t(image-chemistryQuick.begin())+1&&position+1==size_t(nmr-chemistryQuick.begin()),"button sits after 文字整理 and before 预测核磁");
+    require(position==size_t(image-chemistryQuick.begin())+1&&position+1==size_t(nmr-chemistryQuick.begin()),"button sits after 图片转结构 and before 预测核磁");
     for(auto& b:chemistryQuick)require(!b.r.IntersectsWith(stereo.r)||b.cmd=="@stereoLabels","chemistry quick buttons do not overlap");
 
-    // The seven quick buttons keep three per row and never collide with a group.
-    require(chemistryQuick.size()==8,"chemistry quick group holds eight buttons");
-    auto tidy=std::find_if(chemistryQuick.begin(),chemistryQuick.end(),[](const Button& b){return b.cmd=="@textTidy";});
-    require(tidy!=chemistryQuick.end()&&tidy->label=="文字整理","文字整理 button sits in the chemistry quick group");
+    // Verify the actual buttons fit the available space at each supported width.
+    auto tidy=std::find_if(chemistryQuick.begin(),chemistryQuick.end(),[](const Button& b){return b.cmd=="@open3D";});
+    require(tidy!=chemistryQuick.end()&&tidy->label=="3D","3D button sits in the chemistry quick group");
     for(int w:{800,1100,1500}){
         SetWindowPos(h,0,0,0,w,900,SWP_NOMOVE|SWP_NOZORDER);layout();
         for(size_t i=0;i<chemistryQuick.size();++i){
@@ -170,7 +169,40 @@ void App::stereoLabelCheck(const std::string& dir){
     require(reopenedLabels==placed.size(),"labels persist in the saved CDXML");
     std::string savedText;for(auto& t:reopened.doc.texts().records())if(t.isAlive())savedText+=fullText(reopened.doc,t.id);
     require(savedText.find("(S)")!=std::string::npos,"reopened labels keep the CIP text");
-    std::ofstream(dir+"/stereo-label-checks.json")<<"{\"cases\":"<<checked<<",\"layout_three_per_row\":true,\"button_between_image_and_nmr\":true,\"single_undo\":true,\"replace_own_labels\":true,\"labels_outside_ring\":true,\"cdxml_roundtrip\":true,\"labels\":"<<placed.size()<<"}";
+    ObjectId note=kInvalidObjectId;require(s.doc.addText(Vec2(1500,1500),12,"annotation control",&note).ok(),"add unrelated ordinary caption");
+    s.refresh();std::string fixture=dir+"/caption-collapse.cdxml";
+    require(s.save(fixture,true).ok(),"persist structure with unrelated caption");
+    auto checkCollapse=[&](){
+        auto stats=s.doc.stats();ObjectRef target,ordinary;
+        for(const auto& t:s.doc.texts().records())if(t.isAlive()){
+            ObjectRef ref(ObjectKind::Text,t.id);
+            if(fullText(s.doc,t.id)=="annotation control")ordinary=ref;
+            else if(!target.valid())target=ref;
+        }
+        require(target.valid()&&ordinary.valid(),"both generated and unrelated captions present");
+        auto center=[&](ObjectRef ref){
+            for(const auto& p:s.scene.primitives())if(p.source==ref&&!p.bounds.empty())
+                return (p.bounds.min+p.bounds.max)*.5;
+            auto b=selection::objectBounds(s.doc,ref);return (b.min+b.max)*.5;
+        };
+        require(!stereoCaptionAt(s,center(ordinary)).valid(),"ordinary text has no collapse action");
+        auto point=center(target);
+        s.activateCommand("chooseSelectionTool_Marquee");
+        auto view=s.view();view.center=point;s.setView(view);
+        auto device=s.view().toDevice(point);auto pos=MAKELPARAM(int(std::lround(device.x)),int(std::lround(device.y)));
+        SendMessageW(canvas,WM_LBUTTONDOWN,MK_LBUTTON,pos);SendMessageW(canvas,WM_LBUTTONUP,0,pos);
+        auto hit=stereoCaptionAt(s,point);require(hit==target,"hit generated caption");
+        HMENU menu=CreatePopupMenu();appendCollapseCaption(menu,hit);
+        bool enabled=(GetMenuState(menu,kCollapseStereoCaption,MF_BYCOMMAND)&(MF_DISABLED|MF_GRAYED))==0;
+        DestroyMenu(menu);require(enabled,"collapse action enabled for caption");
+        collapseStereoCaption(*this,hit);
+        require(!s.doc.texts().alive(target.id)&&fullText(s.doc,ordinary.id)=="annotation control","only generated caption removed");
+        auto after=s.doc.stats();
+        require(after.aliveTexts+1==stats.aliveTexts&&after.aliveAtoms==stats.aliveAtoms&&after.aliveBonds==stats.aliveBonds,"structure and sibling captions preserved");
+        require(s.undo().ok()&&s.doc.texts().alive(target.id),"caption collapse is undoable");
+    };
+    checkCollapse();require(s.open(fixture).ok(),"reopen caption fixture");checkCollapse();
+    std::ofstream(dir+"/stereo-label-checks.json")<<"{\"cases\":"<<checked<<",\"layout_three_per_row\":true,\"button_between_image_and_nmr\":true,\"single_undo\":true,\"replace_own_labels\":true,\"labels_outside_ring\":true,\"cdxml_roundtrip\":true,\"collapse_fresh_and_reopened\":true,\"labels\":"<<placed.size()<<"}";
     reset();
     PostQuitMessage(0);
 }

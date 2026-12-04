@@ -1,10 +1,8 @@
 #pragma once
 static const double graphicWidths[]={0,.25,.5,.6,.75,1,1.5,2,3,4};
 static const uint32_t graphicColors[]={0x000000FFu,0xDC1E1EFFu,0x0046DCFFu,0x008C46FFu,0xB400B4FFu,0xE68200FFu,0x6E6E6EFFu,0xFFFFFFFFu};
-static const char* graphicColorNames[]={"黑色","红色","蓝色","绿色","紫色","橙色","灰色","白色"};
 
 std::string graphicWidthText(double width){if(width<=0)return "自动（按样式）";std::ostringstream out;out<<width<<" 磅";return out.str();}
-std::string graphicColorText(uint32_t color){for(int i=0;i<8;++i)if(color==graphicColors[i])return graphicColorNames[i];char hex[16];std::snprintf(hex,sizeof(hex),"#%06X",unsigned(color>>8));return hex;}
 void App::paintGraphicFormatControl(Graphics& g,const Button& button){
     auto r=button.r;bool width=button.id=="graphics.width";
     if(hover==button.id)roundbox(g,r,4,studio_ui::skinColors().hover);
@@ -18,8 +16,7 @@ void App::paintGraphicFormatControl(Graphics& g,const Button& button){
         Pen sample(current,float(std::max(.7,std::min(7.,amount*2))));g.DrawLine(&sample,r.X+16,r.Y+68,r.GetRight()-16,r.Y+68);
         if(s.graphicsWidth<=0)txt(g,"自动",RectF(r.X+3,r.Y+76,r.Width-6,12),8.5f,muted,false,true);
     }else{
-        SolidBrush swatch(current);g.FillRectangle(&swatch,value.X+7,value.Y+8,14.f,12.f);g.DrawRectangle(&border,value.X+7,value.Y+8,14.f,12.f);
-        txt(g,graphicColorText(rgba),RectF(value.X+26,value.Y,value.Width-40,value.Height),11,ink,false,true);
+        SolidBrush swatch(current);g.FillRectangle(&swatch,value.X+7,value.Y+8,value.Width-25,12.f);g.DrawRectangle(&border,value.X+7,value.Y+8,value.Width-25,12.f);
         RectF bar(r.X+16,r.Y+66,r.Width-32,4);g.FillRectangle(&swatch,bar);
     }
 }
@@ -51,6 +48,38 @@ Error App::applyGraphicsStyle(double width,uint32_t color,bool setWidth,bool set
     if(setWidth)s.graphicsWidth=width;if(setColor)s.graphicsColor=color;
     invalidate();return Error();
 }
+bool App::drawTextSwatch(DRAWITEMSTRUCT* item){
+    if(!item||item->CtlType!=ODT_BUTTON||item->hwndItem!=colorBox)return false;
+    Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);
+    RectF area(0,0,float(item->rcItem.right),float(item->rcItem.bottom));
+    studio_ui::round(g,area,4*scale,studio_ui::skinColors().border);
+    area.Inflate(-2*scale,-2*scale);
+    studio_ui::round(g,area,3*scale,Color(255,BYTE(textSwatch>>24),BYTE(textSwatch>>16),BYTE(textSwatch>>8)));
+    if(item->itemState&ODS_FOCUS)DrawFocusRect(item->hDC,&item->rcItem);
+    return true;
+}
+void App::pickTextColor(){
+    syncTextControls();
+    HMENU menu=CreatePopupMenu();
+    for(UINT i=0;i<8;++i)AppendMenuW(menu,MF_OWNERDRAW,3200+i,(LPCWSTR)UINT_PTR(3200+i));
+    studio_i18n::appendMenu(menu,MF_SEPARATOR,0,nullptr);
+    studio_i18n::appendMenu(menu,MF_STRING,3100,L"更多颜色…");
+    POINT pt;GetCursorPos(&pt);
+    if(GetFocus()==colorBox){RECT box;GetWindowRect(colorBox,&box);pt={box.left,box.bottom};}
+    int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,h,nullptr);
+    DestroyMenu(menu);
+    if(choice>=3200&&choice<3208)error(applyTextColor(graphicColors[choice-3200]));
+    else if(choice==3100){
+        static COLORREF custom[16]={};CHOOSECOLORW picker={};
+        picker.lStructSize=sizeof(picker);picker.hwndOwner=h;picker.lpCustColors=custom;
+        picker.rgbResult=RGB(BYTE(textSwatch>>24),BYTE(textSwatch>>16),BYTE(textSwatch>>8));
+        picker.Flags=CC_FULLOPEN|CC_RGBINIT;
+        if(studio_i18n::chooseColor(&picker)){
+            auto c=picker.rgbResult;
+            error(applyTextColor((uint32_t(GetRValue(c))<<24)|(uint32_t(GetGValue(c))<<16)|(uint32_t(GetBValue(c))<<8)|255));
+        }
+    }
+}
 void App::graphicsStyleMenu(bool width){
     HMENU menu=CreatePopupMenu();
     HMENU widthMenu=width?menu:nullptr,colorMenu=width?nullptr:menu;
@@ -67,12 +96,13 @@ void App::graphicsStyleMenu(bool width){
         if(studio_i18n::chooseColor(&cc)){uint32_t color=(uint32_t(GetRValue(cc.rgbResult))<<24)|(uint32_t(GetGValue(cc.rgbResult))<<16)|(uint32_t(GetBValue(cc.rgbResult))<<8)|255;error(applyGraphicsStyle(s.graphicsWidth,color,false,true));}}
 }
 bool App::drawGraphicStyleItem(DRAWITEMSTRUCT* item){
-    if(!item||item->CtlType!=ODT_MENU)return false;int data=int(item->itemData);bool width=data>=2000&&data<2010,color=data>=3000&&data<3008;if(!width&&!color)return false;
+    if(!item||item->CtlType!=ODT_MENU)return false;int data=int(item->itemData);bool width=data>=2000&&data<2010,color=data>=3000&&data<3008;bool textColor=data>=3200&&data<3208;if(!width&&!color&&!textColor)return false;
+    int colorIndex=textColor?data-3200:data-3000;
     Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);g.TranslateTransform(float(item->rcItem.left),float(item->rcItem.top));g.ScaleTransform(scale,scale);
     float w=(item->rcItem.right-item->rcItem.left)/scale,h=(item->rcItem.bottom-item->rcItem.top)/scale;SolidBrush bg(item->itemState&ODS_SELECTED?Color(255,225,239,232):white);g.FillRectangle(&bg,0.f,0.f,w,h);
-    bool checked=width?std::abs(s.graphicsWidth-graphicWidths[data-2000])<1e-8:s.graphicsColor==graphicColors[data-3000];
+    bool checked=width?std::abs(s.graphicsWidth-graphicWidths[data-2000])<1e-8:(textColor?textSwatch:s.graphicsColor)==graphicColors[colorIndex];
     if(checked){Pen tick(teal,1.7f);g.DrawLine(&tick,7.f,h*.5f,11.f,h*.5f+4);g.DrawLine(&tick,11.f,h*.5f+4,17.f,h*.5f-4);}
     if(width){double value=graphicWidths[data-2000];Pen stroke(ink,float(std::max(.65,value>0?value*2:1.2)));g.DrawLine(&stroke,28.f,h*.5f,94.f,h*.5f);std::ostringstream label;if(value>0)label<<value<<" 磅";else label<<"自动（按样式）";txt(g,label.str(),RectF(108,0,w-118,h),11);}
-    else{uint32_t rgba=graphicColors[data-3000];SolidBrush swatch(Color(BYTE(rgba),BYTE(rgba>>24),BYTE(rgba>>16),BYTE(rgba>>8)));g.FillRectangle(&swatch,29.f,7.f,23.f,h-14);Pen border(line,1);g.DrawRectangle(&border,29.f,7.f,23.f,h-14);txt(g,graphicColorNames[data-3000],RectF(68,0,w-78,h),11);}
+    else{uint32_t rgba=graphicColors[colorIndex];SolidBrush swatch(Color(BYTE(rgba),BYTE(rgba>>24),BYTE(rgba>>16),BYTE(rgba>>8)));g.FillRectangle(&swatch,29.f,7.f,w-38,h-14);Pen border(line,1);g.DrawRectangle(&border,29.f,7.f,w-38,h-14);}
     return true;
 }

@@ -10,6 +10,7 @@
 // install folder is read-only (Store/MSIX). Geometry is kept in
 // points because that is what the document model and Page use.
 namespace pagedefaults {
+constexpr int maxSheetsPerAxis = 30;
 struct Values {
     double width=595.2756,height=841.8898;int across=1,down=1;bool enabled=false;
 };
@@ -19,7 +20,7 @@ inline std::wstring path(){
     return apppaths::dataFile(L"interface.ini");
 }
 inline bool valid(const Values& value){
-    return std::isfinite(value.width)&&std::isfinite(value.height)&&value.width>=72&&value.width<=14400&&value.height>=72&&value.height<=14400&&value.across>=1&&value.across<=20&&value.down>=1&&value.down<=20;
+    return std::isfinite(value.width)&&std::isfinite(value.height)&&value.width>=72&&value.width<=14400&&value.height>=72&&value.height<=14400&&value.across>=1&&value.across<=maxSheetsPerAxis&&value.down>=1&&value.down<=maxSheetsPerAxis;
 }
 inline Values load(){
     Values value;std::wstring file=path();wchar_t text[128]={};
@@ -31,7 +32,7 @@ inline Values load(){
     value.enabled=GetPrivateProfileIntW(L"Page",L"Default",0,file.c_str())!=0;
     value.width=read(L"WidthMM",25.4,5080,210)*72.0/25.4;
     value.height=read(L"HeightMM",25.4,5080,297)*72.0/25.4;
-    double across=read(L"Across",1,20,1),down=read(L"Down",1,20,1);
+    double across=read(L"Across",1,maxSheetsPerAxis,1),down=read(L"Down",1,maxSheetsPerAxis,1);
     value.across=across==int(across)?int(across):1;
     value.down=down==int(down)?int(down):1;
     if(!valid(value))return Values();

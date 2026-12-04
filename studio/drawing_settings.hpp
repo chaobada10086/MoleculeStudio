@@ -88,7 +88,7 @@ struct DrawingSettingsDialog {
         if(m==WM_DESTROY){DeleteObject(d->font);return TRUE;}return FALSE;
     }
     static bool show(HWND owner,DrawingSettings& settings,bool* apply){DrawingSettingsDialog d;d.draft=settings;
-        struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;t.t.cx=310;t.t.cy=220;
+        struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;t.t.cx=310;t.t.cy=220;
         if(DialogBoxIndirectParamW(GetModuleHandleW(nullptr),&t.t,owner,proc,(LPARAM)&d)!=1)return false;
         settings=d.draft;*apply=d.applyCurrent;return true;
     }

@@ -17,6 +17,14 @@ static void nmrVisualCheck(const std::string& dir){
     HWND h=CreateWindowExW(0,wc.lpszClassName,L"NMR test",WS_OVERLAPPEDWINDOW,0,0,1100,720,nullptr,nullptr,wc.hInstance,&nmr);require(h!=nullptr,"create NMR window");
     require(SendMessageW(GetDlgItem(h,732),CB_GETCURSEL,0,0)==1,"CDCl3 selected by default");wchar_t frequency[40]={};GetWindowTextW(GetDlgItem(h,734),frequency,40);require(wcstod(frequency,nullptr)==400,"400 MHz shown by default");
     require(SendMessageW(h,WM_ERASEBKGND,0,0)==1,"no visible background erase");
+    RECT full,two,settings,summary;
+    GetWindowRect(GetDlgItem(h,738),&full);GetWindowRect(GetDlgItem(h,742),&two);
+    GetWindowRect(GetDlgItem(h,740),&settings);GetWindowRect(GetDlgItem(h,720),&summary);
+    require(full.top==two.top&&two.top==settings.top&&full.right<=two.left&&two.right<=settings.left,"NMR action row");
+    require(summary.top>=full.bottom&&summary.top-full.bottom<=nmr.px(8),"compact NMR summary");
+    {auto bar=GetDlgItem(h,744);require(bar!=nullptr,"vertical gain control");
+    auto setGain=[&](int pos){SendMessageW(bar,TBM_SETPOS,TRUE,pos);SendMessageW(h,WM_VSCROLL,TB_THUMBTRACK,(LPARAM)bar);};
+    setGain(45);require(nmr.amplitude==2.,"gain doubles");setGain(60);require(nmr.amplitude==1.,"gain resets");}
     RectF chart,molecule;nmr.previewRects(h,&chart,&molecule);auto wheel=[&](double x,double y){POINT point={LONG(x*nmr.dpi/96),LONG(y*nmr.dpi/96)};ClientToScreen(h,&point);SendMessageW(h,WM_MOUSEWHEEL,MAKEWPARAM(0,WHEEL_DELTA),MAKELPARAM(point.x,point.y));};
     wheel(chart.X+chart.Width*.55,chart.Y+chart.Height*.5);require(nmr.chartZoom>1,"chart wheel message");wheel(molecule.X+molecule.Width*.5,molecule.Y+molecule.Height*.5);require(nmr.structureZoom>1,"structure wheel message");
     {int x=int((molecule.X+molecule.Width*.5)*nmr.dpi/96),y=int((molecule.Y+molecule.Height*.5)*nmr.dpi/96);SendMessageW(h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));SendMessageW(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(x+40,y+20));SendMessageW(h,WM_LBUTTONUP,0,MAKELPARAM(x+40,y+20));require(core::length(nmr.structurePan)>1,"structure pan message");}

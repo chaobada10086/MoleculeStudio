@@ -1,4 +1,5 @@
 #pragma once
+#include "settings_button_audit.hpp"
 struct ClipboardFixture {
     std::vector<std::pair<UINT,HANDLE>> saved;bool changed=false,available=true;
     static void release(UINT format,HANDLE handle){if(!handle)return;STGMEDIUM medium={};medium.tymed=format==CF_BITMAP?TYMED_GDI:format==CF_ENHMETAFILE?TYMED_ENHMF:format==CF_METAFILEPICT?TYMED_MFPICT:TYMED_HGLOBAL;medium.hGlobal=(HGLOBAL)handle;ReleaseStgMedium(&medium);}
@@ -18,6 +19,65 @@ struct ClipboardFixture {
 };
 void App::settingsAiCheck(const std::string& dir){
     auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    if(std::getenv("MOLECULE_STUDIO_BUTTON_AUDIT")){
+        require(std::getenv("MOLECULE_STUDIO_DATA_DIR"),"button audit needs isolated data directory");
+        studio_i18n::pathOverride()=W(dir+"/language.ini");studio_i18n::save(0);drawingSettings.path=W(dir+"/drawing.ini");
+        ai.storageOverride=W(dir+"/ai");CreateDirectoryW(ai.storageOverride.c_str(),nullptr);
+        showSettings(0);auto& sw=settingsWindow;sw.silent=true;
+        SettingsButtonAudit test;std::set<std::pair<bool,int>> seen;std::ofstream rows(dir+"/settings-buttons.tsv");
+        rows<<"page\tid\tcaption\tkind\tinitial_enabled\tnormal\thover\tpressed\tfocus\tdisabled\tnotifications\tresult\n";
+        auto click=[](HWND b){::SendMessageW(b,BM_CLICK,0,0);};
+        auto audit=[&](StudioSettingsWindow& page,int category,bool groups){
+            std::string file=groups?"groups":std::to_string(category);
+            SettingsButtonAudit::capture(page.hwnd,W(dir+"/page-"+file+".png"));
+            SetWindowSubclass(page.hwnd,SettingsButtonAudit::observe,0x834,(DWORD_PTR)&test);
+            for(auto b:SettingsButtonAudit::buttons(page.hwnd)){
+                int id=GetDlgCtrlID(b);
+                if(!seen.insert({groups,id}).second)continue;
+                bool nav=id>=810&&id<810+sw.kCategories,check=(GetWindowLongPtrW(b,GWL_STYLE)&BS_TYPEMASK)==BS_AUTOCHECKBOX;
+                bool action=!nav&&!check,language=id>=sw.kLang&&id<sw.kLang+15,enabled=IsWindowEnabled(b);
+                auto title=U(AiWindow::controlText(b));
+                ::SendMessageW(b,WM_MOUSELEAVE,0,0);SetFocus(page.hwnd);
+                uint64_t normal=SettingsButtonAudit::surface(b,action);
+                if(!enabled)EnableWindow(b,TRUE);
+                ::SendMessageW(b,WM_MOUSEMOVE,0,MAKELPARAM(4,4));
+                uint64_t hover=SettingsButtonAudit::surface(b,action);
+                ::SendMessageW(b,BM_SETSTATE,TRUE,0);uint64_t down=SettingsButtonAudit::surface(b,action);
+                ::SendMessageW(b,BM_SETSTATE,FALSE,0);::SendMessageW(b,WM_MOUSELEAVE,0,0);
+                SetFocus(b);::SendMessageW(b,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEFOCUS),0);
+                uint64_t focus=SettingsButtonAudit::surface(b,action);
+                SetFocus(page.hwnd);EnableWindow(b,FALSE);
+                uint64_t off=SettingsButtonAudit::surface(b,action);
+                EnableWindow(b,TRUE);
+                test.target=b;test.notifications=0;
+                // External applications, modal dialogs and destructive actions are isolated at the command boundary.
+                test.intercepted=!(nav||check||language||id==sw.kPresetButton||id==913||id==951||id==sw.kSkinReset||
+                                   id==985||id==986||id==987||id==984||id==sw.kStorePage||id==sw.kTutorialButton||id==800||id==801);
+                std::wstring url;
+                auto originalLink=page.openProjectLink;page.openProjectLink=[&](const wchar_t* value){url=value;return true;};
+                int opened=0;auto originalTutorial=page.openIllustratedTutorial;page.openIllustratedTutorial=[&](){++opened;};
+                auto wasChecked=::SendMessageW(b,BM_GETCHECK,0,0);
+                click(b);std::string result="command intercepted";
+                require(test.notifications==1,"button must emit one BN_CLICKED to its owner");
+                if(nav){require(page.category==id-810,"navigation target");result="opened page";page.select(category);}
+                else if(check){require(::SendMessageW(b,BM_GETCHECK,0,0)!=wasChecked,"switch changed");click(b);require(::SendMessageW(b,BM_GETCHECK,0,0)==wasChecked,"switch restored");result="toggled and restored";}
+                else if(language){require(studio_i18n::current()==id-sw.kLang&&studio_i18n::load()==id-sw.kLang,"language persistence");::SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(sw.kLang,BN_CLICKED),0);result="language saved";}
+                else if(id==sw.kPresetButton){require(page.category==4,"AI preset subpage");page.select(category);result="opened AI preset";}
+                else if(id==984||id==sw.kStorePage){require(url==(id==sw.kStorePage?sw.storeUrl():L"https://github.com/chaobada10086/MoleculeStudio"),"link target");result="verified URL in stub";}
+                else if(id==sw.kTutorialButton){require(opened==1,"guide button opens the illustrated tutorial once");result="verified tutorial callback";}
+                else if(id==801){require(!IsWindowVisible(page.hwnd),"close hides settings");ShowWindow(page.hwnd,SW_SHOW);result="closed and reopened";}
+                else if(!test.intercepted)result="executed in fixture";
+                require(hover!=down,"hover and pressed button surfaces differ");require(focus!=off,"keyboard focus and disabled button surfaces differ");
+                page.openProjectLink=originalLink;page.openIllustratedTutorial=originalTutorial;EnableWindow(b,enabled);
+                rows<<file<<'\t'<<id<<'\t'<<title<<'\t'<<(nav?"navigation":check?"switch":language?"language":"action")<<'\t'<<enabled<<'\t'<<normal<<'\t'<<hover<<'\t'<<down<<'\t'<<focus<<'\t'<<off<<'\t'<<test.notifications<<'\t'<<result<<std::endl;
+            }
+            RemoveWindowSubclass(page.hwnd,SettingsButtonAudit::observe,0x834);
+        };
+        for(int page:{0,1,4,2,3,5,7,8,9,10,11}){sw.select(page);audit(sw,page,false);}
+        showCustomGroups();groupsWindow.silent=true;audit(groupsWindow,sw.kGroups,true);
+        std::ofstream(dir+"/buttons-passed.txt")<<seen.size()<<" actual buttons, 12 pages, five native paint states\n";
+        PostQuitMessage(0);return;
+    }
     if(std::getenv("MOLECULE_STUDIO_DOCK_DISPLAY_CHECK")){
         ai.storageOverride=W(dir+"/ai");CreateDirectoryW(ai.storageOverride.c_str(),nullptr);
         showAI();ai.set(711,"停靠布局测试");ai.set(723,"模型 · very-long-model-identifier-for-layout-testing");
@@ -51,7 +111,7 @@ void App::settingsAiCheck(const std::string& dir){
         showSettings(0);auto& sw=settingsWindow;
         auto draft=L"19.25";sw.set(910,draft);
         std::ofstream samples(dir+"/navigation.csv");samples<<"round,page,ms,select_ms,paint_ms\n";
-        for(int round=0;round<10;++round)for(int id:{5,1,10,0,9,7,4,3,8,2}){
+        for(int round=0;round<10;++round)for(int id:{5,1,10,0,9,7,11,3,8,2}){
             auto start=std::chrono::steady_clock::now();
             SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(810+id,BN_CLICKED),0);
             auto selected=std::chrono::steady_clock::now();RedrawWindow(sw.hwnd,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
@@ -231,16 +291,17 @@ void App::settingsAiCheck(const std::string& dir){
         showSettings(0);auto& sw=settingsWindow;auto digest=s.doc.digest();
         require(!sw.completionReady,"hidden lists are lazy");
         sw.set(910,L"18.5");sw.set(950,L"User draft stays unchanged / 用户草稿");
-        for(int category=0;category<8;++category){sw.select(category);UpdateWindow(sw.hwnd);
+        for(int category=0;category<sw.kCategories;++category){if(category==sw.kGroups)continue;sw.select(category);UpdateWindow(sw.hwnd);
             for(int id=910;id<=981;++id)if(sw.group(id)>=0&&GetDlgItem(sw.hwnd,id))require(bool(IsWindowVisible(GetDlgItem(sw.hwnd,id)))==(sw.group(id)==category),"exclusive page visibility");}
         require(sw.completionReady,"lists fill on first use");
         auto capture=[&](const std::string& file){UpdateWindow(sw.hwnd);RECT r;GetWindowRect(sw.hwnd,&r);int width=r.right-r.left,height=r.bottom-r.top;HDC dc=GetDC(sw.hwnd),mem=CreateCompatibleDC(dc);HBITMAP bmp=CreateCompatibleBitmap(dc,width,height);auto old=SelectObject(mem,bmp);PrintWindow(sw.hwnd,mem,2);SelectObject(mem,old);Bitmap image(bmp,nullptr);UINT n=0,bytes=0;GetImageEncodersSize(&n,&bytes);std::vector<BYTE> data(bytes);auto codecs=(ImageCodecInfo*)data.data();GetImageEncoders(n,bytes,codecs);for(UINT i=0;i<n;++i)if(wcscmp(codecs[i].MimeType,L"image/png")==0)image.Save(W(dir+"/"+file+".png").c_str(),&codecs[i].Clsid,0);DeleteObject(bmp);DeleteDC(mem);ReleaseDC(sw.hwnd,dc);};
-        for(int language=0;language<15;++language){SendDlgItemMessageW(sw.hwnd,980,CB_SETCURSEL,language,0);SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(980,CBN_SELCHANGE),0);
+        for(int language=0;language<15;++language){sw.select(7);require(IsWindowVisible(GetDlgItem(sw.hwnd,sw.kLang+language)),"language button visible");SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(sw.kLang+language,BN_CLICKED),0);
             require(studio_i18n::current()==language&&studio_i18n::load()==language,"language persists");
             require(sw.text(800)==studio_i18n::tr(L"保存设置"),"button translated");
             for(auto& row:studio_i18n::catalog())require(row.second.text[language]&&*row.second.text[language],"complete language catalog");
             require(sw.text(910)==L"18.5"&&sw.text(950)==L"User draft stays unchanged / 用户草稿","draft survives language change");
             sw.select(7);capture("language-"+std::to_string(language));sw.select(0);capture("drawing-"+std::to_string(language));
+            if(language==0||language==2||language==11){sw.select(sw.kContext);capture("context-"+std::to_string(language));sw.select(8);capture("about-"+std::to_string(language));}
         }
         studio_i18n::current()=0;sw.translate();
         sw.set(968,L"SO4");
@@ -307,6 +368,56 @@ void App::settingsAiCheck(const std::string& dir){
         drawingSettings=original;drawingSettings.save();sw.applyDrawing=callback;sw.silent=silent;sw.dirty[0]=false;sw.populate();sw.select(0);
         std::ofstream(dir+"/detailed-settings-ui-checks.json")<<"{\"passed\":true,\"all_presets\":true,\"independent_fields\":true,\"save_without_apply\":true,\"save_as\":true,\"reuse\":true,\"delete\":true,\"invalid_rejected\":true}";
     }
+    {
+        auto& sw=settingsWindow;
+        sw.select(sw.kContext);
+        auto list=GetDlgItem(sw.hwnd,sw.kMenuList);
+        require(IsWindowVisible(list)&&size_t(ListView_GetItemCount(list))==contextmenu::options().size(),"all context actions visible in settings");
+        std::vector<bool> original;
+        auto verifyAll=[&](){
+            for(size_t i=0;i<contextmenu::options().size();++i){
+                const auto& option=contextmenu::options()[i];
+                HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,option.command,option.caption);
+                contextmenu::filter(menu,option.scope);
+                require((GetMenuItemCount(menu)==1)==bool(ListView_GetCheckState(list,i)),"context action follows its own preference");
+                DestroyMenu(menu);
+            }
+        };
+        auto verifySelection=[&](){
+            HMENU menu=CreatePopupMenu();appendSelectionContextMenu(menu,true,true);
+            for(int command:{1,2,3,4,5,6,7,8,9,10,11,12,13,185}){
+                auto option=contextmenu::find(contextmenu::Selection,command);
+                require(option&&contextmenu::visible(*option)==(GetMenuState(menu,command,MF_BYCOMMAND)!=UINT(-1)),"selection command matches settings");
+            }
+            DestroyMenu(menu);
+        };
+        verifyAll();verifySelection();
+        for(size_t i=0;i<contextmenu::options().size();++i){original.push_back(ListView_GetCheckState(list,i)!=FALSE);ListView_SetCheckState(list,i,!original.back());}
+        require(sw.save(),"save all context preferences");verifyAll();verifySelection();
+        for(size_t i=0;i<original.size();++i)ListView_SetCheckState(list,i,original[i]);
+        require(sw.save(),"restore context preferences");verifyAll();verifySelection();
+        sw.select(8);require(IsWindowVisible(GetDlgItem(sw.hwnd,sw.kStorePage))&&sw.text(sw.kStorePage).find(L"9nc68npqh23x")!=std::wstring::npos,"verified Store product link visible");
+        auto guide=GetDlgItem(sw.hwnd,sw.kTutorialButton);
+        require(IsWindowVisible(guide),"illustrated guide on About page");
+        RECT linkBox,guideBox;GetWindowRect(GetDlgItem(sw.hwnd,984),&linkBox);GetWindowRect(guide,&guideBox);
+        require(linkBox.bottom<guideBox.top,"guide has its own row");
+        int openCount=0;auto openGuide=sw.openIllustratedTutorial;sw.openIllustratedTutorial=[&](){++openCount;};
+        SendMessageW(guide,BM_CLICK,0,0);sw.openIllustratedTutorial=openGuide;
+        require(openCount==1,"native guide button requests tutorial");
+        sw.select(3);require(!IsWindowVisible(guide),"guide exclusive to About page");auto all=sw.text(931);sw.set(sw.kShortcutSearch,L"Ctrl");require(!sw.text(931).empty()&&sw.text(931).size()<all.size(),"shortcut search narrows displayed results");sw.set(sw.kShortcutSearch,L"");
+        int savedLanguage=studio_i18n::current();
+        sw.select(7);
+        for(int i=0;i<15;++i){
+            auto btn=GetDlgItem(sw.hwnd,sw.kLang+i);
+            require(IsWindowVisible(btn)&&sw.text(sw.kLang+i)==studio_i18n::name(i),"language button shows native name");
+            SendMessageW(btn,BM_CLICK,0,0);require(studio_i18n::current()==i&&studio_i18n::load()==i,"language button persists");
+            wchar_t entry[256]={};
+            LVITEMW first={};first.iSubItem=0;first.pszText=entry;first.cchTextMax=256;SendMessageW(list,LVM_GETITEMTEXTW,0,(LPARAM)&first);
+            require(std::wstring(entry)==studio_i18n::tr(contextmenu::options().front().caption),"context command translated");
+        }
+        SendMessageW(GetDlgItem(sw.hwnd,sw.kLang+savedLanguage),BM_CLICK,0,0);sw.select(0);
+        std::ofstream(dir+"/menu-language-check.txt")<<"context menu toggles, shortcut search, 15 native language buttons: PASS";
+    }
     bool completionVisible=IsWindowVisible(GetDlgItem(settingsWindow.hwnd,917))!=0;require(completionVisible,"group completion toggle visible in settings");
     {auto before=s.doc.digest();bool original=chemcompletion::enabled();auto apply=settingsWindow.applyDrawing;int applied=0;
         settingsWindow.applyDrawing=[&](const DrawingSettings&,bool){++applied;};
@@ -322,10 +433,11 @@ void App::settingsAiCheck(const std::string& dir){
         bool pageVisible=IsWindowVisible(GetDlgItem(settingsWindow.hwnd,969))&&IsWindowVisible(GetDlgItem(settingsWindow.hwnd,966))&&IsWindowVisible(list);
         require(pageVisible,"group completion page shows its controls");
         int rows=list?int(SendMessageW(list,LVM_GETITEMCOUNT,0,0)):0;
-        require(rows>0&&size_t(rows)==chemcompletion::list().size(),"completion list is populated from the dictionary");
+        require(rows>0&&size_t(rows)==completionsearch::search("").size(),"completion list is populated from the dictionary");
         settingsWindow.set(968,L"Boc");settingsWindow.fillCompletion();require(int(SendMessageW(list,LVM_GETITEMCOUNT,0,0))>0&&int(SendMessageW(list,LVM_GETITEMCOUNT,0,0))<rows,"search filters abbreviations");settingsWindow.set(968,L"");settingsWindow.fillCompletion();
-        auto entries=chemcompletion::list();auto sample=entries.front();
-        ListView_SetItemState(list,0,LVIS_FOCUSED,LVIS_FOCUSED);SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
+        int sampleRow=0;while(sampleRow<rows&&settingsWindow.completionRows[sampleRow].entry.key.empty())++sampleRow;
+        require(sampleRow<rows,"at least one editable abbreviation");auto sample=settingsWindow.completionRows[sampleRow].entry;
+        ListView_SetItemState(list,sampleRow,LVIS_FOCUSED,LVIS_FOCUSED);SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
         NMLISTVIEW view={};view.hdr.hwndFrom=list;view.hdr.idFrom=961;view.hdr.code=LVN_ITEMCHANGED;view.iItem=0;view.uChanged=LVIF_STATE;
         SendMessageW(settingsWindow.hwnd,WM_NOTIFY,961,(LPARAM)&view);
         bool switched=false;for(const auto& entry:chemcompletion::list())if(entry.key==sample.key)switched=entry.enabled==!sample.enabled;
@@ -349,7 +461,7 @@ void App::settingsAiCheck(const std::string& dir){
             require(formulaRow&&settingsWindow.text(802).find(L"公式")!=std::wstring::npos,"SO4 exposes formula scope and explanation");
             query(L"t bu");require(!settingsWindow.completionKeys.empty()&&settingsWindow.completionKeys[0]=="tbu","normalized filtered row keeps correct checkbox key");
             bool original=true;for(auto e:chemcompletion::list())if(e.key=="tbu")original=e.enabled;
-            auto disabled=chemcompletion::state().disabled;ListView_SetItemState(list,0,LVIS_FOCUSED,LVIS_FOCUSED);SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
+            auto disabled=chemcompletion::state().disabled;ListView_SetItemState(list,sampleRow,LVIS_FOCUSED,LVIS_FOCUSED);SendMessageW(list,WM_KEYDOWN,VK_SPACE,0);
             require((chemcompletion::state().disabled.count("tbu")!=0)==original,"filtered checkbox toggles matching abbreviation");require(chemcompletion::setEnabled("tbu",original),"restore checkbox state");require(chemcompletion::state().disabled==disabled,"other keys untouched");
             query(L"zzzzzzzzzzzzzzzz");require(settingsWindow.completionKeys.empty()&&settingsWindow.text(802).find(L"没有匹配")!=std::wstring::npos,"empty search explains no match");query(L"");
             std::ofstream(dir+"/fuzzy-ui-checks.json")<<"{\"passed\":true,\"so4_visible\":true,\"formula_no_checkbox\":true,\"filtered_checkbox_identity\":true,\"no_match_explanation\":true}";
@@ -391,20 +503,25 @@ void App::settingsAiCheck(const std::string& dir){
         require(pageVisible,"page category shows the default-page checkbox");
         settingsWindow.select(0);require(!IsWindowVisible(checkbox),"other categories hide the default-page checkbox");settingsWindow.select(2);
         require(IsDlgButtonChecked(settingsWindow.hwnd,946)==(original.enabled?BST_CHECKED:BST_UNCHECKED),"checkbox mirrors the stored default");
-        settingsWindow.set(942,L"210");settingsWindow.set(943,L"297");settingsWindow.set(944,L"10");settingsWindow.set(945,L"10");
+        settingsWindow.set(942,L"210");settingsWindow.set(943,L"297");settingsWindow.set(944,L"30");settingsWindow.set(945,L"30");
         SendMessageW(settingsWindow.hwnd,WM_COMMAND,MAKEWPARAM(942,EN_CHANGE),(LPARAM)GetDlgItem(settingsWindow.hwnd,942));
         CheckDlgButton(settingsWindow.hwnd,946,BST_CHECKED);
         SendMessageW(settingsWindow.hwnd,WM_COMMAND,MAKEWPARAM(946,BN_CLICKED),(LPARAM)checkbox);
         bool dirty=settingsWindow.dirty[2];require(dirty,"page draft marked dirty");
         bool saved=settingsWindow.save();require(saved,"save page with the default flag");
         auto stored=pagedefaults::load();
-        require(stored.enabled&&stored.across==10&&stored.down==10,"default flag and page counts persist");
+        require(stored.enabled&&stored.across==30&&stored.down==30,"default flag and page counts persist");
         require(std::abs(stored.width-595.2756)<.01&&std::abs(stored.height-841.8898)<.01,"default paper size persists");
         Document fresh;auto page=studioio::Page::get(fresh);
-        require(page.across==10&&page.down==10&&std::abs(page.width-stored.width)<.01&&std::abs(page.x+page.width*.5)<.01,"new documents start from the default page");
-        require(studioio::Page::get(s.doc).across==10,"the current document receives the saved page");
+        require(page.across==30&&page.down==30&&std::abs(page.width-stored.width)<.01&&std::abs(page.x+page.width*.5)<.01,"new documents start from the default page");
+        require(studioio::Page::get(s.doc).across==30,"the current document receives the saved page");
         {Document explicitPage;studioio::Page own;own.width=400;own.height=650;own.across=2;own.down=3;own.store(explicitPage);
          auto kept=studioio::Page::get(explicitPage);require(kept.across==2&&kept.down==3&&std::abs(kept.width-400)<.01,"documents with their own page keep it");}
+        {std::string xml; require(studioio::exportXml(s.doc,&xml).ok(),"export 30 by 30 sheets");
+         Document loaded;studioio::readPage(xml,loaded);const auto grid=studioio::Page::get(loaded);
+         require(loaded.documentExtensions().findValue("studio.page")&&grid.across==30&&grid.down==30,"CDXML preserves the full grid");
+         auto invalid=grid;invalid.across=31;require(!invalid.valid(),"reject more than 30 columns");
+         invalid=grid;invalid.down=31;require(!invalid.valid(),"reject more than 30 rows");}
         // The capture below is produced by an external screen grab; keep the
         // window on the page tab so the screenshot shows the new checkbox.
         if(GetEnvironmentVariableW(L"MOLECULE_STUDIO_PAGE_DEFAULT_KEEP_OPEN",nullptr,0)>0){settingsWindow.select(2);ShowWindow(settingsWindow.hwnd,SW_SHOWNORMAL);SetForegroundWindow(settingsWindow.hwnd);return;}
@@ -414,12 +531,12 @@ void App::settingsAiCheck(const std::string& dir){
         require(!pagedefaults::load().enabled,"unchecking clears the stored default");
         Document blank;auto a4=studioio::Page::get(blank);
         require(a4.across==1&&a4.down==1&&std::abs(a4.width-595.2756)<.01,"new documents return to A4");
-        std::ofstream(dir+"/page-defaults-check.json")<<std::boolalpha<<"{\"checkbox_visible\":"<<pageVisible<<",\"category_scoped\":true,\"persisted\":"<<stored.enabled<<",\"new_document_page\":"<<(page.across==10)<<",\"uncheck_restores_a4\":true}";
+        std::ofstream(dir+"/page-defaults-check.json")<<std::boolalpha<<"{\"checkbox_visible\":"<<pageVisible<<",\"category_scoped\":true,\"persisted\":"<<stored.enabled<<",\"new_document_page\":"<<(page.across==30)<<",\"uncheck_restores_a4\":true}";
     }
     if(GetEnvironmentVariableW(L"MOLECULE_STUDIO_PAGE_DEFAULT_CHECK_ONLY",nullptr,0)>0){ShowWindow(settingsWindow.hwnd,SW_HIDE);s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;}
     if(GetEnvironmentVariableW(L"MOLECULE_STUDIO_COMPLETION_CHECK_ONLY",nullptr,0)>0){ShowWindow(settingsWindow.hwnd,SW_HIDE);s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;}
     settingsWindow.select(1);require(IsWindowVisible(GetDlgItem(settingsWindow.hwnd,920))&&!IsWindowVisible(GetDlgItem(settingsWindow.hwnd,910)),"API category controls");
-    SendMessageW(settingsWindow.hwnd,WM_COMMAND,MAKEWPARAM(814,BN_CLICKED),(LPARAM)GetDlgItem(settingsWindow.hwnd,814));require(settingsWindow.category==4&&IsWindowVisible(GetDlgItem(settingsWindow.hwnd,950)),"preset navigation button opens editor");settingsWindow.set(950,L"测试预设：用简洁中文回复，优先排成三列。");SendMessageW(settingsWindow.hwnd,WM_COMMAND,MAKEWPARAM(950,EN_CHANGE),(LPARAM)GetDlgItem(settingsWindow.hwnd,950));require(settingsWindow.dirty[4],"prompt edit marks draft");require(settingsWindow.save(),"save custom prompt");
+    SendMessageW(settingsWindow.hwnd,WM_COMMAND,MAKEWPARAM(settingsWindow.kPresetButton,BN_CLICKED),(LPARAM)GetDlgItem(settingsWindow.hwnd,settingsWindow.kPresetButton));require(settingsWindow.category==4&&IsWindowVisible(GetDlgItem(settingsWindow.hwnd,950)),"preset navigation button opens editor");settingsWindow.set(950,L"测试预设：用简洁中文回复，优先排成三列。");SendMessageW(settingsWindow.hwnd,WM_COMMAND,MAKEWPARAM(950,EN_CHANGE),(LPARAM)GetDlgItem(settingsWindow.hwnd,950));require(settingsWindow.dirty[4],"prompt edit marks draft");require(settingsWindow.save(),"save custom prompt");
     ai.preset.clear();ai.load();require(ai.preset==U(settingsWindow.text(950)),"custom prompt persists");
     SendMessageW(settingsWindow.hwnd,WM_COMMAND,951,0);require(settingsWindow.text(950)==W(AiWindow::defaultPreset()),"reset preset button");require(settingsWindow.save(),"save reset preset");
     ai.preset="other";ai.load();require(ai.preset==AiWindow::defaultPreset(),"default preset reloads");
@@ -434,7 +551,10 @@ void App::settingsAiCheck(const std::string& dir){
     ai.toggleDock();require(!ai.docked&&GetParent(ai.hwnd)==nullptr,"AI undocks");ShowWindow(ai.hwnd,SW_MINIMIZE);require(IsIconic(ai.hwnd),"independent AI minimizes");ShowWindow(ai.hwnd,SW_RESTORE);require(ai.get(711)=="draft remains through docking","minimize retains draft");require(s.doc.digest()==digest,"window changes do not modify document");
     SetWindowPos(h,nullptr,0,0,parent.right-parent.left,parent.bottom-parent.top,SWP_NOMOVE|SWP_NOZORDER);layout();
     bool clipboardTest=false;
-    {ClipboardFixture clipboard(ai.hwnd);if(clipboard.available){require(clipboard.install(ai.hwnd),"install temporary clipboard image");require(AiWindow::clipboardImageAvailable(),"clipboard image detected");SendDlgItemMessageW(ai.hwnd,711,WM_PASTE,0,0);require(ai.imageTemporary&&!ai.imagePath.empty(),"Ctrl+V path creates image attachment");require(ai.get(711)=="draft remains through docking","image paste leaves text intact");Bitmap pasted(ai.imagePath.c_str());require(pasted.GetLastStatus()==Ok&&pasted.GetWidth()==28&&pasted.GetHeight()==20,"clipboard image decodes correctly");clipboardTest=true;}}
+    {ClipboardFixture clipboard(ai.hwnd);if(clipboard.available){require(clipboard.install(ai.hwnd),"install temporary clipboard image");require(AiWindow::clipboardImageAvailable(),"clipboard image detected");SendDlgItemMessageW(ai.hwnd,711,WM_PASTE,0,0);if(!ai.imageTemporary||ai.imagePath.empty()){
+            auto diagnostic=ai.chat.messages.empty()?std::string():U(ai.chat.messages.back().text);
+            throw std::runtime_error("Ctrl+V path creates image attachment: "+diagnostic);
+        }require(ai.get(711)=="draft remains through docking","image paste leaves text intact");Bitmap pasted(ai.imagePath.c_str());require(pasted.GetLastStatus()==Ok&&pasted.GetWidth()==28&&pasted.GetHeight()==20,"clipboard image decodes correctly");clipboardTest=true;}}
     auto temporary=ai.imagePath;ai.clearImage();if(!temporary.empty())require(GetFileAttributesW(temporary.c_str())==INVALID_FILE_ATTRIBUTES,"clearing attachment removes temporary image");
     ai.hide();settingsWindow.select(4);ShowWindow(settingsWindow.hwnd,SW_HIDE);
     std::ofstream(dir+"/checks.json")<<"{\"category_window\":true,\"preset_button_click\":true,\"speaker_bubbles\":true,\"compact_toolbar\":true,\"toolbar_autohide\":true,\"pane_lock\":true,\"api_category\":true,\"prompt_save_reload\":true,\"prompt_reset\":true,\"independent_ai\":true,\"minimize\":true,\"dock_undock\":true,\"conversation_retained\":true,\"canvas_nonoverlap\":true,\"compact_sidebar\":true,\"clipboard_preserved\":true,\"clipboard_image_paste\":"<<(clipboardTest?"true":"false")<<",\"temporary_image_cleanup\":true}";

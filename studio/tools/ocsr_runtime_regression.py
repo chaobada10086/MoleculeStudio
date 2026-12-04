@@ -12,55 +12,28 @@ import ocsr_service as service
 from rdkit import Chem
 
 class OcsrRuntime(unittest.TestCase):
-    def make_runtime(self, root):
-        runtime = root/'portable 带空格/runtime'
-        (runtime/'venv/Lib/site-packages').mkdir(parents=True)
-        (runtime/'venv/Scripts').mkdir(parents=True)
-        (runtime/'venv/Scripts/python.exe').touch()
-        base = runtime/'python/cpython-3.10-windows-x86_64-none'
-        (base/'Lib/encodings').mkdir(parents=True)
-        (base/'python.exe').touch(); (base/'Lib/encodings/__init__.py').touch()
-        (runtime/'venv/pyvenv.cfg').write_text('home = C:\\deleted\\old-version\ninclude-system-site-packages = false\n', encoding='utf-8')
-        return runtime, base
-
-    def test_moved_runtime_uses_bundled_interpreter(self):
+    def test_bundled_python_is_preferred_even_with_old_runtime_setting(self):
         with tempfile.TemporaryDirectory() as directory:
-            runtime, base = self.make_runtime(Path(directory))
-            cfg = runtime/'venv/pyvenv.cfg'
-            original = cfg.read_bytes()
-            python, site = bridge.prepare_runtime(runtime)
-            self.assertEqual(python, base/'python.exe')
-            self.assertEqual(site, runtime/'venv/Lib/site-packages')
-            self.assertEqual(cfg.read_bytes(),original)
-
-    def test_shared_runtime_uses_core_and_preserves_ocsr_site(self):
-        with tempfile.TemporaryDirectory() as directory:
-            app = Path(directory)
-            runtime, _ = self.make_runtime(app)
-            (runtime/'use-core-python').touch()
-            core = app/'chemistry_python'
-            (core/'Lib/encodings').mkdir(parents=True)
-            (core/'python.exe').touch()
-            (core/'Lib/encodings/__init__.py').touch()
-            python, site = bridge.prepare_runtime(runtime, app)
-            self.assertEqual(python, core/'python.exe')
-            self.assertEqual(site, runtime/'venv/Lib/site-packages')
-            (core/'python.exe').unlink()
-            with self.assertRaisesRegex(ValueError, 'encodings'):
-                bridge.prepare_runtime(runtime, app)
-
-    def test_missing_stdlib_has_explicit_error(self):
-        with tempfile.TemporaryDirectory() as directory:
-            runtime, base = self.make_runtime(Path(directory)); (base/'Lib/encodings/__init__.py').unlink()
-            with self.assertRaisesRegex(ValueError, 'encodings'): bridge.prepare_runtime(runtime)
+            base = Path(directory) / "portable 带空格"
+            python = base / "chemistry_python" / "python.exe"
+            python.parent.mkdir(parents=True)
+            python.touch()
+            (base / "ocsr_service.py").touch()
+            with patch.dict(os.environ, {"MOLECULE_STUDIO_OCSR_RUNTIME": "obsolete"}):
+                with patch.object(bridge.subprocess, "Popen", side_effect=OSError("test launch")) as launch:
+                    with self.assertRaises(bridge.OcsrServiceError):
+                        with bridge.service_session(base): pass
+            args = launch.call_args.args[0]
+            self.assertEqual(args[0], str(python))
+            self.assertNotIn("--models", args)
+            self.assertNotIn("PYTHONPATH", launch.call_args.kwargs["env"])
 
     def test_startup_exit_reports_real_stderr_and_code(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root/'ocsr_service.py').write_text('import sys\nsys.stderr.write("missing_test_dependency\\n")\nsys.exit(7)\n', encoding='utf-8')
-            with patch.object(bridge, 'prepare_runtime', return_value=(Path(sys.executable),root/"site-packages")):
-                with self.assertRaises(bridge.OcsrServiceError) as error:
-                    with bridge.service_session(root): pass
+            with self.assertRaises(bridge.OcsrServiceError) as error:
+                with bridge.service_session(root): pass
             self.assertIn('missing_test_dependency', str(error.exception))
             self.assertEqual(error.exception.diagnostics['exit_code'], 7)
             self.assertEqual(error.exception.diagnostics['stage'], 'service_startup')
@@ -69,8 +42,8 @@ class OcsrRuntime(unittest.TestCase):
     def test_startup_handshake_and_python_environment_isolation(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)/'应用 带空格'; root.mkdir()
-            (root/'ocsr_service.py').write_text('import sys,os,xml.etree.ElementTree as E\nassert not os.environ.get("PYTHONHOME")\nassert os.environ["PYTHONPATH"]==os.path.join(os.getcwd(),"site-packages")\nfor line in sys.stdin:\n r=E.fromstring(line);print(E.tostring(E.Element("response",{"ok":"1","id":r.get("id",""),"pong":"1"}),encoding="unicode"),flush=True)\n', encoding='utf-8')
-            with patch.object(bridge, 'prepare_runtime', return_value=(Path(sys.executable),root/"site-packages")), patch.dict(os.environ, {'PYTHONHOME':'C:\\wrong', 'PYTHONPATH':'C:\\wrong'}):
+            (root/'ocsr_service.py').write_text('import sys,os,xml.etree.ElementTree as E\nassert not os.environ.get("PYTHONHOME")\nassert not os.environ.get("PYTHONPATH")\nfor line in sys.stdin:\n r=E.fromstring(line);print(E.tostring(E.Element("response",{"ok":"1","id":r.get("id",""),"pong":"1"}),encoding="unicode"),flush=True)\n', encoding='utf-8')
+            with patch.dict(os.environ, {'PYTHONHOME':'C:\\wrong', 'PYTHONPATH':'C:\\wrong'}):
                 with bridge.service_session(root) as request:
                     response = request({'op':'ping','id':'real-after-startup'})
                     self.assertEqual(response.get('id'), 'real-after-startup')
@@ -84,8 +57,9 @@ class OcsrRuntime(unittest.TestCase):
 
     def test_v3000_coordination_is_not_flattened(self):
         mol = Chem.MolFromSmiles('[NH3]->[Cu+2]')
-        with self.assertRaisesRegex(ValueError, '配位/查询键'):
-            service.parse_molblock(Chem.MolToMolBlock(mol, forceV3000=True))
+        parsed = service.parse_molblock(Chem.MolToMolBlock(mol, forceV3000=True))
+        self.assertEqual(parsed['bonds'][0]['order'], 9)
+        self.assertEqual(Chem.MolToSmiles(parsed['rdkit_mol']), Chem.MolToSmiles(mol))
 
     def test_invalid_valence_keeps_rejection_without_hydrogen_cache_crash(self):
         rw = Chem.RWMol(); rw.AddAtom(Chem.Atom(6))

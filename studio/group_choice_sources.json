@@ -3,6 +3,10 @@
     "Asn",
     "Asp"
   ],
+  "BDPP": [
+    "BDPP(R,R)",
+    "BDPP(S,S)"
+  ],
   "BTC": [
     "BTC",
     "BTC(CAS)"
@@ -105,6 +109,14 @@
     "C9H18(1-alkene)",
     "C9H18(cycloalkane)"
   ],
+  "CHD": [
+    "1,3-CHD",
+    "1,4-CHD"
+  ],
+  "COT": [
+    "COT(1,3,5-triene)",
+    "COT(tetraene)"
+  ],
   "DMB": [
     "DMB",
     "DMB(CAS)",
@@ -154,6 +166,10 @@
   "Glx": [
     "Gln",
     "Glu"
+  ],
+  "HMPT": [
+    "HMPT(P-III)",
+    "HMPA"
   ],
   "Hex": [
     "Hex",
@@ -212,6 +228,10 @@
   "PMP": [
     "PMP",
     "PMP(base)"
+  ],
+  "PPO": [
+    "PPO(pyridine-N-oxide)",
+    "N-Phenylphenoxazine"
   ],
   "Pht": [
     "Pht",

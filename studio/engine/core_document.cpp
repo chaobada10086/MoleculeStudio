@@ -1,4 +1,5 @@
 #include "document.hpp"
+#include "../locked_targets.hpp"
 #include "commands.hpp"   // DocumentSession definition for the patch recorder
 
 #include <algorithm>
@@ -475,6 +476,8 @@ Error Document::removeBond(ObjectId id) {
     BondRecord* bond = bonds_.mutableGet(id);
     if (!bond) return Error(ErrorCode::OutOfRange, "Bond id is out of range");
     if (!bond->isAlive()) return Error(ErrorCode::NotAlive, "Bond is already deleted");
+    if(static_cast<const Document&>(*this).extensions(ObjectRef(ObjectKind::Atom,bond->beginAtom)).findValue("pst.attr.MoleculeStudioLocked")&&static_cast<const Document&>(*this).extensions(ObjectRef(ObjectKind::Atom,bond->endAtom)).findValue("pst.attr.MoleculeStudioLocked"))
+        return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");
     bondIndex_.erase(bondKey(bond->beginAtom, bond->endAtom));
     // Deleted bond IDs may be reused immediately. Leaving them in another
     // atom's adjacency makes the replacement bond a phantom neighbour there.
@@ -491,6 +494,7 @@ Error Document::removeBond(ObjectId id) {
 
 Error Document::removeAtom(ObjectId id) {
     if (!atoms_.alive(id)) return Error(ErrorCode::NotAlive, "Atom does not exist or is deleted");
+    if(static_cast<const Document&>(*this).extensions(ObjectRef(ObjectKind::Atom,id)).findValue("pst.attr.MoleculeStudioLocked"))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");
     // Cascade: every incident alive bond is removed in the SAME transaction.
     std::vector<ObjectId> incident = adjacency_[id];
     for (size_t i = 0; i < incident.size(); ++i) {
@@ -537,7 +541,7 @@ Error Document::removeObject(const ObjectRef& ref) {
     case ObjectKind::Table: {
         auto t=tables_.alive(ref.id);if(!t)return Error(ErrorCode::NotAlive);auto cells=t->cells;for(auto id:cells)if(texts_.alive(id))removeObject(ObjectRef(ObjectKind::Text,id));tables_.kill(ref.id);noteTouchedTable(ref.id);break;}
     case ObjectKind::Group: {
-        auto g=groups_.alive(ref.id);if(!g)return Error(ErrorCode::NotAlive);auto members=g->members;groups_.kill(ref.id);noteTouchedGroup(ref.id);for(auto m:members)removeObject(m);break;}
+        auto g=groups_.alive(ref.id);if(!g)return Error(ErrorCode::NotAlive);if(studio_lock::lockedTargets(*this,g->members,false))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");auto members=g->members;groups_.kill(ref.id);noteTouchedGroup(ref.id);for(auto m:members)removeObject(m);break;}
     case ObjectKind::Arrow:case ObjectKind::Bracket:case ObjectKind::Orbital:case ObjectKind::Symbol:case ObjectKind::BioShape: {
         auto& slab=annotationSlab(ref.kind);if(!slab.alive(ref.id))return Error(ErrorCode::NotAlive);slab.kill(ref.id);noteTouchedAnnotation(ref.kind,ref.id);break;}
     default:
@@ -555,6 +559,7 @@ Error Document::setAtomPosition(ObjectId id, const Vec2& p) {
     if (!atom->isAlive()) return Error(ErrorCode::NotAlive, "Atom is deleted");
     if (!p.finite()) return Error(ErrorCode::InvalidGeometry, "Position must be finite");
     if (atom->position.x == p.x && atom->position.y == p.y) return Error::success();
+    if(static_cast<const Document&>(*this).extensions(ObjectRef(ObjectKind::Atom,id)).findValue("pst.attr.MoleculeStudioLocked"))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");
     // A 2D edit invalidates the old conformer's depth for this component.
     // Mixing new drawing XY with old Z can contradict the visible wedges.
     auto depth=objectExtensions_.find(ObjectRef(ObjectKind::Atom,id));

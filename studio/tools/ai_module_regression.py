@@ -188,6 +188,37 @@ class DrawingOutcome(unittest.TestCase):
         with patch.object(ai,"request_json",side_effect=[{"choices":[m]} for m in messages]):
             return ai.run(request)
 
+    def test_pubchem_timeout_distinguishes_drawn_structure_from_empty_canvas(self):
+        def tool(name, args):
+            return {"message":{"role":"assistant","tool_calls":[{"id":name,"type":"function",
+                    "function":{"name":name,"arguments":json.dumps(args)}}]}}
+        lookup = tool("lookup_compound", {"name":"paclitaxel"})
+        final = {"message":{"role":"assistant","content":"完成"}}
+        with patch.object(ai.DrawingTools,"lookup_compound",side_effect=ai.PubChemUnavailable("连接 PubChem 超时")):
+            empty = self.run_messages(lookup, final)
+            self.assertEqual(len(empty.find("actions")),0)
+            self.assertIn("未修改画布",empty.findtext("message"))
+            drawn = self.run_messages(lookup, tool("draw_smiles",{"smiles":"CCO"}), final)
+            self.assertEqual([a.tag for a in drawn.find("actions")],["molecule"])
+            self.assertIn("结构已绘入",drawn.findtext("message"))
+            self.assertIn("paclitaxel",drawn.findtext("message"))
+            self.assertIn("核对",drawn.findtext("message"))
+            self.assertNotIn("API 地址",drawn.findtext("message"))
+            self.assertEqual(drawn.get("partial"),"true")
+        with patch.object(ai.DrawingTools,"lookup_compound",side_effect=[
+                ai.PubChemUnavailable("连接超时"), {"matches":[],"ambiguous":False}]):
+            recovered = self.run_messages(lookup, lookup, tool("draw_smiles",{"smiles":"CCO"}), final)
+            self.assertNotEqual(recovered.get("partial"),"true")
+            self.assertNotIn("超时",recovered.findtext("message"))
+
+    def test_pubchem_retries_only_the_read(self):
+        from unittest.mock import MagicMock
+        opener=MagicMock()
+        opener.open.side_effect=[TimeoutError(),io.BytesIO(b'{"PropertyTable":{}}')]
+        with patch.object(ai.urllib.request,"build_opener",return_value=opener):
+            self.assertIn("PropertyTable",ai.request_json("https://pubchem.ncbi.nlm.nih.gov/rest/pug/test"))
+        self.assertEqual(opener.open.call_count,2)
+
     def test_provider_rejects_large_output_budget(self):
         from urllib.error import HTTPError
         from unittest.mock import MagicMock
@@ -309,6 +340,10 @@ class BaseTools(unittest.TestCase):
         self.assertEqual(result, dict(width_mm=300, height_mm=400, across=2, down=3))
         self.assertEqual(self.engine.call('inspect_document', {})['page'], result)
         self.unchanged_on_error('set_page_layout', {'orientation': 'sideways'})
+        limits = self.engine.call('set_page_layout', {'across': 30, 'down': 30})['page']
+        self.assertEqual((limits['across'], limits['down']), (30, 30))
+        for axis in ('across', 'down'):
+            self.unchanged_on_error('set_page_layout', {axis: 31})
 
     def test_empty_selector_cannot_match_document(self):
         self.engine.call('add_text', {'x': 0, 'y': 0, 'text': 'keep'})

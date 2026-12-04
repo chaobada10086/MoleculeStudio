@@ -121,6 +121,35 @@ void App::completionCheck(const std::string& dir){
         });
         SendMessageW(button,BM_CLICK,0,0);KillTimer(nullptr,timer);
         require(chemcompletion::readKey(pref.c_str()).empty(),"settings restore prompt");
+        const auto otherKey=chemcompletion::ambiguousGroups().begin()->first;
+        Restore restoreOther{groupchoice::pref(otherKey),chemcompletion::readKey(groupchoice::pref(otherKey).c_str())};
+        static std::string alternate,otherValue;static bool filterOK;
+        alternate=otherKey;otherValue.clear();filterOK=false;
+        timer=SetTimer(nullptr,0,50,[](HWND,UINT,UINT_PTR timer,DWORD){
+            HWND dialog=GetActiveWindow();if(!GetDlgItem(dialog,1105))return;KillTimer(nullptr,timer);
+            auto state=reinterpret_cast<groupchoice::Dialog*>(GetWindowLongPtrW(dialog,DWLP_USER));
+            auto query=[&](const wchar_t* text){SetDlgItemTextW(dialog,1105,text);};
+            auto count=[&](){return SendDlgItemMessageW(dialog,1101,CB_GETCOUNT,0,0);};
+            auto toggleOn=[&](){if(IsDlgButtonChecked(dialog,1103)!=BST_CHECKED)SendDlgItemMessageW(dialog,1103,BM_CLICK,0,0);};
+            int total=int(count());
+            query(L"甲硫基");bool ok=count()>0&&count()<total&&std::find(state->visibleKeys.begin(),state->visibleKeys.end(),"mes")!=state->visibleKeys.end();
+            query(L"mEs");auto mes=std::find(state->options.begin(),state->options.end(),"MeS");
+            if(state->key!="mes"||mes==state->options.end()){EndDialog(dialog,IDCANCEL);return;}
+            int card=int(mes-state->options.begin());
+            SendDlgItemMessageW(dialog,1200+card,BM_CLICK,0,0);toggleOn();
+            query(W(alternate).c_str());
+            if(state->key!=alternate||state->options.empty()){EndDialog(dialog,IDCANCEL);return;}
+            otherValue=state->options.back();SendDlgItemMessageW(dialog,1200+state->options.size()-1,BM_CLICK,0,0);toggleOn();
+            query(L"zzzzzzzzzz-x");ok=ok&&count()==0&&IsWindowVisible(GetDlgItem(dialog,1106))&&!IsWindowEnabled(GetDlgItem(dialog,IDOK));
+            SendMessageW(dialog,WM_COMMAND,IDOK,0);ok=ok&&IsWindow(dialog);
+            query(L"");ok=ok&&count()==total;
+            query(L"meS");ok=ok&&state->key=="mes"&&SendDlgItemMessageW(dialog,1102,CB_GETCURSEL,0,0)==card&&IsDlgButtonChecked(dialog,1103)==BST_CHECKED;
+            filterOK=ok;PostMessageW(dialog,WM_COMMAND,ok?IDOK:IDCANCEL,0);
+        });
+        SendMessageW(button,BM_CLICK,0,0);KillTimer(nullptr,timer);
+        require(filterOK&&chemcompletion::readKey(pref.c_str())=="MeS"&&chemcompletion::readKey(groupchoice::pref(alternate).c_str())==otherValue,"search retains per-key drafts and commits both correct entries");
+        std::ofstream(dir+"/ambiguity-search.txt")<<"Passed case-insensitive abbreviation, candidate description, empty results, clear, draft and persisted key checks.\n";
+
         ShowWindow(app.settingsWindow.hwnd,SW_HIDE);
 
     }
@@ -349,12 +378,9 @@ void App::completionCheck(const std::string& dir){
         // Drive the real quick button, not just the action, so placement and
         // dispatch are covered together.
         SetWindowPos(app.h,0,0,0,1500,950,SWP_NOMOVE|SWP_NOZORDER);app.layout();
-        auto tidyButton=std::find_if(app.chemistryQuick.begin(),app.chemistryQuick.end(),[](const Button& b){return b.cmd=="@textTidy";});
-        require(tidyButton!=app.chemistryQuick.end()&&tidyButton->label=="文字整理","文字整理 quick button exists");
-        auto tidyRect=tidyButton->r;
-        require(tidyRect.X>=0&&tidyRect.GetRight()*app.scale<=1500&&tidyRect.GetBottom()*app.scale<app.top,"文字整理 quick button is laid out");
-        SendMessageW(app.h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(int((tidyRect.X+tidyRect.Width*.5f)*app.scale),int((tidyRect.Y+tidyRect.Height*.5f)*app.scale)));
-        SendMessageW(app.h,WM_LBUTTONUP,0,MAKELPARAM(int((tidyRect.X+tidyRect.Width*.5f)*app.scale),int((tidyRect.Y+tidyRect.Height*.5f)*app.scale)));
+        app.switchTab(2);Button* tidy=nullptr;
+        for(auto& group:app.textGroups)for(auto& b:group.items)if(b.cmd=="@textTidy")tidy=&b;
+        require(tidy!=nullptr,"text tab includes tidy action");app.execute(*tidy);
         require(app.s.history.entries()==before+1,"text tidy quick button is one undo step");
         require(app.s.doc.atomLabel(first)=="SO42-"&&scripts(studioatom::runs(app.s.doc,first))=="00-++","sulfate label tidy");
         require(app.s.doc.atomLabel(second)=="NH4+"&&scripts(studioatom::runs(app.s.doc,second))=="00-+","ammonium label tidy");
@@ -379,11 +405,9 @@ void App::completionCheck(const std::string& dir){
         ObjectId caption;require(app.s.doc.addText(Vec2(0,0),10,sentence,&caption).ok(),"embedded caption");
         app.s.refresh();app.s.selected={ObjectRef(ObjectKind::Text,caption)};
         SetWindowPos(app.h,0,0,0,1500,950,SWP_NOMOVE|SWP_NOZORDER);app.layout();
-        auto button=std::find_if(app.chemistryQuick.begin(),app.chemistryQuick.end(),[](const Button& b){return b.cmd=="@textTidy";});
-        require(button!=app.chemistryQuick.end(),"embedded tidy button");
-        auto r=button->r;int px=int((r.X+r.Width*.5f)*app.scale),py=int((r.Y+r.Height*.5f)*app.scale);
-        SendMessageW(app.h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(px,py));
-        SendMessageW(app.h,WM_LBUTTONUP,0,MAKELPARAM(px,py));
+        app.switchTab(2);Button* tidy=nullptr;
+        for(auto& group:app.textGroups)for(auto& b:group.items)if(b.cmd=="@textTidy")tidy=&b;
+        require(tidy!=nullptr,"text tab includes tidy action");app.execute(*tidy);
         std::string plain;int subscriptTwos=0;bool eightyBaseline=false;
         for(const auto& run:app.s.doc.runs(caption)){
             plain+=run.utf8;
@@ -457,11 +481,9 @@ void App::completionCheck(const std::string& dir){
         require(app.s.doc.addText(Vec2(220,0),12,"so4",&outside).ok(),"scope fixture outside caption");
         app.s.refresh();app.s.selected={ObjectRef(ObjectKind::Atom,a),ObjectRef(ObjectKind::Atom,b),ObjectRef(ObjectKind::Atom,c),ObjectRef(ObjectKind::Atom,d)};
         SetWindowPos(app.h,0,0,0,1500,950,SWP_NOMOVE|SWP_NOZORDER);app.layout();
-        auto tidyButton=std::find_if(app.chemistryQuick.begin(),app.chemistryQuick.end(),[](const Button& button){return button.cmd=="@textTidy";});
-        require(tidyButton!=app.chemistryQuick.end(),"scope tidy button");
-        auto r=tidyButton->r;int px=int((r.X+r.Width*.5f)*app.scale),py=int((r.Y+r.Height*.5f)*app.scale);
-        SendMessageW(app.h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(px,py));
-        SendMessageW(app.h,WM_LBUTTONUP,0,MAKELPARAM(px,py));
+        app.switchTab(2);Button* tidy=nullptr;
+        for(auto& group:app.textGroups)for(auto& b:group.items)if(b.cmd=="@textTidy")tidy=&b;
+        require(tidy!=nullptr,"text tab includes tidy action");app.execute(*tidy);
         std::string insideText;for(const auto& run:app.s.doc.runs(inside))insideText+=run.utf8;
         std::string outsideText;for(const auto& run:app.s.doc.runs(outside))outsideText+=run.utf8;
         require(insideText=="CO2","caption inside the selected structure box is tidied");

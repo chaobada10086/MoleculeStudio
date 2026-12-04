@@ -7,6 +7,18 @@ Error App::finishClone(Vec2 p,uint32_t pointerModifiers){
     cloneDragging=false;s.cancel();if(!cloneSource)return Error();auto source=cloneSource;cloneSource.reset();auto delta=p-clonePress;if((mods()|pointerModifiers)&kModShift){if(std::abs(delta.x)>=std::abs(delta.y))delta.y=0;else delta.x=0;}if(core::length(delta)<s.view().deviceRadiusToDocument(2))return Error();auto refs=source->all();auto inserted=std::make_shared<std::vector<ObjectRef>>();auto e=s.submit(Command("拖动复制",kInvalidateStructure|kInvalidateGeometry,[source,refs,delta,inserted](CommandContext& c){inserted->clear();auto e=studioio::append(source->doc,c.document,refs,delta,inserted.get());return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}),"Ctrl 拖动复制");if(e.ok()){s.selected=*inserted;status="已复制结构";}return e;
 }
 bool App::shortcut(UINT key,uint32_t mask,bool editor){
+    if(!editor&&!textEditor.active&&!down&&pointerOverCanvas&&mask==0&&key>=32&&key<127){
+        s.input.refreshHotspot(&s);bool ambiguous=false;shortcutSpot(&ambiguous);
+        if(ambiguous&&(shortcuts.match(key,mask,1)||shortcuts.match(key,mask,2))){swallowHotkeyChar=true;return true;}
+    }
+    if(!editor&&!textEditor.active&&!down&&pointerOverCanvas&&key=='D'&&mask==0){
+        auto spot=shortcutSpot();auto endpoint=spot.kind==interaction::HotspotKind::Atom?spot.object.id:kInvalidObjectId;
+        if(endpoint!=kInvalidObjectId&&s.doc.incidentBonds(endpoint).size()<=1){
+            auto previous=elements.active, mass=elements.isotope;
+            elements.active=1;elements.isotope=2;placeElement(s.doc.atoms().get(endpoint)->position);
+            elements.active=previous;elements.isotope=mass;swallowHotkeyChar=true;return true;
+        }
+    }
     // Only legacy vector endpoints need direct caption entry. Real projection
     // atoms use the same configured element shortcuts as every other molecule.
     if(!editor&&!textEditor.active&&key>='A'&&key<='Z'&&!(mask&(kModControl|kModAlt))&&pointerOverCanvas&&!down&&!bioPlacing&&!ringPlacing&&!patternPlacing&&!radicalPlacing&&!virtualBondTool&&!phenalenePlacing&&!equivalencePlacement&&!partialChargePlacement&&s.nearestAtom(s.view().toDocument(pointerPixel),s.snapRadiusDevice())==kInvalidObjectId&&editProjectionEndpoint(s.view().toDocument(pointerPixel))){
@@ -23,6 +35,7 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
             const bool atom=spot.kind==interaction::HotspotKind::Atom&&s.doc.atoms().alive(spot.object.id);
             const bool bond=spot.kind==interaction::HotspotKind::Bond&&s.doc.bonds().alive(spot.object.id);
             if(atom||bond){
+                if(guardLockedDelete({spot.object}))return true;
                 s.cancel();const auto e=s.submit(deleteCanvasObjects({spot.object}),"删除");
                 error(e);if(e.ok())status=atom?"已删除捕捉的原子 · 可撤销":"已删除捕捉的化学键 · 可撤销";
                 s.input.refreshHotspot(&s);invalidate();
@@ -42,7 +55,7 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
             }
         }
         if(key=='H'){
-            s.input.refreshHotspot(&s);auto spot=s.input.hotspot();
+            s.input.refreshHotspot(&s);auto spot=shortcutSpot();
             if(spot.kind==interaction::HotspotKind::Atom&&r62::mechanism::genericRole(s.doc,spot.object.id)=="base"){
                 swallowHotkeyChar=true;attachMechanismHydrogen(spot.object.id);return true;
             }
@@ -51,7 +64,7 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
     // A hovered atom owns the charge key even if another object is selected.
     // Text entry keeps the literal + / - characters.
     if(!editor){
-        s.input.refreshHotspot(&s);auto spot=s.input.hotspot();auto chargeKey=shortcuts.match(key,mask,2);
+        s.input.refreshHotspot(&s);auto spot=shortcutSpot();auto chargeKey=shortcuts.match(key,mask,2);
         if(spot.kind==interaction::HotspotKind::Atom&&chargeKey&&chargeKey->command=="@defaultHotkey"&&std::string(keymap::hotkeys[chargeKey->arg].command)=="CHARGE"){
             auto selection=s.selected;s.selected={spot.object};swallowHotkeyChar=true;editorHotkey(chargeKey->arg);s.selected=selection;invalidate();return true;
         }
@@ -69,14 +82,14 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
             }
         }
         if(r&&r->command=="@delete"&&s.selected.empty())r=nullptr;
-        if(!r){s.input.refreshHotspot(&s);auto context=s.input.hotspot().context();int scope=context==interaction::HotspotContext::Atom?2:context==interaction::HotspotContext::Bond?3:1;r=shortcuts.match(key,mask,scope);if(!r)r=shortcuts.match(key,mask,1);
+        if(!r){s.input.refreshHotspot(&s);auto context=shortcutSpot().context();int scope=context==interaction::HotspotContext::Atom?2:context==interaction::HotspotContext::Bond?3:1;r=shortcuts.match(key,mask,scope);if(!r)r=shortcuts.match(key,mask,1);
             if(r&&scope!=1&&r->id.compare(0,7,"canvas.")==0)r=nullptr;
             // TranslateMessage also posts WM_CHAR for a handled letter key;
             // do not reopen a projection label editor with that character.
             if(r&&key>=32&&key<127&&(mask&(kModControl|kModAlt))==0)swallowHotkeyChar=true;
-            if(r&&r->command=="@cycleHydrogen"){swallowHotkeyChar=true;if(!cycleAtomHydrogens(s.input.hotspot().object.id))editorHotkey(r->arg);invalidate();return true;}
+            if(r&&r->command=="@cycleHydrogen"){swallowHotkeyChar=true;if(!cycleAtomHydrogens(shortcutSpot().object.id))editorHotkey(r->arg);invalidate();return true;}
             if(r&&r->command=="@defaultHotkey"){
-                const auto& binding=keymap::hotkeys[r->arg];auto atom=scope==2?s.doc.atoms().alive(s.input.hotspot().object.id):nullptr;
+                const auto& binding=keymap::hotkeys[r->arg];auto atom=scope==2?s.doc.atoms().alive(shortcutSpot().object.id):nullptr;
                 if(atom&&std::string(binding.command)=="LABELTEXT"&&(std::string(binding.value)=="O"||std::string(binding.value)=="N")){swallowHotkeyChar=true;preferAtomHydride(atom->id,std::string(binding.value)=="O"?8:7);invalidate();return true;}
                 const bool opensText=std::string(binding.command)=="TOOLMODE"&&std::string(binding.value)=="TEXT";
                 if(opensText)swallowHotkeyChar=true;
@@ -84,7 +97,7 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
                 if(opensText)openShortcutAtomLabel();
                 invalidate();return true;
             }
-            if(r&&r->scope>=2){auto binding=r->chemistry;interaction::ActionRequest request;request.action=binding.action;request.context=context;request.binding=&binding;request.modifiers=mask;request.hotspot=s.input.hotspot();request.pointer=request.hotspot.point;request.origin="configured shortcut";auto result=s.router.dispatch(request);if(result==interaction::RouterOutcome::Unsupported)status="此热点命令尚未实现："+r->label;else status=s.status;if(s.editAtom!=kInvalidObjectId){auto id=s.editAtom;s.editAtom=kInvalidObjectId;openText(kInvalidObjectId,id);}invalidate();return true;}
+            if(r&&r->scope>=2){auto binding=r->chemistry;interaction::ActionRequest request;request.action=binding.action;request.context=context;request.binding=&binding;request.modifiers=mask;request.hotspot=shortcutSpot();request.pointer=request.hotspot.point;request.origin="configured shortcut";auto result=s.router.dispatch(request);if(result==interaction::RouterOutcome::Unsupported)status="此热点命令尚未实现："+r->label;else status=s.status;if(s.editAtom!=kInvalidObjectId){auto id=s.editAtom;s.editAtom=kInvalidObjectId;openText(kInvalidObjectId,id);}invalidate();return true;}
         }
     }
     if(!r)return false;
@@ -109,6 +122,7 @@ void App::showSettings(int category){
     settingsWindow.editShortcuts=[this](){s.cancel();s.input.setFocus(interaction::InputFocus::ModalDialog);if(ShortcutDialog::show(settingsWindow.hwnd,shortcuts)){s.input.setKeymap(&shortcuts.chemistry);status="快捷键设置已保存";}s.input.setFocus(interaction::InputFocus::Canvas);};
     settingsWindow.shortcutSummary=[this](){std::wstring result;for(const auto& row:shortcuts.rows){if(row.scope!=0)continue;result+=studio_i18n::tr(W(row.label))+L"    "+ShortcutConfig::chord(row.key,row.modifiers)+L"\r\n";}return result;};
     settingsWindow.skinPath=interfacePath();
+    settingsWindow.openIllustratedTutorial=[this](){openIllustratedTutorial();};
     settingsWindow.show(h,category);
 }
 void App::showCustomGroups(){

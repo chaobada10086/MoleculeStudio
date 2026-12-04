@@ -1,5 +1,8 @@
+#include "chemdraw_branch_clearance.hpp"
 #include "engine/projection_export.hpp"
 #include "engine/atom_runs.hpp"
+#include "annotation_io.hpp"
+#include "next/templates_queries/persist.hpp"
 #include "engine/metal_labels.hpp"
 #include "engine/electron_graphics.hpp"
 #include "engine/mechanism_roles.hpp"
@@ -7,6 +10,7 @@
 #include "persistence.hpp"
 #include "persistence_internal.hpp"
 #include "next/arrows_curves/model.hpp"
+#include "next/graphics/model.hpp"
 #include "table_layout.hpp"
 #include "next/experimental/render_bridge.hpp"
 #include "next/experimental/model.hpp"
@@ -26,6 +30,7 @@
 #include <sstream>
 #include <functional>
 
+#include "../ring_area.hpp"
 namespace r62 {
 namespace persistence {
 
@@ -289,10 +294,11 @@ void replayPreservedAttributes(std::ostringstream& out, const core::Document& do
     std::set<std::string> written;written.insert("MoleculeStudioPerspectiveFront");written.insert("MoleculeStudioPerspectiveZ");
     if(ref.kind==ObjectKind::Atom){written.insert("xyz");written.insert("MoleculeStudioHydrogens");
         if(!mechanism::genericRole(document,ref.id).empty()){written.insert("IgnoreWarnings");written.insert("GenericNickname");written.insert("Warning");}}
+    written.insert("MoleculeStudioAnnotationFrame");for(const auto& field:studio_annotation_io::parameters)written.insert(field.attribute);
     auto custom=[&](const char* name,const std::string& value){attribute(out,name,value);written.insert(name);};
     if(auto z=bag.findValue("studio.z"))custom("Z",*z);
     if(ref.kind==ObjectKind::Text)if(auto angle=bag.findValue("studio.text.RotationAngle"))custom("RotationAngle",*angle);
-    if(ref.kind==ObjectKind::Atom){auto atom=document.atoms().alive(ref.id);if(atom){auto z=bag.findValue("studio.atom.z");if(!z)z=bag.findValue("pst.attr.MoleculeStudioPerspectiveZ");if(z)custom("xyz",numberToText(atom->position.x)+" "+numberToText(atom->position.y)+" "+*z);if(auto n=bag.findValue("studio.atom.number")){custom("AtomNumber",*n);custom("ShowAtomNumber","yes");}}}
+    if(ref.kind==ObjectKind::Atom){auto atom=document.atoms().alive(ref.id);if(atom){if(bag.findValue("pst.attr.MoleculeStudioLocked"))custom("MoleculeStudioLocked","yes");auto z=bag.findValue("studio.atom.z");if(!z)z=bag.findValue("pst.attr.MoleculeStudioPerspectiveZ");if(z)custom("xyz",numberToText(atom->position.x)+" "+numberToText(atom->position.y)+" "+*z);if(auto n=bag.findValue("studio.atom.number")){custom("AtomNumber",*n);custom("ShowAtomNumber","yes");}}}
     const std::vector<core::ExtensionEntry>& entries = bag.entries();
     // Replay in the order recorded by the reader when it is available.
     std::ostringstream orderKeyText;
@@ -713,7 +719,23 @@ void emitAnnotation(Writer& writer, const core::AnnotationRecord& annotation) {
     out << "<graphic";
     attributeInteger(out, "id",
                      writer.objectId(ObjectRef(annotation.kind,annotation.id),annotation.sourceId));
-    switch (annotation.kind) {
+    graphics::ShapeParams shape;
+    bool nativeShape=false;
+    if(annotation.kind==ObjectKind::Arrow)
+        graphics::readShape(writer.document,annotation.id,&shape,&nativeShape);
+    core::Vec2 a=annotation.geometry[0], b=annotation.geometry[2];
+    if(nativeShape && shape.form!=graphics::ShapeForm::Arc){
+        auto centre=shape.frame.centre,u=shape.frame.axisU,v=shape.frame.axisV;
+        if(shape.form==graphics::ShapeForm::Line){
+            attribute(out,"GraphicType","Line");a=centre-u;b=centre+u;
+        }else{
+            bool oval=shape.form==graphics::ShapeForm::Circle||shape.form==graphics::ShapeForm::Oval;
+            attribute(out,"GraphicType",oval?"Oval":"Rectangle");
+            core::Vec2 radii(oval?std::hypot(u.x,v.x):std::abs(u.x)+std::abs(v.x),
+                             oval?std::hypot(u.y,v.y):std::abs(u.y)+std::abs(v.y));
+            a=centre-radii;b=centre+radii;
+        }
+    }else     switch (annotation.kind) {
     case ObjectKind::Arrow: attribute(out, "GraphicType", "Line"); attribute(out, "ArrowType", "FullHead"); break;
     case ObjectKind::Bracket: attribute(out, "GraphicType", "Bracket"); break;
     case ObjectKind::Orbital: attribute(out, "GraphicType", "Orbital"); break;
@@ -721,8 +743,17 @@ void emitAnnotation(Writer& writer, const core::AnnotationRecord& annotation) {
     case ObjectKind::BioShape: attribute(out, "GraphicType", "Undefined"); break;
     default: attribute(out, "GraphicType", "Undefined"); break;
     }
-    const core::Vec2 a = annotation.geometry[0];
-    const core::Vec2 b = annotation.geometry[2];
+    const auto& params=writer.document.extensions(ObjectRef(annotation.kind,annotation.id));
+    bool native=false;
+    for(const auto& field:studio_annotation_io::parameters)if(auto value=params.findValue(field.key)){
+        attribute(out,field.attribute,*value);native=true;
+    }
+    if(native){
+        std::ostringstream frame;frame.precision(17);for(auto p:annotation.geometry)frame<<p.x<<' '<<p.y<<' ';
+        frame<<annotation.presetId<<' '<<annotation.scale<<' '<<annotation.rotation<<' '<<annotation.fillRGBA
+             <<' '<<annotation.style.colorRGBA<<' '<<int(annotation.style.dash)<<' '<<int(annotation.style.lineCap);
+        attribute(out,"MoleculeStudioAnnotationFrame",frame.str());
+    }
     out << " BoundingBox=\"" << numberToText(a.x) << ' ' << numberToText(a.y) << ' '
         << numberToText(b.x) << ' ' << numberToText(b.y) << "\"";
     if (annotation.style.width > 0.0) attributeNumber(out, "LineWidth", annotation.style.width);
@@ -767,6 +798,11 @@ void collectRawRegions(const core::Document& document,
 void emitRawRegionsInRange(Writer& writer, long long from, long long to) {
     std::vector<RawRegionEntry> regions;
     collectRawRegions(writer.document, &regions);
+    if(writer.options.mode==CdxmlExportMode::Lossless)
+        for(auto& e:writer.document.documentExtensions().entries())if(e.key.compare(0,20,"pst.source.boundary.")==0){
+            auto order=std::strtoll(e.key.c_str()+20,nullptr,10);
+            if(order>=from&&order<to){RawRegionEntry boundary;boundary.order=order;boundary.bytes=e.value;regions.push_back(boundary);}
+        }
     // Promoting a standard electron graphic into its owner atom removes its
     // drawing record, but its leading </fragment>/<group> bytes still belong
     // to the document. Emit those at the original source position.
@@ -1395,12 +1431,23 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
     std::map<ObjectRef,int32_t> objects=writer.fileId;for(const auto& atom:writer.atomFileId)objects[ObjectRef(ObjectKind::Atom,atom.first)]=atom.second;
     bool needed=false;
     for(const auto& entry:objects){const auto& bag=writer.document.extensions(entry.first);
-        if(entry.first.kind==ObjectKind::Path||experimental::isFigureObject(writer.document,entry.first)||bag.findValue("studio.color.override")||bag.findValue("studio.color")||bag.findValue("studio.text.colors")||bag.findValue("studio.graphics.width"))needed=true;
+        if(bag.findValue("user.t13.query.atommap")||bag.findValue("user.t13.query.freesite")||bag.findValue(templates_queries::kKeyAltGroupDef)||bag.findValue(templates_queries::kKeyStereoFlagData))needed=true;
+        if(bag.findValue("studio.gradient")||entry.first.kind==ObjectKind::Path||experimental::isFigureObject(writer.document,entry.first)||bag.findValue("studio.color.override")||bag.findValue("studio.color")||bag.findValue("studio.text.colors")||bag.findValue("studio.graphics.width"))needed=true;
         if(auto tags=bag.findValue("studio.atom.tags"))if(tags->find("MoleculeStudio.NMR.")!=std::string::npos)needed=true;
     }
     if(!needed)return source;
     tinyxml2::XMLDocument xml;if(xml.Parse(source.c_str())!=tinyxml2::XML_SUCCESS)return source;
     auto root=xml.RootElement();std::map<int,XMLElement*> nodes;
+    std::set<int> replaced;
+    for(auto& p:writer.document.paths().records())if(p.sourceId>0&&writer.document.extensions(ObjectRef(ObjectKind::Path,p.id)).findValue("studio.ring"))replaced.insert(p.sourceId);
+    std::function<void(XMLElement*)> clean=[&](XMLElement* parent){
+        for(auto e=parent->FirstChildElement();e;){
+            auto next=e->NextSiblingElement();
+            if(std::string(e->Name())=="ColoredMolecularArea"&&replaced.count(e->IntAttribute("id")))xml.DeleteNode(e);
+            else clean(e);
+            e=next;
+        }
+    };clean(root);
     std::function<void(XMLElement*)> visit=[&](XMLElement* e){if(e->Attribute("id"))nodes[e->IntAttribute("id")]=e;for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())visit(c);};visit(root);
     auto table=root->FirstChildElement("colortable");if(!table){
         table=xml.NewElement("colortable");root->InsertFirstChild(table);
@@ -1426,6 +1473,44 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
         for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())colorFigures(c);
     };colorFigures(root);
     for(const auto& entry:objects){auto found=nodes.find(entry.second);if(found==nodes.end())continue;auto e=found->second;auto ref=entry.first;const auto& bag=writer.document.extensions(ref);
+        if(ref.kind==ObjectKind::Atom){
+            if(auto v=bag.findValue("user.t13.query.atommap"))e->SetAttribute("MoleculeStudioAtomMap",v->c_str());
+            if(auto v=bag.findValue("user.t13.query.freesite"))e->SetAttribute("MoleculeStudioFreeSites",v->c_str());
+            if(auto v=bag.findValue(templates_queries::kKeyAltGroupDef))e->SetAttribute("MoleculeStudioAlternativeGroup",v->c_str());
+        }else if(ref.kind==ObjectKind::Text){
+            templates_queries::StereoFlag flag;
+            if(templates_queries::readStereoFlag(writer.document,ref,&flag)){
+                std::vector<core::ObjectId> mapped;for(auto id:flag.atoms){
+                    auto it=writer.atomFileId.find(id);if(it!=writer.atomFileId.end())mapped.push_back(it->second);
+                }
+                if(mapped.empty())e->DeleteAttribute("MoleculeStudioQueryStereo");
+                else{flag.atoms=mapped;auto text=writer.document.texts().get(ref.id);flag.position=core::Vec2(text->x(),text->y());
+                    e->SetAttribute("MoleculeStudioQueryStereo",templates_queries::encodeStereoFlag(flag).c_str());}
+            }
+        }
+        e->DeleteAttribute("MoleculeStudioGradient");
+        if(auto end=bag.findValue("studio.gradient"))e->SetAttribute("MoleculeStudioGradient",end->c_str());
+        if(ref.kind==ObjectKind::Path)if(auto ring=bag.findValue("studio.ring")){
+            auto ids=ringarea::parse(*ring);std::vector<core::Vec2> points;
+            auto path=writer.document.paths().alive(ref.id);
+            std::ostringstream basis;tinyxml2::XMLNode* parent=nullptr;
+            if(path&&path->fillEnabled&&ringarea::polygon(writer.document,ids,points)){
+                for(auto id:ids){
+                    auto b=writer.document.bonds().alive(id);
+                    auto it=writer.fileId.find(ObjectRef(ObjectKind::Bond,id));
+                    int file=it==writer.fileId.end()?b->sourceId:it->second;
+                    if(!nodes.count(file)){parent=nullptr;break;}
+                    parent=nodes.at(file)->Parent();if(id!=*ids.begin())basis<<' ';basis<<file;
+                }
+            }
+            if(parent){
+                auto area=xml.NewElement("ColoredMolecularArea");area->SetAttribute("id",entry.second);
+                area->SetAttribute("bgcolor",colorFor(path->fillRGBA));area->SetAttribute("BasisObjects",basis.str().c_str());
+                if(auto end=bag.findValue("studio.gradient"))area->SetAttribute("MoleculeStudioGradient",end->c_str());
+                parent->InsertEndChild(area);
+            }
+            xml.DeleteNode(e);nodes.erase(entry.second);continue;
+        }
         if(experimental::isFigureObject(writer.document,ref))continue;
         if(ref.kind==ObjectKind::Path&&e->Attribute("MoleculeStudioPath")){auto path=writer.document.paths().get(ref.id);if(path){e->SetAttribute("color",colorFor(path->style.colorRGBA));if(path->fillEnabled)e->SetAttribute("FillColor",colorFor(path->fillRGBA));}}
         if(ref.kind!=ObjectKind::Bond&&ref.kind!=ObjectKind::Atom&&ref.kind!=ObjectKind::Text)if(auto width=bag.findValue("studio.graphics.width")){
@@ -1554,6 +1639,109 @@ std::string normalizeElectronEnums(std::string source){
     while((cursor=source.find("<n ",cursor))!=std::string::npos){auto end=source.find('>',cursor);if(end==std::string::npos)break;auto key=source.find("Radical=",cursor);if(key<end){auto q=key+8;if(q+2<end&&(source[q]=='\"'||source[q]=='\'')){char quote=source[q];char number=source[q+1];if(number>='0'&&number<='3'&&source[q+2]==quote){source.replace(q+1,1,names[number-'0']);end=source.find('>',cursor);}}}cursor=end+1;
     }return source;
 }
+// Export-only compatibility adjustments. Keep imported explicit drawing order
+// and interpretation settings, and leave the editable document untouched.
+static bool prepareChemDrawPage(tinyxml2::XMLDocument& xml,XMLElement* page,int& nextId){
+    std::vector<XMLElement*> objects,captions,fragments;
+    int maxZ=0;
+    bool filled=false,changed=false;
+    std::function<void(XMLElement*)> visit=[&](XMLElement* parent){
+        for(auto e=parent->FirstChildElement();e;e=e->NextSiblingElement()){
+            std::string tag=e->Name();
+            if(tag=="fragment")fragments.push_back(e);
+            if(tag=="curve"&&e->Attribute("FillType","Solid"))filled=true;
+            if(tag=="t"&&std::string(parent->Name())!="n"){
+                captions.push_back(e);
+                if(!e->Attribute("InterpretChemically")){e->SetAttribute("InterpretChemically","no");changed=true;}
+            }else if(e->Attribute("id")||tag=="t")objects.push_back(e);
+            maxZ=std::max(maxZ,e->IntAttribute("Z"));
+            visit(e);
+        }
+    };
+    visit(page);
+    // A methine surrounded by three explicitly stereogenic carbons cannot
+    // use any of its heavy-atom bonds as an unambiguous stereo indicator.
+    for(auto frag:fragments){
+        changed|=chemdraw_clearance::repair(frag);
+        std::map<int,XMLElement*> nodes;
+        std::map<int,std::vector<XMLElement*>> adjacent;
+        std::map<int,XMLElement*> indicator;
+        for(auto n=frag->FirstChildElement("n");n;n=n->NextSiblingElement("n"))nodes[n->IntAttribute("id")]=n;
+        auto recordIndicator=[&](int center,XMLElement* bond){
+            auto inserted=indicator.emplace(center,bond);
+            if(!inserted.second)inserted.first->second=nullptr;
+        };
+        for(auto b=frag->FirstChildElement("b");b;b=b->NextSiblingElement("b")){
+            int begin=b->IntAttribute("B"),end=b->IntAttribute("E");
+            adjacent[begin].push_back(b);adjacent[end].push_back(b);
+            if(b->Attribute("Display","WedgeBegin")||b->Attribute("Display","WedgedHashBegin"))
+                recordIndicator(begin,b);
+            if(b->Attribute("Display","WedgeEnd")||b->Attribute("Display","WedgedHashEnd"))
+                recordIndicator(end,b);
+        }
+        for(auto entry:indicator){
+            const int id=entry.first;
+            auto node=nodes.find(id);
+            auto wedge=entry.second;
+            if(!wedge||node==nodes.end()||nextId>2147483645)continue;
+            auto n=node->second;
+            if(n->IntAttribute("Element",6)!=6||n->IntAttribute("NumHydrogens")!=1||
+               n->IntAttribute("Charge")||n->Attribute("NodeType")||n->Attribute("BondOrdering")||
+               n->FirstChildElement()||adjacent[id].size()!=3||!n->Attribute("p"))continue;
+            core::Vec2 center,rays[3];
+            std::istringstream position(n->Attribute("p"));
+            if(!(position>>center.x>>center.y))continue;
+            int index=1;
+            bool usable=true;
+            for(auto b:adjacent[id]){
+                int other=b->IntAttribute("B")==id?b->IntAttribute("E"):b->IntAttribute("B");
+                auto found=nodes.find(other);
+                if(!indicator.count(other)||!indicator.at(other)||found==nodes.end()||
+                   !found->second->Attribute("p")||(b->Attribute("Order")&&!b->Attribute("Order","1"))){usable=false;break;}
+                core::Vec2 p;
+                std::istringstream input(found->second->Attribute("p"));
+                if(!(input>>p.x>>p.y)){usable=false;break;}
+                rays[b==wedge?0:index++]=p-center;
+            }
+            if(!usable)continue;
+            auto cross=[](core::Vec2 a,core::Vec2 b){return a.x*b.y-a.y*b.x;};
+            // Signed tetrahedral volume with implicit H projected at the
+            // center. Transfer elevation to H with the same determinant sign.
+            double before=cross(rays[1],rays[2]),after=cross(rays[1]-rays[0],rays[2]-rays[0]);
+            if(std::abs(before)<1e-6||std::abs(after)<1e-6)continue;
+            bool solid=wedge->Attribute("Display","WedgeBegin")||wedge->Attribute("Display","WedgeEnd");
+            if(before*after>0)solid=!solid;
+            double angles[4],length=1e10;
+            for(int i=0;i<3;++i){
+                angles[i]=std::atan2(rays[i].y,rays[i].x);
+                length=std::min(length,std::hypot(rays[i].x,rays[i].y));
+            }
+            std::sort(angles,angles+3);angles[3]=angles[0]+2*std::acos(-1.);
+            int gap=0;
+            for(int i=1;i<3;++i)if(angles[i+1]-angles[i]>angles[gap+1]-angles[gap])gap=i;
+            double angle=(angles[gap]+angles[gap+1])*.5;
+            auto h=xml.NewElement("n");
+            h->SetAttribute("id",++nextId);h->SetAttribute("Element",1);
+            std::ostringstream pos;pos.precision(12);
+            pos<<center.x+.7*length*std::cos(angle)<<" "<<center.y+.7*length*std::sin(angle);
+            h->SetAttribute("p",pos.str().c_str());frag->InsertEndChild(h);
+            auto bond=xml.NewElement("b");
+            bond->SetAttribute("id",++nextId);bond->SetAttribute("B",id);bond->SetAttribute("E",h->IntAttribute("id"));
+            bond->SetAttribute("Order","1");bond->SetAttribute("Display",solid?"WedgeBegin":"WedgedHashBegin");
+            if(auto color=wedge->Attribute("color"))bond->SetAttribute("color",color);
+            frag->InsertEndChild(bond);objects.push_back(h);objects.push_back(bond);
+            wedge->DeleteAttribute("Display");n->SetAttribute("NumHydrogens",0);changed=true;
+        }
+    }
+    // With missing Z values ChemDraw sorts by object type on import and may
+    // paint a card's filled curves over its captions, even for text later in XML.
+    if(filled&&!captions.empty()){
+        objects.insert(objects.end(),captions.begin(),captions.end());
+        for(auto e:objects)if(!e->Attribute("Z")&&maxZ<32767){e->SetAttribute("Z",++maxZ);changed=true;}
+    }
+    return changed;
+}
+
 core::Error writeCdxml(const core::Document& document, std::ostream& output,
                        RefusalReport* refusals, CdxmlWriteFidelity* fidelity,
                        const CdxmlWriteOptions& options) {
@@ -1572,11 +1760,77 @@ core::Error writeCdxml(const core::Document& document, std::ostream& output,
     // The table is normalised BEFORE appearance is applied: normalizeColorTable can
     // rewrite the whole prologue (ChemDraw's table has to live at the root), and the
     // appearance pass must then append its own colours to the final table.
-    const std::string text = normalizeMoleculeContainers(studio_projection_export::write(normalizePartialChargeCaptions(normalizeElectronEnums(studio_electron_graphics::exportSymbols(document,writer.atomFileId,wrapProjectionGroups(writer,wrapJoinedArrows(applyStudioAppearance(writer,normalizeColorTable(writer.out.str())))))))));
+    // Preserved closing bytes can outlive the last imported fragment's
+    // opening boundary after edits. Only remove a redundant final closer
+    // when the *entire* candidate parses. Never discard any object bytes.
+    std::string assembled=writer.out.str();
+    auto pageEnd=assembled.rfind("</page>");
+    auto fragmentEnd=assembled.rfind("</fragment>");
+    if(pageEnd!=std::string::npos&&fragmentEnd!=std::string::npos&&fragmentEnd<pageEnd&&
+       assembled.find_first_not_of(" \t\r\n",fragmentEnd+11)==pageEnd){
+        tinyxml2::XMLDocument check;
+        if(check.Parse(assembled.c_str())==tinyxml2::XML_ERROR_MISMATCHED_ELEMENT){
+            std::string candidate=assembled;
+            candidate.erase(fragmentEnd,11);
+            if(check.Parse(candidate.c_str())==tinyxml2::XML_SUCCESS)assembled.swap(candidate);
+        }
+    }
+    const std::string text = normalizeMoleculeContainers(studio_projection_export::write(normalizePartialChargeCaptions(normalizeElectronEnums(studio_electron_graphics::exportSymbols(document,writer.atomFileId,wrapProjectionGroups(writer,wrapJoinedArrows(applyStudioAppearance(writer,normalizeColorTable(assembled)))))))));
     tinyxml2::XMLDocument verified;
     if(verified.Parse(text.c_str())!=tinyxml2::XML_SUCCESS)
         return Error(ErrorCode::ParseError,std::string("Invalid generated CDXML: ")+verified.ErrorStr());
-    output.write(text.data(), static_cast<std::streamsize>(text.size()));
+    int nextId=0;
+    std::function<void(XMLElement*)> scanIds=[&](XMLElement* e){
+        nextId=std::max(nextId,e->IntAttribute("id"));
+        for(auto child=e->FirstChildElement();child;child=child->NextSiblingElement())scanIds(child);
+    };
+    scanIds(verified.RootElement());
+    bool changed=false;
+    for(auto page=verified.RootElement()->FirstChildElement("page");page;page=page->NextSiblingElement("page"))
+        changed|=prepareChemDrawPage(verified,page,nextId);
+    // ChemDraw paints closed curves with the stroke ink, ignoring FillColor.
+    // Export a fill and a separate unfilled outline in adjacent painter slots.
+    std::vector<XMLElement*> curves,zObjects;
+    std::function<void(XMLElement*)> collectInk=[&](XMLElement* e){
+        if(e->Attribute("Z"))zObjects.push_back(e);
+        if(e->Attribute("MoleculeStudioPath")&&(e->IntAttribute("CurveType")&128)&&e->Attribute("FillColor")&&
+           e->IntAttribute("color")!=e->IntAttribute("FillColor"))curves.push_back(e);
+        for(auto child=e->FirstChildElement();child;child=child->NextSiblingElement())collectInk(child);
+    };collectInk(verified.RootElement());
+    // Container normalization can move non-atom children up to the page.
+    // ChemDraw resolves BasisObjects only inside the owning fragment.
+    std::map<int,tinyxml2::XMLNode*> bondParents;
+    std::vector<XMLElement*> areas;
+    std::function<void(XMLElement*)> collectAreas=[&](XMLElement* e){
+        std::string name=e->Name();
+        if(name=="b")bondParents[e->IntAttribute("id")]=e->Parent();
+        if(name=="ColoredMolecularArea"&&e->Attribute("BasisObjects"))areas.push_back(e);
+        for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())collectAreas(c);
+    };collectAreas(verified.RootElement());
+    for(auto area:areas){
+        std::istringstream in(area->Attribute("BasisObjects"));int id;
+        if(in>>id&&bondParents.count(id)&&area->Parent()!=bondParents[id]){
+            bondParents[id]->InsertEndChild(area);changed=true;
+        }
+    }
+    if(!curves.empty()&&zObjects.size()<16000&&nextId<2147400000){
+        changed=true;
+        std::stable_sort(zObjects.begin(),zObjects.end(),[](XMLElement* a,XMLElement* b){return a->IntAttribute("Z")<b->IntAttribute("Z");});
+        int z=0;
+        for(auto e:zObjects){e->SetAttribute("MoleculeStudioOriginalZ",e->IntAttribute("Z"));e->SetAttribute("Z",z+=2);}
+        for(auto e:curves){
+            auto edge=verified.NewElement("curve");
+            for(auto key:{"CurvePoints","Closed","LineWidth","color","LineType"})if(auto v=e->Attribute(key))edge->SetAttribute(key,v);
+            edge->SetAttribute("CurveType",e->IntAttribute("CurveType")&~128);
+            edge->SetAttribute("FillType","None");edge->SetAttribute("Z",e->IntAttribute("Z")+1);
+            edge->SetAttribute("id",++nextId);edge->SetAttribute("MoleculeStudioOutlineFor",e->IntAttribute("id"));
+            e->SetAttribute("MoleculeStudioOriginalInk",e->IntAttribute("color"));
+            e->SetAttribute("color",e->IntAttribute("FillColor"));
+            e->Parent()->InsertAfterChild(e,edge);
+        }
+    }
+    if(changed){tinyxml2::XMLPrinter printer;verified.Print(&printer);output.write(printer.CStr(),printer.CStrSize()-1);}
+    else output.write(text.data(),static_cast<std::streamsize>(text.size()));
     if (!output) return Error(ErrorCode::IoError, "cannot write CDXML output");
     return Error::success();
 }

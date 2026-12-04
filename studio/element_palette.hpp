@@ -39,6 +39,64 @@ struct Palette {
         BitBlt(target,damaged.left,damaged.top,damaged.right-damaged.left,damaged.bottom-damaged.top,
                frameDC,damaged.left,damaged.top,SRCCOPY);
     }
+    int isotope=0,selectedMass=0;
+    int pinKey()const{return selected+128*selectedMass;}
+    void pick(int key){selected=key%128;selectedMass=key/128;refresh();}
+    static std::string nuclide(int key){
+        static const char* digits[]={"⁰","¹","²","³","⁴","⁵","⁶","⁷","⁸","⁹"};
+        std::string result;if(key>128)for(auto c:std::to_string(key/128))result+=digits[c-'0'];
+        return result+symbol(key%128);
+    }
+    static void detail(Gdiplus::Graphics& g,int key){
+        using namespace Gdiplus;int z=key%128;const auto& e=info(z);
+        auto state=g.Save();
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        Color ink(255,30,45,63),muted(255,88,106,126),hair(255,221,228,235);
+        auto group=cell(z);
+        bool violet=group.x==16||group.y>=8,green=group.x>=12&&!violet;
+        Color accent=violet?Color(255,85,63,146):green?Color(255,15,108,92):Color(255,42,83,143);
+        Color tint=violet?Color(255,241,237,251):green?Color(255,231,245,240):Color(255,235,242,252);
+        auto panel=[&](float x,float y,float w,float h,float radius,Color color,bool stroke){
+            GraphicsPath path;float d=radius*2;
+            path.AddArc(x,y,d,d,180.f,90.f);path.AddArc(x+w-d,y,d,d,270.f,90.f);
+            path.AddArc(x+w-d,y+h-d,d,d,0.f,90.f);path.AddArc(x,y+h-d,d,d,90.f,90.f);path.CloseFigure();
+            SolidBrush bg(color);g.FillPath(&bg,&path);if(stroke){Pen p(hair,1);g.DrawPath(&p,&path);}
+        };
+        auto text=[&](std::string str,RectF r,float size,Color color,bool bold,StringAlignment align,const wchar_t* face){
+            int n=MultiByteToWideChar(CP_UTF8,0,str.data(),int(str.size()),nullptr,0);
+            if(n<=0)return;std::wstring v(n,L'\0');MultiByteToWideChar(CP_UTF8,0,str.data(),int(str.size()),&v[0],n);
+            StringFormat fmt;fmt.SetFormatFlags(StringFormatFlagsNoWrap);fmt.SetAlignment(align);fmt.SetLineAlignment(StringAlignmentCenter);
+            int style=bold?FontStyleBold:FontStyleRegular;Font f(face,size,style,UnitPixel);
+            RectF measured;g.MeasureString(v.c_str(),n,&f,PointF(0,0),&measured);
+            Font fit(face,size*std::min(1.f,(r.Width-2)/std::max(1.f,measured.Width)),style,UnitPixel);
+            SolidBrush brush(color);g.DrawString(v.c_str(),n,&fit,r,&fmt,&brush);
+        };
+        auto nearAlign=StringAlignmentNear,farAlign=StringAlignmentFar;
+        auto ui=L"Microsoft YaHei UI",latin=L"Segoe UI";
+        panel(113,78,402,115,10,Color::White,true);
+        panel(121,86,99,99,7,tint,false);
+        text(std::to_string(z),RectF(129,90,52,21),13,accent,true,nearAlign,latin);
+        text(nuclide(key),RectF(123,105,95,68),key>128?37:49,accent,false,StringAlignmentCenter,L"Cambria");
+        std::string name=e.name;auto pos=name.find(' ');auto m=isotopeMass(key);
+        if(pos!=std::string::npos){
+            text(name.substr(0,pos),RectF(233,82,33,31),20,ink,true,nearAlign,ui);
+            text(name.substr(pos+1),RectF(263,84,155,29),15,muted,false,nearAlign,latin);
+        }else text(name,RectF(233,82,200,31),18,ink,true,nearAlign,latin);
+        if(m)text("中子 "+std::to_string(key/128-z),RectF(419,84,83,29),12,accent,false,farAlign,ui);
+        Pen line(hair,1);g.DrawLine(&line,236,115,499,115);
+        bool ref=z==43||z==61||(z>=84&&z<=89)||z==91||z>92;
+        float step=m?23.f:31.f,y=m?118.f:121.f;
+        auto row=[&](const char* label,std::string value,bool cfg){
+            text(label,RectF(234,y,74,step),12,muted,false,nearAlign,ui);
+            text(value,RectF(306,y,196,step),cfg?15.f:16.f,ink,!cfg,farAlign,cfg?ui:latin);
+            y+=step;
+        };
+        row(ref?"参考质量":"原子量",std::string(e.mass)+(ref?" u":""),false);
+        if(m)row("同位素质量",std::string(m)+" u",false);
+        row("电子排布",e.orbit,true);
+        g.Restore(state);
+    }
     std::function<void(int)> choose;
     std::function<void(int)> recolor;
     static constexpr int width=36;
@@ -76,16 +134,15 @@ struct Palette {
             }
             box(g,RectF(left+5.8f,top+13.2f,13.8f,1.7f),skin.accent);
             int cap=capacity();offset=std::max(0,std::min(offset,std::max(0,int(settings().pins.size())-cap)));
-            for(int i=0;i<cap&&offset+i<int(settings().pins.size());++i){int z=settings().pins[offset+i];RectF r(4,40.f+i*30,28,28);if(active==z||hover==i+1)box(g,r,active==z?skin.selected:skin.hover);label(g,symbol(z),r,14,rgba(settings().color(z)),active==z,false);if(settings().colors.count(z))box(g,RectF(10,r.GetBottom()-3,16,2),rgba(settings().color(z)));}
+            for(int i=0;i<cap&&offset+i<int(settings().pins.size());++i){int key=settings().pins[offset+i],z=key%128;bool on=active==z&&isotope==key/128;RectF r(4,40.f+i*30,28,28);if(on||hover==i+1)box(g,r,on?skin.selected:skin.hover);label(g,nuclide(key),r,key>128?11:14,rgba(settings().color(z)),on,false);if(settings().colors.count(z))box(g,RectF(10,r.GetBottom()-3,16,2),rgba(settings().color(z)));}
             if(int(settings().pins.size())>cap){label(g,"‹",RectF(2,rc.bottom/dpi-25,16,23),17,skin.accent,false,false);label(g,"›",RectF(18,rc.bottom/dpi-25,16,23),17,skin.accent,false,false);}
         }else{
-            label(g,"元素周期表",RectF(22,14,756,26),20,skin.strong,true);
-            label(g,"选择元素 · 固定常用元素到侧栏 · 为元素保存颜色",RectF(22,43,756,22),11,Color(255,102,112,128));
+            label(g,"元素周期表",RectF(22,22,756,32),20,skin.strong,true);
             for(int z=1;z<=118;++z){auto p=cell(z);RectF r(22.f+p.x*42,76.f+p.y*42,39,39);Color fill=Color(255,238,243,250);if(p.y>=8)fill=Color(255,244,239,249);else if(p.x>=12)fill=Color(255,233,246,240);if(z==selected)fill=skin.selected;box(g,r,fill);Pen edge(z==selected?skin.accent:Color(255,219,225,232),z==selected?2.f:.6f);g.DrawRectangle(&edge,r);label(g,std::to_string(z),RectF(r.X+2,r.Y+1,25,11),7.5f,Color(255,109,120,135),false,false);label(g,symbol(z),RectF(r.X,r.Y+9,39,26),15,rgba(settings().color(z)),true,false);if(settings().pinned(z))box(g,RectF(r.GetRight()-6,r.Y+4,3,3),skin.accent);}
             label(g,"57–71",RectF(106,286,39,39),9,skin.strong,false,false);label(g,"89–103",RectF(106,328,39,39),9,skin.strong,false,false);
-            label(g,std::string(symbol(selected))+"  ·  "+std::to_string(selected),RectF(22,508,112,36),17,rgba(settings().color(selected)),true,false);
-            const char* names[]={"使用元素",settings().pinned(selected)?"取消固定":"固定到侧栏","元素颜色…","恢复默认颜色"};
-            for(int i=0;i<4;++i){RectF r(148.f+i*158,510,148,32);box(g,r,i==0?skin.accent:Color::White);Pen border(skin.border,1);g.DrawRectangle(&border,r);label(g,names[i],r,12,i==0?Color::White:skin.strong,i==0);}
+            detail(g,pinKey());
+            const char* names[]={selectedMass?"使用同位素":"使用元素",settings().pinned(pinKey())?"取消固定":"固定到侧栏","元素颜色…","恢复默认颜色","同位素…"};
+            for(int i=0;i<5;++i){RectF r(22.f+i*151,510,145,32);box(g,r,i==0?skin.accent:Color::White);Pen border(skin.border,1);g.DrawRectangle(&border,r);label(g,names[i],r,12,i==0?Color::White:skin.strong,i==0);}
             label(g,"点击元素后选择操作；Enter 使用，Space 固定 / 取消固定，Esc 关闭",RectF(22,555,756,25),11,Color(255,109,120,135));
         }
         } // Release the bitmap drawing context before presenting its pixels.
@@ -95,8 +152,16 @@ struct Palette {
         dest.DrawImage(&buffer,Rect(0,0,rc.right,rc.bottom),0,0,rc.right,rc.bottom,UnitPixel);
     }
     void action(int command){
-        if(command==0){active=selected;if(choose)choose(selected);ShowWindow(table,SW_HIDE);SetFocus(owner);}
-        if(command==1){auto& pins=settings().pins;auto it=std::find(pins.begin(),pins.end(),selected);if(it==pins.end())pins.push_back(selected);else pins.erase(it);save();}
+        if(command==4){
+            struct Choice{int z,mass;const wchar_t* label;};
+            static const Choice choices[]={{1,2,L"D (²H)"},{1,3,L"T (³H)"},{5,10,L"¹⁰B"},{5,11,L"¹¹B"},{6,13,L"¹³C"},{6,14,L"¹⁴C"},{7,15,L"¹⁵N"},{8,17,L"¹⁷O"},{8,18,L"¹⁸O"},{9,19,L"¹⁹F"},{14,29,L"²⁹Si"},{15,31,L"³¹P"},{16,34,L"³⁴S"},{17,37,L"³⁷Cl"},{35,81,L"⁸¹Br"}};
+            HMENU menu=CreatePopupMenu();
+            for(unsigned i=0;i<sizeof(choices)/sizeof(*choices);++i)AppendMenuW(menu,MF_STRING,i+1,choices[i].label);
+            POINT p;GetCursorPos(&p);int id=TrackPopupMenu(menu,TPM_RETURNCMD,p.x,p.y,0,table,nullptr);DestroyMenu(menu);
+            if(id){auto choice=choices[id-1];pick(choice.z+128*choice.mass);}
+        }
+        if(command==0){isotope=selectedMass;active=selected;if(choose)choose(selected);ShowWindow(table,SW_HIDE);SetFocus(owner);}
+        if(command==1){auto& pins=settings().pins;auto it=std::find(pins.begin(),pins.end(),pinKey());if(it==pins.end()){pins.push_back(pinKey());offset=std::max(0,int(pins.size())-capacity());}else pins.erase(it);save();}
         if(command==2){static COLORREF custom[16]={};auto color=settings().color(selected);CHOOSECOLORW cc={};cc.lStructSize=sizeof(cc);cc.hwndOwner=table;cc.rgbResult=RGB(color>>24,(color>>16)&255,(color>>8)&255);cc.lpCustColors=custom;cc.Flags=CC_RGBINIT|CC_FULLOPEN;if(studio_i18n::chooseColor(&cc)){settings().colors[selected]=(uint32_t(GetRValue(cc.rgbResult))<<24)|(uint32_t(GetGValue(cc.rgbResult))<<16)|(uint32_t(GetBValue(cc.rgbResult))<<8)|255;save();if(recolor)recolor(selected);}}
         if(command==3){settings().colors.erase(selected);save();if(recolor)recolor(selected);}
     }
@@ -111,10 +176,10 @@ struct Palette {
         case WM_MOUSELEAVE:if(!full&&self->hover!=-1){self->hover=-1;InvalidateRect(h,nullptr,FALSE);}return 0;
         case WM_MOUSEWHEEL:if(!full){self->offset+=GET_WHEEL_DELTA_WPARAM(w)>0?-3:3;InvalidateRect(h,nullptr,FALSE);}return 0;
         case WM_LBUTTONDOWN:{float x=GET_X_LPARAM(l)/dpi,y=GET_Y_LPARAM(l)/dpi;
-            if(full){if(int z=self->hit(x,y)){self->selected=z;self->refresh();}else if(y>=510&&y<=542&&x>=148&&x<780)self->action(int((x-148)/158));}
-            else if(y<36)self->show();else {RECT rc;GetClientRect(h,&rc);if(y>rc.bottom/dpi-25&&int(settings().pins.size())>self->capacity()){self->offset+=x<18?-self->capacity():self->capacity();self->refresh();}else if(y>=40){int index=self->offset+int((y-40)/30);if(index<int(settings().pins.size())&&int((y-40)/30)<self->capacity()){self->selected=self->active=settings().pins[index];if(self->choose)self->choose(self->active);self->refresh();}}}return 0;}
-        case WM_RBUTTONUP:if(!full){int row=int((GET_Y_LPARAM(l)/dpi-40)/30);if(GET_Y_LPARAM(l)/dpi>=40&&row>=0&&row<self->capacity()&&row+self->offset<int(settings().pins.size()))self->selected=settings().pins[row+self->offset];self->show();}return 0;
-        case WM_KEYDOWN:if(w==VK_ESCAPE){if(full)ShowWindow(h,SW_HIDE);SetFocus(self->owner);return 0;}if(full){if(w==VK_RETURN)self->action(0);else if(w==VK_SPACE)self->action(1);else if(w==VK_LEFT||w==VK_UP)self->selected=std::max(1,self->selected-1);else if(w==VK_RIGHT||w==VK_DOWN)self->selected=std::min(118,self->selected+1);self->refresh();return 0;}break;
+            if(full){if(int z=self->hit(x,y)){self->pick(z);}else if(y>=510&&y<=542&&x>=22&&x<777)self->action(int((x-22)/151));}
+            else if(y<36)self->show();else {RECT rc;GetClientRect(h,&rc);if(y>rc.bottom/dpi-25&&int(settings().pins.size())>self->capacity()){self->offset+=x<18?-self->capacity():self->capacity();self->refresh();}else if(y>=40){int index=self->offset+int((y-40)/30);if(index<int(settings().pins.size())&&int((y-40)/30)<self->capacity()){self->pick(settings().pins[index]);self->isotope=self->selectedMass;self->active=self->selected;if(self->choose)self->choose(self->active);self->refresh();}}}return 0;}
+        case WM_RBUTTONUP:if(!full){int row=int((GET_Y_LPARAM(l)/dpi-40)/30);if(GET_Y_LPARAM(l)/dpi>=40&&row>=0&&row<self->capacity()&&row+self->offset<int(settings().pins.size()))self->pick(settings().pins[row+self->offset]);self->show();}return 0;
+        case WM_KEYDOWN:if(w==VK_ESCAPE){if(full)ShowWindow(h,SW_HIDE);SetFocus(self->owner);return 0;}if(full){if(w==VK_RETURN)self->action(0);else if(w==VK_SPACE)self->action(1);else if(w==VK_LEFT||w==VK_UP)self->pick(std::max(1,self->selected-1));else if(w==VK_RIGHT||w==VK_DOWN)self->pick(std::min(118,self->selected+1));self->refresh();return 0;}break;
         }return DefWindowProcW(h,m,w,l);
     }
     static void registerClass(){static bool registered=false;if(registered)return;WNDCLASSW wc={};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(nullptr);wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.lpszClassName=L"MoleculeStudioElementPalette";RegisterClassW(&wc);registered=true;}

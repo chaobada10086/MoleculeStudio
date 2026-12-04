@@ -99,9 +99,17 @@ void App::graphicStyleCheck(const std::string& dir){
     std::ofstream(dir+"/chemical-style-checks.json")<<"{\"chemical_bonds_labels_text\":true,\"single_double_triple_dashed_bold_wedge_hash\":true,\"semantics_preserved\":true,\"unselected_preserved\":true,\"undo_redo\":true,\"native_and_cdxml\":true,\"new_bonds_rings_chains\":true,\"inline_color\":true}";
     s.selected.clear();require(applyGraphicsStyle(.6,0x000000FFu,true,true).ok(),"restore future default graphic format");switchTab(1);layout();s.fit();screenshot(dir+"/compact-graphics-format.png");
     require(applyGraphicsStyle(.75,0x0046DCFFu,true,true).ok(),"visible format fixture");
-    require(graphicWidthText(s.graphicsWidth)=="0.75 磅"&&graphicColorText(s.graphicsColor)=="蓝色"&&graphicColorText(0x123456FFu)=="#123456","persistent values show current width and named or custom color");
+    require(graphicWidthText(s.graphicsWidth)=="0.75 磅","line width remains visible");
+    for(unsigned palette:{3000u,3200u}){
+        Bitmap sample(160,40,PixelFormat32bppARGB);
+        Graphics target(&sample);
+        DRAWITEMSTRUCT item={};item.CtlType=ODT_MENU;item.itemData=palette+2;item.rcItem={0,0,160,40};
+        item.hDC=target.GetHDC();bool drawn=drawGraphicStyleItem(&item);target.ReleaseHDC(item.hDC);
+        Color pixel;sample.GetPixel(80,20,&pixel);
+        require(drawn&&pixel.GetR()==0&&pixel.GetG()==70&&pixel.GetB()==220,"both palettes paint the blue swatch");
+    }
     {Bitmap strip(width,top,PixelFormat32bppARGB);Graphics g(&strip);paint(g,true,false);UINT count=0,bytes=0;GetImageEncodersSize(&count,&bytes);std::vector<uint8_t> storage(bytes);auto encoders=(ImageCodecInfo*)storage.data();GetImageEncoders(count,bytes,encoders);for(UINT i=0;i<count;++i)if(wcscmp(encoders[i].MimeType,L"image/png")==0)strip.Save(W(dir+"/visible-format-controls.png").c_str(),&encoders[i].Clsid,0);}
-    std::ofstream(dir+"/visible-format-checks.json")<<"{\"independent_width_color_controls\":true,\"width_value\":\"0.75 磅\",\"color_name\":\"蓝色\",\"custom_hex\":true}";
+    std::ofstream(dir+"/visible-format-checks.json")<<"{\"independent_width_color_controls\":true,\"width_value\":\"0.75 磅\",\"color_swatches\":true}";
     std::ofstream(dir+"/graphic-style-checks.json")<<"{\"default_black\":true,\"future_objects\":true,\"arrow_shape_curve_bracket\":true,\"mixed_selection\":true,\"atoms_recolored\":true,\"undo_redo\":true,\"native_roundtrip\":true,\"cdxml_arrow_width\":true}";
     s.selected.clear();s.graphicsColor=0x000000FFu;
     {
@@ -134,5 +142,21 @@ void App::graphicStyleCheck(const std::string& dir){
     require(s.save(dir+"/text-color.cdxml",true).ok(),"save text colors CDXML");Session textXml;require(textXml.open(dir+"/text-color.cdxml").ok(),"open text colors CDXML");textColors(textXml,coloredRef,0x0046DCFFu,0x0046DCFFu);
     s.selected.clear();require(applyTextColor(0x008C46FFu).ok(),"color without selection sets future text");require(s.graphicsColor==0x008C46FFu,"future text color recorded");
     std::ofstream(dir+"/text-color-checks.json")<<"{\"partial_new_text\":true,\"object_color\":true,\"atom_label_refresh\":true,\"undo_redo\":true,\"native_cdxml\":true,\"future_color\":true}";
+    bool foundTrace=false;
+    for(const auto& card:graphicsGroups)for(const auto& item:card.items)if(item.cmd=="@traceImage"){
+        require(card.name=="曲线"&&item.icon=="vectorTrace","trace is in the curve card with a distinct icon");
+        foundTrace=true;
+    }
+    require(foundTrace,"trace command remains accessible");
+    switchTab(2);s.selected={coloredRef};syncTextControls();
+    require(textSwatch==0x0046DCFFu,"toolbar swatch follows selected text");
+    for(bool compact:{false,true}){
+        ribbonCompact=compact;layout();
+        RECT swatch;GetWindowRect(colorBox,&swatch);
+        MapWindowPoints(nullptr,h,(POINT*)&swatch,2);
+        const auto& tool=textGroups.front().items.front().r;
+        require(IsWindowVisible(colorBox)&&swatch.right<=int(tool.X*scale)+1,"swatch stays beside text buttons");
+        require(swatch.top>=int(textGroups.front().r.Y*scale)&&swatch.bottom<=top,"swatch remains within ribbon");
+    }
     s.dirty=false;
 }

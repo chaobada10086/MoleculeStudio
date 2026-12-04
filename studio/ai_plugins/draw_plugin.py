@@ -409,7 +409,9 @@ PLUGIN_TOOLS = [
 ]
 
 _REACTION_SCHEMA = next(t["function"]["parameters"] for t in PLUGIN_TOOLS if t["function"]["name"] == "draw_reaction")
+_BOND_LENGTH = {"type": "number", "minimum": 2, "maximum": 144, "description": "结构键长，单位 pt"}
 _REACTION_SCHEMA["properties"].update({
+    "bond_length": _BOND_LENGTH,
     "skeleton_check": {"type":"object","description":"总反应画布提交前的独立结构核验。根据题给底物、成断键和离去片段先推算约束，再填写产物。","properties":{
         "product_carbons":{"type":"array","items":{"type":"integer","minimum":0,"maximum":400},"description":"按 products 顺序每项预期碳数，包括显式副产物。"},
         "isomerization":{"type":"boolean","description":"单底物、单产物且为非简并异构化时，要求同分子式、不同结构或立体构型。"}
@@ -427,14 +429,14 @@ _REACTION_SCHEMA["properties"].update({
     "align": {"type": "string", "enum": ["columns"]},
 })
 PLUGIN_TOOLS.append(_tool("inspect_reaction_sites", "在绘制基元步骤前读取反应物的原子、电荷与实际键。返回可直接复制到 electron_moves.source/target 的地址。支持 SMILES 和上一调用的 next_reactant。", {"reactants":{"type":"array", "minItems":1,"maxItems":8,"items":STR}}, ["reactants"]))
-_SCHEME_STEP_DEFAULTS = ('label_size', 'labels', 'arrow', 'color', 'width', 'gap')
+_SCHEME_STEP_DEFAULTS = ('label_size', 'labels', 'arrow', 'color', 'width', 'gap', 'bond_length')
 PLUGIN_TOOLS.append(_tool("draw_mitsunobu","以 PPh₃、DEAD、醇和羧酸绘制常见 Mitsunobu 酯化路径。给定醇、酸 SMILES 后自动生成四行可编辑机理，含双电子箭头、质子转移、烷氧基鏻盐、酯和氧化膦；已指定的醇碳构型按 SN2 翻转。支持单一适用位点的甲醇、伯醇或仲醇与羧酸。步骤 3 合并表示醇活化。",
     {"alcohol":{**STR,"description":"醇的 SMILES，已知立体构型时写明 @/@@。"},
      "acid":{**STR,"description":"中性羧酸的 SMILES。"},
      "titles":{"type":"array","items":STR,"minItems":4,"maxItems":4,"description":"可选，按用户语言提供四个简短标题：膦加成、质子转移、醇活化（合并）、取代。"},
      "conditions_below":{**STR,"description":"可选，用户给出的共同溶剂或温度。"},
      "x":NUM,"y":NUM,"row_gap":NUM},["alcohol","acid"]))
-PLUGIN_TOOLS.append(_tool("draw_scheme", "一次绘制多步流程：统一三列中心、箭头长度和行距，自动避开已有文档。顶层可设置 label_size、labels、arrow、color、width、gap 作为整组默认值，每步可覆盖；每步可从 electron_moves 推演产物；下一步可用 previous:N 引用该行第 N 个产物。",
+PLUGIN_TOOLS.append(_tool("draw_scheme", "一次绘制多步流程：统一三列中心、箭头长度和行距，未给 y 时自动避开已有文档；给 y 时以该坐标作为整组顶部。顶层可设置 label_size、labels、arrow、color、width、gap 作为整组默认值，每步可覆盖；每步可从 electron_moves 推演产物；下一步可用 previous:N 引用该行第 N 个产物。",
     {"steps": {"type": "array", "minItems": 1, "maxItems": 36,
                "items": {"type": "object", "properties": {**{k:v for k,v in _REACTION_SCHEMA["properties"].items() if k not in ("x", "y", "align", "arrow_length")}, "transformation":{"type":"string","maxLength":4000,"description":"紧凑基元步：带反应中心映射的 SMILES 反应物>>产物，两侧保留离去组分和映射氢。工具从唯一的键级/电荷变化生成并核验电子箭头；替代 reactants/products/electron_moves。"}},
                          "additionalProperties": False}},
@@ -462,7 +464,7 @@ PLUGIN_TOOLS.extend([
            "start_number": {"type": "integer", "minimum": 1, "maximum": 9999},
            "gap": {"type": "number", "minimum": 8, "maximum": 200},
            "label_size": {"type": "number", "minimum": 4, "maximum": 36},
-           "x": NUM, "y": NUM, "color": STR, "width": NUM}, ["compounds"]),
+           "x": NUM, "y": NUM, "color": STR, "width": NUM, "bond_length": _BOND_LENGTH}, ["compounds"]),
     _tool("place_relative", "将一个已有顶层对象放到另一个对象的上/下/左/右方，按真实包围盒计算间距，连同本轮关联标签一起移动。默认沿放置方向继续避让其他对象，无需手算 dx/dy。",
           {"target": STR, "anchor": STR,
            "position": {"type": "string", "enum": ["left", "right", "above", "below"]},
@@ -591,7 +593,7 @@ def install_plugin(namespace):
                     namespace['validate_native_actions'](self.actions)
                 if isinstance(result, dict) and result.get("staged"):
                     result["document_bounds"] = _rounded_bounds(_document_bounds(self))
-                    result["coordinate_system"] = "insertion-relative-pt"
+                    result["coordinate_system"] = self.context.get("coordinate_system","insertion-relative-pt")
                 return result
             except Exception as exc:
                 if snapshot is not None:
@@ -706,6 +708,8 @@ def _style(args):
 def _draw_style(args):
     """Tool-call style arguments (width stays numeric, unlike action XML)."""
     result = {}
+    if "bond_length" in args:
+        result["bond_length"] = _num(args, "bond_length", 14.4, 2, 144)
     if "color" in args:
         value = _color(args["color"])
         if value:
@@ -1291,7 +1295,8 @@ def _resolve_spec(engine, spec):
         smiles = raw[7:].strip()
         if not smiles:
             raise ValueError("smiles: 后没有结构")
-        return {"kind": "smiles", "smiles": smiles, "label": None, "display": raw}
+        name = next((c.get("name") for c in engine.compounds.values() if c.get("smiles")==smiles and not str(c.get("name","")).startswith("CID")), None)
+        return {"kind": "smiles", "smiles": smiles, "label": name, "display": raw}
     if low.startswith("cid:"):
         value = raw[4:].strip()
         if not value.isdigit():
@@ -1301,7 +1306,7 @@ def _resolve_spec(engine, spec):
             raise ValueError("CID 超出范围")
         item = _lookup_cid(engine, cid)
         return {**item, "kind": "cid", "cid": cid,
-                "label": item.get("iupac") or item.get("formula") or f"CID {cid}",
+                "label": (item.get("name") if not str(item.get("name","")).startswith("CID") else None) or item.get("iupac") or item.get("formula") or f"CID {cid}",
                 "display": raw}
     name = raw[5:].strip() if low.startswith("name:") else raw
     if not name:
@@ -1884,9 +1889,10 @@ def _draw_scheme(engine, args):
     if target:
         from ai_plugins.native_step import verify_products
         verify_products([target], [target])
-    previous = _document_bounds(engine)
-    x = _num(args, "x", 0)
-    y = _num(args, "y", 0)
+    previous = None if "y" in args else _document_bounds(engine)
+    margin = 24 if engine.context.get("coordinate_system")=="cdxml-page-pt" else 0
+    x = _num(args, "x", margin)
+    y = _num(args, "y", margin)
     gap = _num(args, "gap", 12, 8, 160)
     row_gap = _num(args, "row_gap", 24 if any(step.get('electron_moves') or any(key in step for key in ('aldol','michael','enolate')) for step in steps) else 16, 8, 300)
     length = max(36.0, *(_condition_width(_condition_lines(step), engine.context.get("font")) + 8 for step in steps))
@@ -1911,6 +1917,8 @@ def _draw_scheme(engine, args):
                     if 'next_reactant' not in product:
                         raise ValueError("上一行该产物没有可读取的分子连接关系。")
                     reactants[i]=product['next_reactant']
+                    if step.get('labels') and 'reactant_labels' not in step and len(reactants)==1 and product.get('label'):
+                        step={**step,'reactant_labels':[product['label']]}
             step={**step,"reactants":reactants}
             if target:
                 if not (step.get("electron_moves") or any(k in step for k in ("aldol","michael","enolate"))):
@@ -2228,8 +2236,7 @@ def _draw_compounds(engine, args):
             item = _resolve_spec(engine, spec["spec"])
             molecule = _draw_spec(engine, item, 0, 0, style)
             label = spec.get("label", str(start + index) if numbering else "").strip()
-            if "\n" in label or "\r" in label:
-                raise ValueError("化合物标签请写为一行")
+            label = label.replace("\r\n", "\n").replace("\r", "\n")
             caption = None
             if label:
                 box = _select_one(engine, molecule["ref"])[1]
@@ -2567,9 +2574,9 @@ def _repeat_objects(engine, args):
 def _web_search(engine, args):
     query = _text_arg(args, "query", "", 128, required=True)
     count = _int_arg(args, "count", 5, 1, 10)
-    key = str(_NS.get("_ACTIVE_API_KEY", "") or "")
+    key = getattr(engine, "web_search_key", "")
     if not key:
-        raise ValueError("联网搜索需要 DeepSeek API Key，请先在 AI 窗口填写")
+        raise ValueError("联网搜索需要在 AI 设置中配置 DeepSeek 官方接口及其 API Key。")
     try:
         data = _NS["request_json"](
             "https://api.deepseek.com/v1/tools/search",

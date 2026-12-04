@@ -642,6 +642,11 @@
     "note": "n-nonyl, linear isomer assumed",
     "smiles": "CCCCCCCCC[*]"
   },
+  "CA": {
+    "confidence": "high",
+    "note": "chloroacetyl; supplied abbreviation table",
+    "smiles": "[*]C(=O)CCl"
+  },
   "CBz": {
     "confidence": "high",
     "note": "(phenylmethoxy)carbonyl",
@@ -914,6 +919,11 @@
     "note": "L-cysteine",
     "smiles": "N[C@@H](CS)C(=O)[*]"
   },
+  "D": {
+    "confidence": "high",
+    "note": "Deuterium (hydrogen-2)",
+    "smiles": "*[2H]"
+  },
   "DEAE": {
     "confidence": "high",
     "note": "2-(diethylamino)ethyl",
@@ -955,6 +965,11 @@
     "confidence": "medium",
     "note": "dimethylphenylsilyl",
     "smiles": "C[Si](C)(c1ccccc1)[*]"
+  },
+  "DMT": {
+    "confidence": "high",
+    "note": "4,4′-dimethoxytrityl; supplied abbreviation table",
+    "smiles": "[*]C(c1ccccc1)(c1ccc(OC)cc1)c1ccc(OC)cc1"
   },
   "DMTr": {
     "confidence": "high",
@@ -1263,6 +1278,11 @@
     "note": "FRNAU, 5'-O attachment; nucleoside, no phosphate",
     "smiles": "*OC[C@H]1O[C@@H](n2ccc(=O)[nH]c2=O)[C@H](F)[C@@H]1O",
     "source": "https://www.rdkit.org/docs/source/rdkit.Chem.rdmolfiles.html#rdkit.Chem.rdmolfiles.MolFromSequence"
+  },
+  "Fl": {
+    "confidence": "high",
+    "note": "9-fluorenyl; supplied abbreviation table",
+    "smiles": "[*]C1c2ccccc2-c2ccccc21"
   },
   "Fmoc": {
     "confidence": "high",
@@ -1689,6 +1709,11 @@
     "note": "4-(methylthio)phenyl",
     "smiles": "*c1ccc(SC)cc1",
     "source": "https://web.cas.org/marketing/pdf/blocking.pdf"
+  },
+  "Mtr": {
+    "confidence": "high",
+    "note": "4-methoxy-2,3,6-trimethylbenzenesulfonyl; supplied abbreviation table",
+    "smiles": "[*]S(=O)(=O)c1c(C)c(C)c(OC)cc1C"
   },
   "Mts": {
     "confidence": "high",
@@ -2180,6 +2205,11 @@
     "note": "pyrophosphate (triply charged P-linked form)",
     "smiles": "*P(=O)([O-])OP(=O)([O-])[O-]",
     "source": "https://github.com/Actelion/openchemlib/blob/master/src/main/java/com/actelion/research/chem/NamedSubstituents.java"
+  },
+  "PT": {
+    "confidence": "high",
+    "note": "1-phenyl-1H-tetrazol-5-yl; supplied abbreviation table",
+    "smiles": "[*]c1nnnn1-c1ccccc1"
   },
   "PTMSE": {
     "confidence": "high",
@@ -2782,6 +2812,11 @@
     "note": "2,4,6-trimethoxybenzyl",
     "smiles": "COc1cc(OC)c(C[*])c(OC)c1"
   },
+  "Tol": {
+    "confidence": "high",
+    "note": "p-tolyl; supplied abbreviation table",
+    "smiles": "[*]c1ccc(C)cc1"
+  },
   "Tos": {
     "confidence": "high",
     "note": "p-toluenesulfonyl (tosyl)",
@@ -2797,6 +2832,11 @@
     "confidence": "high",
     "note": "trityl (triphenylmethyl)",
     "smiles": "[*]C(c1ccccc1)(c1ccccc1)c1ccccc1"
+  },
+  "Trisyl": {
+    "confidence": "high",
+    "note": "2,4,6-triisopropylbenzenesulfonyl; supplied abbreviation table",
+    "smiles": "[*]S(=O)(=O)c1c(C(C)C)cc(C(C)C)cc1C(C)C"
   },
   "Trit": {
     "confidence": "high",
@@ -2912,6 +2952,11 @@
     "confidence": "medium",
     "note": "L-allo-threonine (2S,3R)",
     "smiles": "C[C@H](O)[C@@H](N)C(=O)[*]"
+  },
+  "ad": {
+    "confidence": "high",
+    "note": "1-adamantyl; supplied abbreviation table",
+    "smiles": "[*]C12CC3CC(C1)CC(C2)C3"
   },
   "bAla": {
     "confidence": "high",
@@ -3447,6 +3492,11 @@
     "confidence": "high",
     "note": "O-phospho-L-tyrosine residue",
     "smiles": "N[C@@H](Cc1ccc(OP(=O)(O)O)cc1)C(=O)[*]"
+  },
+  "pfb": {
+    "confidence": "high",
+    "note": "perfluorobutyryloxy; supplied abbreviation table",
+    "smiles": "[*]OC(=O)C(F)(F)C(F)(F)C(F)(F)F"
   },
   "picryl": {
     "confidence": "high",

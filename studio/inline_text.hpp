@@ -25,6 +25,9 @@ struct InlineTextEditor {
     std::function<bool(UINT,WPARAM)> shortcut;
     Session* session=nullptr;HWND owner=0,canvas=0,hwnd=0,acceptButton=0,cancelButton=0,help=0;WNDPROC original=nullptr;
     TextEditHost* host=nullptr;
+    HWND alternateView=nullptr;
+    POINT alternatePoint={};
+    void setAlternateView(HWND view,POINT point){if(active){alternateView=view;alternatePoint=point;position();}}
     std::function<void(const Error&,bool)> completed;
     ObjectId text=kInvalidObjectId,atom=kInvalidObjectId;Vec2 anchor;
     bool active=false,loading=false,composing=false,closing=false,refreshPending=false,suppressReturnChar=false;double size=10,zoom=1;
@@ -127,6 +130,7 @@ struct InlineTextEditor {
     }
     bool manualCase=false;
     void begin(ObjectId t,ObjectId a,Vec2 p,bool atEnd=true,double wrap=0){
+        alternateView=nullptr;
         if(active&&!finish(true).ok())return;
         manualCase=false;ImmAssociateContextEx(canvas,nullptr,IACE_DEFAULT);session->cancel();resizing=false;text=t;atom=a;anchor=p;widthLimit=a==kInvalidObjectId?wrap:0;
         composing=false;spacingFace.clear();measuredStyles.clear();ascentKey.clear();lineHeight=0;format=TextFormat();format.colorRGBA=session->graphicsColor;size=nextSize;family=nextFamily;format.flags=nextFlags;initial.clear();initialColors.clear();
@@ -151,13 +155,13 @@ struct InlineTextEditor {
         if(key==ascentKey&&ascent>0)return;
         HDC dc=GetDC(hwnd);HFONT font=CreateFontW(-int(std::lround(size*session->view().scale*session->view().dpiScale)),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,W(family).c_str());auto old=SelectObject(dc,font);TEXTMETRICW tm={};GetTextMetricsW(dc,&tm);ascent=tm.tmAscent;SelectObject(dc,old);DeleteObject(font);ReleaseDC(hwnd,dc);IUnknown* ole=nullptr;if(studio_i18n::sendMessage(hwnd,EM_GETOLEINTERFACE,0,(LPARAM)&ole)&&ole){ITextDocument* document=nullptr;const IID iid={0x8CC497C0,0xA1DF,0x11CE,{0x80,0x98,0x00,0xAA,0x00,0x47,0xBE,0x5D}};if(SUCCEEDED(ole->QueryInterface(iid,(void**)&document))){ITextRange* range=nullptr;if(SUCCEEDED(document->Range(0,0,&range))){LONG x=0,y=0;if(SUCCEEDED(range->GetPoint(tomStart|tomClientCoord|TA_BASELINE,&x,&y))&&y>0)ascent=int(y);range->Release();}document->Release();}ole->Release();}ascentKey=key;}
     bool chromeVisible()const{return atom!=kInvalidObjectId;}
-    void position(){if(!active)return;metrics();auto p=session->view().toDevice(anchor);POINT origin={0,0};MapWindowPoints(canvas,owner,&origin,1);int x=int(std::lround(p.x))+origin.x,y=int(std::lround(p.y))+origin.y-ascent;if(atom!=kInvalidObjectId){x-=contentWidth/2;y=int(std::lround(p.y))+origin.y-contentHeight/2;}else if(format.align==1)x-=contentWidth/2;else if(format.align==2)x-=contentWidth;
+    void position(){if(!active)return;metrics();HWND view=alternateView?alternateView:canvas;auto p=alternateView?Vec2(alternatePoint.x,alternatePoint.y):session->view().toDevice(anchor);POINT origin={0,0};MapWindowPoints(view,owner,&origin,1);int x=int(std::lround(p.x))+origin.x,y=int(std::lround(p.y))+origin.y-ascent;if(atom!=kInvalidObjectId){x-=contentWidth/2;y=int(std::lround(p.y))+origin.y-contentHeight/2;}else if(format.align==1)x-=contentWidth/2;else if(format.align==2)x-=contentWidth;
         int w=std::max(12,contentWidth),ht=std::max(8,contentHeight+2);
         if(atom==kInvalidObjectId&&widthLimit<=0){
             // The caption grows in document space; only the native editor's
             // viewport is bounded horizontally by the canvas. A huge window
             // would put the caret outside the app and hit Win32 size limits.
-            RECT viewport;GetClientRect(canvas,&viewport);MapWindowPoints(canvas,owner,(POINT*)&viewport,2);
+            RECT viewport;GetClientRect(view,&viewport);MapWindowPoints(view,owner,(POINT*)&viewport,2);
             x=std::max(int(viewport.left)+2,std::min(x,int(viewport.right)-20));
             w=std::min(w,std::max(12,int(viewport.right)-x-4));
         }
@@ -306,14 +310,14 @@ struct InlineTextEditor {
             base.size=std::abs(points-size)<.06?0:points;base.flags=(bold==tomTrue?kBold:0)|(slant==tomTrue?kItalic:0)|(underline>0?kUnderline:0)|(sub==tomTrue?kSubscript:0)|(super==tomTrue?kSuperscript:0);
             uint32_t rgba=color<0?format.colorRGBA:(uint32_t(GetRValue(color))<<24)|(uint32_t(GetGValue(color))<<16)|(uint32_t(GetBValue(color))<<8)|255;
             font->Release();range->Release();
-            for(LONG i=at;i<end;){LONG count=(w[i]>=0xD800&&w[i]<=0xDBFF&&i+1<LONG(w.size()))?2:1;TextRun r=base;r.utf8=w[i]==L'\r'?"\n":U(w.substr(i,count));if(size_t(i)<italic.size()&&italic[i])r.flags|=kItalic;
+            for(LONG i=at;i<end;){LONG count=(w[i]>=0xD800&&w[i]<=0xDBFF&&i+1<LONG(w.size()))?2:1;TextRun r=base;r.utf8=(w[i]==13||w[i]==11||w[i]==12)?"\n":((w[i]<32&&w[i]!=9&&w[i]!=10)||w[i]==127)?" ":U(w.substr(i,count));if(size_t(i)<italic.size()&&italic[i])r.flags|=kItalic;
                 if(!out.empty()&&runColors.back()==rgba&&out.back().flags==r.flags&&out.back().fontName==r.fontName&&out.back().size==r.size)out.back().utf8+=r.utf8;else{out.push_back(r);runColors.push_back(rgba);}i+=count;
             }
             at=end;
         }
         document->Release();return failed?runsBySelection(automatic):out;
     }
-    std::vector<TextRun> runsBySelection(bool automatic=true){QuietEdit quiet(*this);POINT savedScroll={};studio_i18n::sendMessage(hwnd,EM_GETSCROLLPOS,0,(LPARAM)&savedScroll);auto w=value();auto autoItalic=automatic?automaticItalics(w):std::vector<uint8_t>();std::vector<TextRun> out;runColors.clear();CHARRANGE saved;studio_i18n::sendMessage(hwnd,EM_EXGETSEL,0,(LPARAM)&saved);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);for(size_t i=0;i<w.size();){size_t n=(w[i]>=0xD800&&w[i]<=0xDBFF&&i+1<w.size())?2:1;select(LONG(i),LONG(i+n));CHARFORMAT2W c={};c.cbSize=sizeof(c);studio_i18n::sendMessage(hwnd,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);TextRun r;r.utf8=w[i]==L'\r'?"\n":U(w.substr(i,n));r.fontName=U(c.szFaceName);r.size=c.yHeight/20.0;if(std::abs(r.size-size)<.06)r.size=0;r.flags=(c.dwEffects&CFE_BOLD?kBold:0)|(c.dwEffects&CFE_ITALIC?kItalic:0)|(c.dwEffects&CFE_UNDERLINE?kUnderline:0)|(c.dwEffects&CFE_SUBSCRIPT?kSubscript:0)|(c.dwEffects&CFE_SUPERSCRIPT?kSuperscript:0);if(i<autoItalic.size()&&autoItalic[i])r.flags|=kItalic;uint32_t color=(uint32_t(GetRValue(c.crTextColor))<<24)|(uint32_t(GetGValue(c.crTextColor))<<16)|(uint32_t(GetBValue(c.crTextColor))<<8)|255;if(!out.empty()&&runColors.back()==color&&out.back().flags==r.flags&&out.back().fontName==r.fontName&&out.back().size==r.size)out.back().utf8+=r.utf8;else{out.push_back(r);runColors.push_back(color);}i+=n;}studio_i18n::sendMessage(hwnd,EM_EXSETSEL,0,(LPARAM)&saved);studio_i18n::sendMessage(hwnd,EM_SETSCROLLPOS,0,(LPARAM)&savedScroll);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);return out;}
+    std::vector<TextRun> runsBySelection(bool automatic=true){QuietEdit quiet(*this);POINT savedScroll={};studio_i18n::sendMessage(hwnd,EM_GETSCROLLPOS,0,(LPARAM)&savedScroll);auto w=value();auto autoItalic=automatic?automaticItalics(w):std::vector<uint8_t>();std::vector<TextRun> out;runColors.clear();CHARRANGE saved;studio_i18n::sendMessage(hwnd,EM_EXGETSEL,0,(LPARAM)&saved);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);for(size_t i=0;i<w.size();){size_t n=(w[i]>=0xD800&&w[i]<=0xDBFF&&i+1<w.size())?2:1;select(LONG(i),LONG(i+n));CHARFORMAT2W c={};c.cbSize=sizeof(c);studio_i18n::sendMessage(hwnd,EM_GETCHARFORMAT,SCF_SELECTION,(LPARAM)&c);TextRun r;r.utf8=(w[i]==13||w[i]==11||w[i]==12)?"\n":((w[i]<32&&w[i]!=9&&w[i]!=10)||w[i]==127)?" ":U(w.substr(i,n));r.fontName=U(c.szFaceName);r.size=c.yHeight/20.0;if(std::abs(r.size-size)<.06)r.size=0;r.flags=(c.dwEffects&CFE_BOLD?kBold:0)|(c.dwEffects&CFE_ITALIC?kItalic:0)|(c.dwEffects&CFE_UNDERLINE?kUnderline:0)|(c.dwEffects&CFE_SUBSCRIPT?kSubscript:0)|(c.dwEffects&CFE_SUPERSCRIPT?kSuperscript:0);if(i<autoItalic.size()&&autoItalic[i])r.flags|=kItalic;uint32_t color=(uint32_t(GetRValue(c.crTextColor))<<24)|(uint32_t(GetGValue(c.crTextColor))<<16)|(uint32_t(GetBValue(c.crTextColor))<<8)|255;if(!out.empty()&&runColors.back()==color&&out.back().flags==r.flags&&out.back().fontName==r.fontName&&out.back().size==r.size)out.back().utf8+=r.utf8;else{out.push_back(r);runColors.push_back(color);}i+=n;}studio_i18n::sendMessage(hwnd,EM_EXSETSEL,0,(LPARAM)&saved);studio_i18n::sendMessage(hwnd,EM_SETSCROLLPOS,0,(LPARAM)&savedScroll);studio_i18n::sendMessage(hwnd,WM_SETREDRAW,TRUE,0);return out;}
     Error finish(bool accept){if(!active||closing)return Error();closing=true;if(resizing)finishResize();if(host)host->textEditFinishing();
         const bool keepCase=manualCase&&atom==kInvalidObjectId;
         const bool autoLayout=chemcompletion::formulaLayout()&&!keepCase;

@@ -61,6 +61,7 @@ std::string encodeTableParams(const TableData& d) {
     addInt(o, "outer", static_cast<int>(d.grid.borders.outer));
     addInt(o, "inner", static_cast<int>(d.grid.borders.inner));
     addDbl(o, "bw", d.grid.borderWidth);
+    if(d.grid.threeOuterWidth>0)addDbl(o,"threeOuterWidth",d.grid.threeOuterWidth);
     addInt(o, "merged", static_cast<int>(d.grid.merged.size()));
     for (size_t i = 0; i < d.grid.merged.size(); ++i) {
         std::ostringstream k; k << "m" << i;
@@ -127,6 +128,7 @@ TableData decodeTableParams(const std::string& text, bool* ok) {
         else if (k == "cols") { if (!parseInt(v, &cols) || cols < 0 || cols > 10000) { good = false; break; } }
         else if (k == "outer") { if (!parseInt(v, &outer)) { good = false; break; } }
         else if (k == "inner") { if (!parseInt(v, &inner)) { good = false; break; } }
+        else if (k == "threeOuterWidth") { if(!parseDouble(v,&d.grid.threeOuterWidth)||d.grid.threeOuterWidth<0){good=false;break;} }
         else if (k == "bw") { if (!parseDouble(v, &bw)) { good = false; break; } }
         else if (k == "merged") { if (!parseInt(v, &merged) || merged < 0 || merged > 10000) { good = false; break; } }
         else if (k == "cells") { if (!parseInt(v, &cells) || cells < 0 || cells > 1000000) { good = false; break; } }

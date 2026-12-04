@@ -151,30 +151,39 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
             if(b->semantics==BondSemantics::Dative&&sem.implicitHydrogens>=0){sum+=int(b->order);continue;}
             if(b->semantics!=BondSemantics::Normal){r.note="含查询或特殊键，暂不计算";return r;}sum+=int(b->order);}
         int h=elementalH>=0?elementalH:sem.implicitHydrogens;
+        const auto& ei=chemistry::elementInfo(a->element);
+        // Metals do not acquire implicit hydrogens in a skeletal drawing. For
+        // isolated elements without a hydride rule, the symbol denotes the atom.
+        if(h<0 && (ei.isMetal || (degree==0 && ei.valenceLow<0)))h=0;
         if(h<0){
             // A charged atom with no bonds has no valence context: the label
             // alone cannot tell whether O- is an oxide (no H) or a hydroxide
             // (one H). Report it as unresolved instead of inventing hydrogens.
             if(sem.charge&&degree==0){r.note="带电结构需明确氢数";return r;}
             if(arom){if(a->element!=6||arom<2||degree>3){r.note="芳香杂原子的氢数待确认";return r;}h=3-degree;if(std::abs(sem.charge)==1)h=std::max(0,h-1);}
-            else {int val=a->element==6?4:a->element==7?3:a->element==8?2:a->element==16?(sum<=2?2:sum<=4?4:6):a->element==15?(sum<=3?3:5):(a->element==1||a->element==9||a->element==17||a->element==35||a->element==53)?1:-1;
+            else {
+                int val=chemistry::conventionalValenceFor(a->element,sum);
+                // Keep the conventional N(III) and the intermediate chalcogen valence IV.
+                if(a->element==7)val=3;
+                if((a->element==16||a->element==34||a->element==52)&&sum>2&&sum<=4)val=4;
+                if(a->element==9||a->element==17||a->element==35||a->element==53)val=1;
                 if(sem.charge){if(a->element==6&&std::abs(sem.charge)==1)val=3;else if((a->element==7&&std::abs(sem.charge)==1)||(a->element==8&&std::abs(sem.charge)==1))val+=sem.charge;else{r.note="带电结构需明确氢数";return r;}}
                 if(val<0||sum>val){r.note="该元素的价态需确认";return r;}h=val-sum;
                 // Explicit hydrogen nodes never receive additional hydrogens.
                 if(a->element==1)h=0;
             }
         }
-        auto ei=chemistry::elementInfo(a->element);double am=ei.weight;std::string symbol=ei.symbol;double atomExact=0;
+        double am=ei.weight;std::string symbol=ei.symbol;double atomExact=0;
         if(sem.isotope){chemistry::IsotopeInfo iso;if(!chemistry::knownIsotope(a->element,sem.isotope,&iso)){r.note="同位素质量数据不可用";return r;}am=iso.exactMass;atomExact=iso.exactMass;symbol="["+std::to_string(sem.isotope)+symbol+"]";}
         else {bool ok=false;atomExact=monoisotopicMass(a->element,&ok);if(!ok)exactOk=false;}
         if(am<=0){r.note="原子量数据不可用";return r;}
         bool hOk=false;double hm=monoisotopicMass(1,&hOk);if(!hOk)exactOk=false;
         counts[symbol]++;counts["H"]+=h;mass+=am+h*chemistry::elementInfo(1).weight;exact+=atomExact+h*hm;charge+=sem.charge;
     }
-    // DBE = C + 1 - (H + X)/2 + N/2.  Oxygen and sulfur do not enter the count.
+    // Tetravalent silicon contributes to DBE in the same way as carbon.
     int carbon=counts["C"],hydrogen=counts["H"],nitrogen=counts["N"];
     int halogen=counts["F"]+counts["Cl"]+counts["Br"]+counts["I"];
-    r.dbe=carbon+1-(hydrogen+halogen)/2.0+nitrogen/2.0;
+    r.dbe=carbon+counts["Si"]+1-(hydrogen+halogen)/2.0+nitrogen/2.0;
     auto emit=[&](const std::string& s){int n=counts[s];if(n>0){r.plain+=s;if(n!=1)r.plain+=std::to_string(n);}counts.erase(s);};
     if(counts.count("C")){emit("C");emit("H");}while(!counts.empty())emit(counts.begin()->first);
     if(charge)r.plain+=" ("+std::to_string(std::abs(charge))+(charge>0?"+":"−")+")";

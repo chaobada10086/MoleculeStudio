@@ -35,3 +35,6 @@ python\python.exe tools\verify_release_materials.py
 以及 SOURCES.txt / NOTICE / THIRD_PARTY_NOTICES.md 是否含未填占位。
 
 本清单不改变上游许可证条款；第三方代码保留其各自许可证。
+
+
+The original inventory describes the historical portable distribution. The 1.0.8.0 rendering and vector-tracing components, their license texts and the VTracer CycloneDX inventory are indexed in the [current third-party supplement](../THIRD_PARTY_NOTICES.md#renderer-and-vector-tracing-in-1080).

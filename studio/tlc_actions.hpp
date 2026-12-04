@@ -42,7 +42,7 @@ bool App::tlcSpotMenu(Vec2 point,POINT screen){
     auto element=pickElement(figure,frame,point,s.view().deviceRadiusToDocument(8));if(element.kind!=ElementKind::Spot)return false;
     auto source=findSpot(figure,element.id);if(!source)return false;
     HMENU menu=CreatePopupMenu();studio_i18n::appendMenu(menu,MF_STRING,1,L"复制到左侧样品列");studio_i18n::appendMenu(menu,MF_STRING,2,L"复制到右侧样品列");studio_i18n::appendMenu(menu,MF_STRING,3,L"复制到全部样品列");studio_i18n::appendMenu(menu,MF_STRING,4,L"删除斑点");studio_i18n::appendMenu(menu,MF_STRING,5,L"编辑斑点…");
-    int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,screen.x,screen.y,0,canvas,nullptr);DestroyMenu(menu);
+    int choice=contextmenu::show(contextmenu::Tlc,menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,screen.x,screen.y,0,canvas,nullptr);DestroyMenu(menu);
     if(choice==5){tlcSettings(ref.id,element.id);return true;}if(choice<1||choice>4)return true;
     if(choice==4)figure.spots.erase(std::remove_if(figure.spots.begin(),figure.spots.end(),[&](const Spot& spot){return spot.id==element.id;}),figure.spots.end());
     else {auto original=*source;auto lane=std::find_if(figure.lanes.begin(),figure.lanes.end(),[&](const Lane& item){return item.id==original.laneId;});if(lane==figure.lanes.end())return true;int sourceIndex=int(lane-figure.lanes.begin());

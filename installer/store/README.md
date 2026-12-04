@@ -44,4 +44,8 @@ chemistry_backend.ini 改成相对 Python 路径、生成 25 张商店图标。
 
 完整版可加 `--share-ocsr-python`，逐文件校验 Core 和 OCSR 的 CPython 基础运行时一致后合并解释器。该选项需要用 `--app-exe` 指向支持共享解释器的新版构建，构建目录内应有配套的 OCSR Python 启动脚本。OCSR 的识别依赖、模型、第三方许可仍随包提供。
 
-`--trim-reviewed-sources` 仅适用于已核对的 Core 运行时。它校验归档和二进制后移除 OPSIN 2.9.0 的 MIT 源码归档及历史 OpenCV 5.0.0 归档，更新包内源码清单，并保留许可证、OPSIN Maven 构建资料以及依赖组件的对应源码。独立组件 ZIP 保留原有源码清单。
+合并 Core 与 OCSR 的商店包会检查 OCSR 服务是否支持共用 `torch_cpu.dll`，并且只在两份 DLL 的大小和 SHA-256 均相同时使用 Core 副本。独立 OCSR 插件随包提供自己的 DLL。
+
+`--trim-reviewed-sources` 仅适用于已核对的 Core 运行时。它校验归档和二进制后移除 OPSIN 2.9.0 的 MIT 源码归档及历史 OpenCV 5.0.0 归档，更新包内源码清单，并保留许可证、OPSIN Maven 构建资料以及依赖组件的对应源码。独立组件 ZIP 保留原有源码清单。Lite 使用同一打包路径，也可启用这一选项。
+
+使用 CSP5q 的完整包和 Lite 包可加 `--trim-nmr-runtime`。该选项检查随包的化学解释器、CPU Torch 和三种 CSP5q 权重，再移除核磁目录内的第二份 Torch 和旧 CSP5 权重。

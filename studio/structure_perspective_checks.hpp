@@ -221,6 +221,64 @@ static void checkStructurePerspective(App& app,const std::string& dir){
         require(z()&&s.history.cursor()==history+2,"other molecule triggers cleanup");
         app.checkEdited3D(other);require(s.history.cursor()==history+2&&!s.doc.extensions(ObjectRef(ObjectKind::Atom,other)).findValue("studio.atom.z"),"unrelated molecule untouched");
     }
+    if(std::getenv("MS_TRACE_CHECK")){
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();
+        auto e=app.traceImage(dir+"/original.png",false);require(e.ok(),e.message.c_str());
+        auto n=s.selected.size();require(n>10&&s.undo().ok()&&s.all().empty()&&s.undo(true).ok(),"trace one-step undo redo");
+        require(app.saveToPath(dir+"/trace.molstudio").ok()&&s.open(dir+"/trace.molstudio").ok()&&s.all().size()==n,"trace native reload");
+        require(app.saveToPath(dir+"/trace.png").ok(),"trace PNG");
+        std::ofstream(dir+"/trace-pass.txt")<<n;
+    }
+    if(std::getenv("MS_GEOMETRY_CHECK")){
+        require(ocsrRuntimeAvailable(),"geometry available without model directory");
+        ocsr::ServiceClient client;wchar_t python[32768]={};std::wstring why,base=executableDirectory();
+        chemservice::chemistryPython(apppaths::settingsFile(L"chemistry_backend.ini"),python,32768);
+        require(client.start(chemservice::relativeTo(base,python),base+L"\\ocsr_service.py",W(dir),W(dir+"/records"),why),"start core OCSR");
+        auto response=client.request("<request id='3' op='recognize' backend='geometry' page_image='"+dir+"/big2/0.png' crop_w='4400' crop_h='3200'/>",60000);
+        tinyxml2::XMLDocument reply;reply.Parse(response.c_str());auto root=reply.RootElement();
+        require(root&&root->IntAttribute("atoms")==235&&root->IntAttribute("bonds")==252&&root->Attribute("cdxml"),"geometry worker graph");
+        require(s.open(root->Attribute("cdxml")).ok()&&s.doc.stats().aliveAtoms==235&&s.doc.stats().aliveBonds==252,"geometry import");
+        std::ofstream(dir+"/geometry-pass.txt")<<"PASS";
+    }
+    if(std::getenv("MS_NATIVE_CHECK")){
+        require(app.legacyNative("A.R62DOC")&&!app.legacyNative("a.molstudio"),"legacy extension");
+        require(s.open(dir+"/asdf.r62doc").ok(),"legacy open");
+        auto digest=s.doc.digest();
+        require(app.saveToPath(dir+"/asdf.molstudio").ok()&&s.open(dir+"/asdf.molstudio").ok()&&s.doc.digest()==digest,"native migration");
+        require(app.saveToPath(dir+"/legacy-export.cdxml").ok()&&s.open(dir+"/legacy-export.cdxml").ok(),"legacy export");
+        s.selected={s.all().front()};auto oldSelection=s.selected;auto oldPath=s.sourcePath;s.dirty=true;
+        require(app.saveToPath(dir+"/whole.png").ok()&&s.selected==oldSelection&&s.dirty&&s.sourcePath==oldPath,"PNG preserves document and partial selection");
+        s.selected=s.all();std::string expected=dir+"/all.png";
+        require(app.copySelectionPng(&expected).ok(),"explicit all PNG");
+        s.dirty=false;
+        std::ofstream(dir+"/native-pass.txt")<<"PASS";
+    }
+    if(std::getenv("MS_VECTOR_CHECK")){
+        require(s.open(dir+"/rings.cdxml").ok(),"open rings");
+        auto areas=[&](){int n=0;for(auto& p:s.doc.paths().records())if(p.isAlive()&&s.doc.extensions(ObjectRef(ObjectKind::Path,p.id)).findValue("studio.ring"))++n;return n;};
+        require(areas()==4,"four imported areas");
+        app.switchTab(1);app.layout();
+        app.screenshot(dir+"/graphics-ribbon.png",true,false);
+        app.switchTab(0);app.layout();
+        auto path=s.doc.paths().records().back();Vec2 center(0,0);
+        for(auto v:path.points)center=center+v;
+        auto edges=ringAt(s.doc,center*(1./path.points.size()));
+        require(edges.size()==6,"ring brush hit");
+        require(s.submit(Command("fill",kInvalidateAppearance,[=](CommandContext& c){
+            ringarea::paint(c.document,edges,0xFFE4A1FF,0xED88C8FF);return CommandResult::success();
+        }),"fill").ok(),"paint ring");
+        auto bands=[&](){int n=0;for(auto& q:s.scene.primitives())if(q.source.kind==ObjectKind::Path&&q.style.fill.enabled)++n;return n;};
+        require(bands()>=128,"gradient scene");
+        require(s.undo().ok()&&bands()==4&&s.undo(true).ok()&&bands()>=128,"gradient undo redo");
+        require(s.save(dir+"/colored.cdxml",true).ok()&&s.open(dir+"/colored.cdxml").ok()&&areas()==4&&bands()>=128,"ring CDXML round trip");
+        require(s.open(dir+"/cat.cdxml").ok()&&s.save(dir+"/cat-out.cdxml",true).ok(),"cat round trip");
+        require(s.open(dir+"/cat-out.cdxml").ok()&&s.doc.paths().records().size()==40,"merge ChemDraw outlines");
+        app.aiContext();
+        app.applyAI("<result ok='true'><actions><draw_path closed='true' fill='#ABCDEF' gradient_end='#223355'><point x='0' y='0'/><point x='50' y='10' control='true'/><point x='60' y='40'/><point x='0' y='40'/></draw_path></actions></result>");
+        require(bands()>=128,"AI gradient path");
+        require(s.save(dir+"/ai-path.cdxml",true).ok()&&s.open(dir+"/ai-path.cdxml").ok()&&bands()>=128,"AI gradient reload");
+        std::ofstream(dir+"/vector-pass.txt")<<"PASS";
+    }
     std::ofstream(dir+"/structure-perspective-checks.json")<<"{\"real_window_drag\":true,\"preview_no_mutation\":true,\"one_undo_step\":true,\"shift_axis\":true,\"near_bonds_bold\":true,\"double_bonds_preserved\":true,\"unselected_structure_fixed\":true,\"undo_redo\":true,\"native_and_cdxml_round_trip\":true,\"escape_cancel\":true,\"home_cut_removed\":true}";
 }
 

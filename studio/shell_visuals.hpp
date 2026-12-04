@@ -31,6 +31,43 @@ bool utilityGlyph(Graphics& g,const std::string& id,Color color){
         PointF shape[]={{3,4},{17,4},{17,11},{25,11},{25,24},{11,24},{11,17},{3,17}};
         g.DrawPolygon(&stroke,shape,8);return true;
     }
+    if(id=="modelBox"){
+        Pen dashed(color,1.7f);dashed.SetDashStyle(DashStyleDash);g.DrawRectangle(&dashed,4,4,20,20);return true;
+    }
+    if(id=="modelFit"){
+        line(4,10,4,4);line(4,4,10,4);line(18,4,24,4);line(24,4,24,10);
+        line(24,18,24,24);line(24,24,18,24);line(10,24,4,24);line(4,24,4,18);
+        g.DrawEllipse(&stroke,10,10,8,8);return true;
+    }
+    if(id=="modelAtom"){
+        g.DrawEllipse(&stroke,7,7,14,14);g.FillEllipse(&fill,11,11,6,6);return true;
+    }
+    if(id=="modelBranch"||id=="modelMolecule"){
+        line(5,19,13,8);line(13,8,22,15);g.FillEllipse(&fill,2,16,6,6);g.FillEllipse(&fill,10,5,6,6);g.FillEllipse(&fill,19,12,6,6);
+        if(id=="modelBranch"){line(17,23,26,23);line(26,23,22,19);line(26,23,22,27);}return true;
+    }
+    if(id=="modelLength"){
+        line(5,9,23,9);g.FillEllipse(&fill,2,6,6,6);g.FillEllipse(&fill,20,6,6,6);
+        line(4,16,4,23);line(24,16,24,23);line(4,20,24,20);return true;
+    }
+    if(id=="modelAngle"||id=="modelTorsion"){
+        line(4,21,13,6);line(13,6,23,20);
+        if(id=="modelAngle")g.DrawArc(&stroke,6,0,14,19,53,77);
+        else{line(4,21,17,22);Pen hidden(color,1.4f);hidden.SetDashStyle(DashStyleDash);g.DrawLine(&hidden,17,22,23,20);g.DrawLine(&hidden,13,6,17,22);}
+        return true;
+    }
+    if(id=="modelApply"||id=="modelFinish"){
+        if(id=="modelFinish")g.DrawEllipse(&stroke,3,3,22,22);
+        line(6,14,11,19);line(11,19,22,8);return true;
+    }
+    if(id=="modelClear"){
+        g.DrawEllipse(&stroke,4,4,10,10);line(12,12,24,24);line(17,24,24,17);return true;
+    }
+    if(id=="move"){
+        line(3,14,25,14);line(14,3,14,25);
+        line(3,14,7,10);line(3,14,7,18);line(25,14,21,10);line(25,14,21,18);
+        line(14,3,10,7);line(14,3,18,7);line(14,25,10,21);line(14,25,18,21);return true;
+    }
     if(id=="rotate"){
         g.DrawArc(&stroke,4,4,20,20,15,295);line(20,3,24,8);line(24,8,17,8);return true;
     }

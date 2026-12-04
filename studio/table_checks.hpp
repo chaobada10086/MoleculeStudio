@@ -7,6 +7,63 @@ void App::tableCheck(const std::string& dir){
     if(GetFileAttributesW(W(dir+"/hydrogen-defaults").c_str())!=INVALID_FILE_ATTRIBUTES){hydrideDefaultCheck(dir);return;}
     using namespace r62::graphics;auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
     s.dirty=false;execute(Button("","","","@new"));require(ribbonTabs.size()==7,"seven ribbon tabs");switchTab(4);require(ribbonTab==4&&visibleGroups().size()==6,"table tab commands available");
+    if(GetFileAttributesW(W(dir+"/drawing-regression").c_str())!=INVALID_FILE_ATTRIBUTES){
+        // Drive the actual modal control and the truncation acknowledgement.
+        bool integerInitial=false,acknowledged=false;
+        std::thread responder([&]{
+            const DWORD ownerThread=GetWindowThreadProcessId(h,nullptr);
+            HWND numberWindow=nullptr;bool submitted=false;
+            for(int i=0;i<500;++i){
+                GUITHREADINFO info={sizeof(info)};GetGUIThreadInfo(ownerThread,&info);
+                HWND active=info.hwndActive;
+                if(active&&active!=h){
+                    if(HWND edit=GetDlgItem(active,601)){
+                        if(!submitted){
+                            wchar_t initial[40]={};GetWindowTextW(edit,initial,40);integerInitial=std::wstring(initial)==L"3";numberWindow=active;
+                            SetWindowTextW(edit,L"4.8");PostMessageW(active,WM_COMMAND,IDOK,0);submitted=true;
+                        }
+                    }else if(submitted&&active!=numberWindow&&GetWindow(active,GW_OWNER)==numberWindow){
+                        acknowledged=true;PostMessageW(active,TDM_CLICK_BUTTON,IDOK,0);PostMessageW(active,WM_COMMAND,IDOK,0);return;
+                    }
+                }
+                Sleep(10);
+            }
+            GUITHREADINFO info={sizeof(info)};GetGUIThreadInfo(ownerThread,&info);
+            if(info.hwndActive&&info.hwndActive!=h)PostMessageW(info.hwndActive,WM_CLOSE,0,0);
+        });
+        double entered=0;bool accepted=NumberDialog::show(h,L"插入表格",L"行数（1–100）",3,&entered,1,100,true);responder.join();
+        std::ofstream(dir+"/integer-input.txt")<<accepted<<" "<<integerInitial<<" "<<acknowledged<<" "<<entered;
+        require(accepted&&integerInitial&&acknowledged&&entered==4,"integer table dimension and fractional notice");
+        auto dpi=GetDpiForWindow(canvas)/96.;
+        auto point=s.view().toDocument(Vec2(200,170));double step=s.view().deviceRadiusToDocument(1.);
+        ObjectId left,right,la,ra,bond;
+        s.doc.addAtom(point,6,&left);s.doc.addAtom(point+Vec2(22*dpi*step,0),6,&right);
+        s.doc.addAtom(point-Vec2(50*step,0),6,&la);s.doc.addAtom(point+Vec2((22*dpi+50)*step,0),6,&ra);
+        s.doc.addBond(left,la,&bond);s.doc.addBond(right,ra,&bond);s.refresh();
+        auto aim=[&](double x,double y){auto px=s.view().toDevice(point)+Vec2(x*dpi,y*dpi);SendMessageW(canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(std::round(px.x)),int(std::round(px.y))));};
+        aim(-2,13);bool ambiguous=false;require(shortcutSpot(&ambiguous).object==ObjectRef(ObjectKind::Atom,left)&&!ambiguous,"single fuzzy endpoint");
+        require(shortcut('N',0,false)&&s.doc.atoms().get(left)->element==7,"shortcut applies at fuzzy endpoint");
+        aim(11,10);ambiguous=false;shortcutSpot(&ambiguous);require(ambiguous,"two fuzzy endpoints");
+        auto before=s.doc.digest();shortcut('O',0,false);require(s.doc.digest()==before,"ambiguous shortcut ignored");
+        aim(22,0);shortcut('O',0,false);require(s.doc.atoms().get(right)->element==8,"precise atom wins");
+        std::ofstream(dir+"/drawing-shortcuts.json")<<"{\"single\":true,\"overlap\":true,\"precise\":true}";
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
+    ObjectId a,b,c,ab,bc;
+    s.doc.addAtom(Vec2(0,0),6,&a);s.doc.addAtom(Vec2(25,0),6,&b);s.doc.addAtom(Vec2(44,20),6,&c);
+    s.doc.addBond(a,b,&ab);s.doc.addBond(b,c,&bc);s.refresh();
+    std::vector<ObjectRef> fixed={ObjectRef(ObjectKind::Atom,a),ObjectRef(ObjectKind::Atom,b)};
+    s.selected=fixed;execute(Button("","锁定","","@lockSelection"));
+    auto anchor=s.doc.atoms().get(a)->position,neighbor=s.doc.atoms().get(b)->position;
+    require(!s.move(fixed,Vec2(4,7)).ok()&&s.doc.atoms().get(a)->position==anchor,"locked selection resists move");
+    require(!s.submit(deleteCanvasObjects(fixed),"delete").ok()&&s.doc.atoms().alive(a)&&s.doc.bonds().alive(ab),"locked atom survives deletion");
+    std::string lockedXml;require(studioio::exportXml(s.doc,&lockedXml).ok()&&lockedXml.find("MoleculeStudioLocked=")!=std::string::npos,"lock exported");
+    Session reopenedLock;require(s.save(dir+"/locked.cdxml",true).ok()&&reopenedLock.open(dir+"/locked.cdxml").ok(),"reopen locked CDXML");
+    require(!reopenedLock.doc.setAtomPosition(a,Vec2(10,9)).ok(),"reopened atom remains locked");
+    s.selected=s.all();execute(Button("","整理结构","","@clean"));
+    require(s.doc.atoms().get(a)->position==anchor&&s.doc.atoms().get(b)->position==neighbor,"cleanup respects fixed anchors");
+    s.selected=fixed;execute(Button("","解锁","","@unlockSelection"));require(s.move(fixed,Vec2(4,7)).ok(),"unlocked atoms can move");
+    s.dirty=false;execute(Button("","","","@new"));switchTab(4);
     auto id=insertTable(3,3,true);require(id!=kInvalidObjectId,"create editable three-line table");auto empty=s.doc.digest();
     require(tableEditor.paste(L"序号\t条件\t产率\n1\t乙醇\t95%\n2\t水\t88%"),"paste tabular data");auto populated=s.doc.digest();require(s.undo().ok()&&s.doc.digest()==empty,"paste single-step undo");require(s.undo(true).ok()&&s.doc.digest()==populated,"paste exact redo");
     auto read=[&](){TableData d;bool used=false;require(readTable(s.doc,id,&d,&used).ok(),"read native table");return d;};auto text=[&](uint32_t r,uint32_t c){std::string value;require(cellText(s.doc,id,r,c,&value,nullptr).ok(),"read cell text");return value;};
@@ -16,6 +73,8 @@ void App::tableCheck(const std::string& dir){
     tableEditor.r0=1;tableEditor.r1=2;tableEditor.c0=1;tableEditor.c1=2;tableEditor.apply("merge");data=read();require(data.grid.merged.size()==1,"merge rectangular cells");auto merged=text(1,1);require(merged.find("乙醇")!=std::string::npos&&merged.find("88%")!=std::string::npos,"merge preserves all source text");auto box=data.grid.cellBox(1,1);require(box.max.x-box.min.x==128&&box.max.y-box.min.y==48,"merged cell geometry");auto mergeDigest=s.doc.digest();require(s.undo().ok()&&read().grid.merged.empty(),"merge undo restores source cells");require(s.undo(true).ok()&&s.doc.digest()==mergeDigest,"merge redo exact");tableEditor.apply("split");require(read().grid.merged.empty()&&text(1,1)==merged,"split restores grid and preserves text");
     // Start a clean presentation table for rendering, persistence and copy tests.
     s.dirty=false;execute(Button("","","","@new"));id=insertTable(4,3,true,78,26);require(id!=kInvalidObjectId,"create final table");require(tableEditor.paste(L"Entry\tSolvent\tYield (%)\n1\tEthanol\t95\n2\tWater\t88\n3\tAcetone\t91"),"paste presentation fixture");tableEditor.selectAll();tableEditor.apply("three");data=read();
+    require(tableEditor.apply("threeWidths",2.5,.4),"set independent rule widths");
+    auto widths=tableSegments(s.doc,id,read());require(widths.size()==3&&widths[0].width==2.5&&widths[1].width==.4&&widths[2].width==2.5,"render independent rule widths");
     auto boundsBefore=data.grid.frame;tableEditor.r0=tableEditor.r1=0;tableEditor.c0=0;tableEditor.c1=2;tableEditor.apply("bold");tableEditor.apply("center");tableEditor.apply("fontSize",11);
     auto header=read().at(0,0)->text;require(s.doc.texts().get(header)->format.align==1&&s.doc.texts().get(header)->size==11,"cell text formatting");tableEditor.selectAll();tableEditor.apply("middle");tableEditor.apply("equalRows");tableEditor.apply("equalCols");tableEditor.apply("autoFit");require(read().grid.frame.max.x>read().grid.frame.min.x,"auto fit geometry");
     tableEditor.apply("outer");require(tableSegments(s.doc,id,read()).size()==4,"outer border only");tableEditor.apply("none");require(tableSegments(s.doc,id,read()).empty(),"no border style");tableEditor.apply("grid");require(tableSegments(s.doc,id,read()).size()==9,"each grid line emitted once");tableEditor.apply("three");
@@ -75,7 +134,7 @@ void App::tableCheck(const std::string& dir){
     tableEditor.r0=tableEditor.r1=0;tableEditor.c0=tableEditor.c1=0;auto unchanged=s.doc.digest();require(!tableEditor.apply("merge")&&s.doc.digest()==unchanged,"invalid merge fails atomically");
     require(s.save(dir+"/three-line-table.r62doc",false).ok(),"native table save");require(s.save(dir+"/three-line-table.cdxml",true).ok(),"CDXML table export");
     Session native,xml;require(native.open(dir+"/three-line-table.r62doc").ok(),"native table reopen");require(xml.open(dir+"/three-line-table.cdxml").ok(),"CDXML table reopen");
-    for(auto* reopened:{&native,&xml}){require(reopened->doc.tables().size()==1,"reopened editable table object");TableData d;require(readTable(reopened->doc,0,&d,&used).ok(),"reopened table parameters");require(d.grid.rows()==4&&d.grid.columns()==3&&reopened->doc.plainText(d.at(2,1)->text)=="Water"&&tableStyle(reopened->doc,0)=="three","reopened contents and style");require(tableSegments(reopened->doc,0,d).size()==3,"reopened three strokes");}
+    for(auto* reopened:{&native,&xml}){require(reopened->doc.tables().size()==1,"reopened editable table object");TableData d;require(readTable(reopened->doc,0,&d,&used).ok(),"reopened table parameters");require(d.grid.rows()==4&&d.grid.columns()==3&&reopened->doc.plainText(d.at(2,1)->text)=="Water"&&tableStyle(reopened->doc,0)=="three","reopened contents and style");require(tableSegments(reopened->doc,0,d).size()==3&&d.grid.threeOuterWidth==2.5&&d.grid.borderWidth==.4,"reopened three strokes and widths");}
     tableEditor.r0=tableEditor.r1=1;tableEditor.c0=0;tableEditor.c1=1;tableEditor.apply("merge");require(s.save(dir+"/merged-table.cdxml",true).ok(),"merged table export");Session mergedXml;require(mergedXml.open(dir+"/merged-table.cdxml").ok(),"merged table reopen");TableData mergedData;require(readTable(mergedXml.doc,0,&mergedData,&used).ok()&&mergedData.grid.merged.size()==1,"CDXML preserves spans");require(s.undo().ok(),"restore non-merged presentation");
     tableEditor.r0=tableEditor.r1=0;tableEditor.c0=tableEditor.c1=0;tableEditor.show(h);require(IsWindowVisible(tableEditor.hwnd),"modeless cell editor shown");SetWindowTextW(tableEditor.edit,L"Changed header");require(tableEditor.commit()&&text(0,0)=="Changed header"&&s.doc.texts().get(read().at(0,0)->text)->size==11,"real editor saves cell text");require(s.undo().ok()&&text(0,0)=="Entry","editor cell update undo");tableEditor.refresh();
     switchTab(2);RECT tabRect={int(ribbonTabs[4].r.X*scale),int(ribbonTabs[4].r.Y*scale),int(ribbonTabs[4].r.GetRight()*scale),int(ribbonTabs[4].r.GetBottom()*scale)};RECT fontRect;GetWindowRect(fontBox,&fontRect);MapWindowPoints(0,h,(POINT*)&fontRect,2);RECT intersection;require(!IntersectRect(&intersection,&tabRect,&fontRect),"font control does not overlap table tab");switchTab(4);

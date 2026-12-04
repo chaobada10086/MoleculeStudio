@@ -1,13 +1,9 @@
-"""Call the existing isolated local OCSR worker for host-selected attachments.
-
-The worker keeps MolScribe in memory for one request session.  Detection and
-batch recognition both reuse that session so a 20-structure scheme loads the
-model once, not 20 times.
-"""
+"""Run attachment recognition with the portable chemistry interpreter."""
 import copy
 import json
 import math
 import os
+import sys
 import subprocess
 import queue
 import threading
@@ -47,28 +43,6 @@ def _validate_crop(value, label='crop'):
     return [float(x), float(y), float(w), float(h)]
 
 
-def prepare_runtime(runtime, app_dir=None):
-    """Return the bundled base interpreter and its site-packages directory.
-
-    The old package shipped a uv venv whose pyvenv.cfg carried the packaging
-    machine's absolute path, so its launcher broke as soon as the folder was
-    copied to another computer.  Launch the bundled base Python and load the
-    venv site-packages through PYTHONPATH instead: nothing absolute is needed.
-    """
-    candidates = [runtime / 'python' / 'cpython-3.10-windows-x86_64-none']
-    candidates += sorted((runtime / 'python').glob('cpython-3.10*-windows-x86_64-none'))
-    if (runtime / 'use-core-python').is_file():
-        candidates = [(app_dir or runtime.parent) / 'chemistry_python']
-    base = next((path.resolve() for path in candidates
-                 if (path/'python.exe').is_file() and (path/'Lib/encodings/__init__.py').is_file()), None)
-    if base is None:
-        raise ValueError('本地 OCSR Python 标准库缺失（encodings），请修复运行时：' + str(runtime))
-    site = runtime / 'venv' / 'Lib' / 'site-packages'
-    if not site.is_dir():
-        raise ValueError('本地图片转结构依赖目录缺失：' + str(site))
-    return base / 'python.exe', site
-
-
 class OcsrServiceError(ValueError):
     def __init__(self, message, code, stage):
         super().__init__(message)
@@ -79,32 +53,19 @@ class OcsrServiceError(ValueError):
 @contextmanager
 def service_session(base):
     base = Path(base).resolve()
-    configured = os.environ.get('MOLECULE_STUDIO_OCSR_RUNTIME')
-    runtime = Path(configured) if configured else base / 'ocsr_runtime'
-    local = os.environ.get('LOCALAPPDATA')
-    if not configured and not runtime.exists() and local:
-        installed = Path(local) / 'Programs' / 'MoleculeStudio' / 'ocsr_runtime'
-        if installed.is_dir():
-            runtime = installed
-    try: python, site = prepare_runtime(runtime, base)
-    except (OSError, ValueError) as exc:
-        raise OcsrServiceError('本地识别运行时初始化失败：' + str(exc), None, 'service_startup') from None
+    python = base / "chemistry_python" / "python.exe"
+    if not python.is_file():
+        python = Path(sys.executable)
     script = base / 'ocsr_service.py'
     if not python.is_file() or not script.is_file():
-        raise ValueError('本地图片转结构组件不可用，请检查 ocsr_runtime')
+        raise ValueError('本地图片转结构组件不可用，请检查化学运行时和识别脚本')
     state = state_dir(base)
     cache, records = state / 'OCSRCache', state / 'recognition_records'
-    shared = (runtime / 'use-core-python').is_file()
-    # Skip Core's site-packages when using its interpreter for OCSR.
-    python_flags = ['-S'] if shared else []
-    command = [str(python), *python_flags, '-X', 'utf8', '-u', str(script), '--serve', '--models', str(runtime / 'models'),
+    command = [str(python), '-E', '-s', '-X', 'utf8', '-u', str(script), '--serve',
                '--cache', str(cache), '--records', str(records)]
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     env = os.environ.copy()
     for key in ('PYTHONHOME', 'PYTHONPATH', 'PYTHONSTARTUP'): env.pop(key, None)
-    site_dirs = [site, runtime / 'python-support'] if shared else [site]
-    env['PYTHONPATH'] = os.pathsep.join(map(str, site_dirs))
-    env['PYTHONNOUSERSITE'] = '1'
     stderr = tempfile.TemporaryFile(mode='w+b')
     try:
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -355,7 +316,7 @@ def detect_regions(engine, attachments, args, base):
 def recognize_regions(engine, attachments, args, base, number, style):
     engine.coordination_candidate = None
     source_id, source, page = _resolve_source(attachments, args)
-    records = base / 'recognition_records'
+    records = state_dir(base) / 'recognition_records'
     explicit = args.get('regions')
     stage = args.get('stage', True)
     max_regions = args.get('max_regions', 24)

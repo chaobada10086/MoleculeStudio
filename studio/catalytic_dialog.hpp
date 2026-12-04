@@ -46,5 +46,5 @@ struct CycleFields {
             int y=d->cycle?325:20;txt(g,"配合物预览",rect(445,y,425,24),float(d->px(14)),ink,true);roundbox(g,rect(440,y+30,430,d->cycle?210:350),7,white);if(d->metalPreview)d->metalPreview->paint(g,rect(450,y+40,410,d->cycle?190:330));if(!d->issue.empty())txt(g,d->issue,rect(20,d->cycle?470:345,390,62),float(d->px(13)),Color(255,170,45,45));EndPaint(h,&ps);return TRUE;}
         if(m==WM_DESTROY){KillTimer(h,32);if(d->font)DeleteObject(d->font);return TRUE;}return FALSE;
     }
-    bool show(HWND owner){struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME;t.t.cx=390;t.t.cy=cycle?310:245;return DialogBoxIndirectParamW(GetModuleHandleW(0),&t.t,owner,proc,(LPARAM)this)==1;}
+    bool show(HWND owner){struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;t.t.cx=390;t.t.cy=cycle?310:245;return DialogBoxIndirectParamW(GetModuleHandleW(0),&t.t,owner,proc,(LPARAM)this)==1;}
 };

@@ -1,6 +1,5 @@
 #pragma once
 #include "bio_catalog.hpp"
-#include "bio_library_formulas.hpp"
 #include "projection_templates.hpp"
 static std::shared_ptr<Session> readBioTemplate(size_t index){
     const auto& entry=bioComponents().at(index);wchar_t exe[32768]={};GetModuleFileNameW(0,exe,32768);std::wstring path=exe;path=path.substr(0,path.find_last_of(L"\\/"))+L"\\bio_templates\\"+W(entry.file);

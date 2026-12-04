@@ -24,9 +24,6 @@ def build():
     lines.extend('{'+','.join(json.dumps(r[k],ensure_ascii=False) for k in ('title','category','file','english','formula','source'))+'},' for r in catalog)
     lines+=['};return entries;}']
     (ROOT/'bio_catalog.hpp').write_text('\n'.join(lines)+'\n',encoding='utf-8')
-    lines=['#pragma once','// RDKit-validated formulas, in stable template order.','static const char* bioLibraryFormulas[]={']
-    lines.extend(json.dumps(r['formula'])+', // '+r['file'] for r in catalog);lines+=['};']
-    (ROOT/'bio_library_formulas.hpp').write_text('\n'.join(lines)+'\n',encoding='utf-8')
     print('biomolecule variants',len(catalog))
 
 if __name__=='__main__':build()

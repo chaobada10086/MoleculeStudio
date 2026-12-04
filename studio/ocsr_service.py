@@ -1,26 +1,4 @@
-"""MoleculeStudio OCSR worker.
-
-Runs in an isolated Python runtime (torch CPU + MolScribe).  The native editor
-starts this file once and talks to it with one XML request per line on stdin;
-one XML response per line is written to stdout.  Nothing is uploaded: PDFs,
-crops and model weights stay on this machine.
-
-The worker never returns a SMILES-derived layout.  MolScribe's atom
-coordinates, bonds and wedge/hash bonds are the primary result; the SMILES and
-Molfile are saved as auxiliary representations.
-
-Protocol
---------
-stdin : <request id="1" op="render" .../>\n
-stdout: <response id="1" ok="1" .../>\n
-
-Operations: ping, status, render, detect, export_crop, recognize, confirm.
-
-Crop exports are rebuilt from the PDF vector content at a higher raster
-resolution instead of upscaling the 150-400 DPI page preview.  The same path
-feeds MolScribe, so small structures no longer reach the model as a ~200 px
-screenshot enlarged to 384 px.
-"""
+"""Local vector recognition service for images and PDF crops. Uses one XML request and response per line."""
 from __future__ import annotations
 
 import argparse
@@ -42,74 +20,6 @@ warnings.filterwarnings("ignore")
 APP_DIR = Path(__file__).resolve().parent
 SERVICE_VERSION = "1.3.1"
 
-# --- MoleculeStudio fine-tune integration (added by ocsr-finetune/integration) ---
-# Runtime knobs, read once per model load.  Defaults match the "768 px, long
-# decode" plan; set MOLSCRIBE_INPUT_SIZE=384 / MOLSCRIBE_MAX_LEN=480 to get the
-# stock behaviour back without editing files again.
-FINETUNE_PATCH_ID = "ocsr-finetune-v3"
-FINETUNE_SIZES = (384, 512, 768, 1024)
-# Footgun guard: the stock release weights collapse at 768, so the *auto* default
-# must follow the model source.  MOLSCRIBE_INPUT_SIZE still wins when set.
-FINETUNE_DEFAULT_SIZE = 768          # fine-tuned checkpoints (experimental)
-FINETUNE_STOCK_SIZE = 384            # stock swin_base_char_aux_1m680k.pth
-FINETUNE_DEFAULT_MAX_LEN = 2000
-FINETUNE_MIN_MAX_LEN = 480
-STOCK_MODEL_NAMES = ("swin_base_char_aux_1m680k.pth",)
-
-
-def is_finetuned_model_path(model_path) -> bool:
-    """True when the checkpoint is NOT the stock MolScribe release."""
-    if not model_path:
-        return False
-    name = Path(str(model_path)).name.lower()
-    if name.startswith("finetuned_"):
-        return True
-    return name not in STOCK_MODEL_NAMES
-
-
-def finetune_default_input_size(model_path) -> int:
-    return FINETUNE_DEFAULT_SIZE if is_finetuned_model_path(model_path) else FINETUNE_STOCK_SIZE
-
-
-def finetune_int_env(name: str, default: int) -> int:
-    raw = os.environ.get(name, "").strip()
-    if not raw:
-        return default
-    try:
-        return int(raw)
-    except ValueError:
-        print("[ocsr] ignoring invalid %s=%r (using %d)" % (name, raw, default), file=sys.stderr)
-        return default
-
-
-def resolve_finetune_input_size(model_path=None) -> int:
-    """MOLSCRIBE_INPUT_SIZE wins; otherwise 384 for stock weights, 768 for fine-tuned."""
-    size = finetune_int_env("MOLSCRIBE_INPUT_SIZE", finetune_default_input_size(model_path))
-    if size in FINETUNE_SIZES:
-        return size
-    nearest = min(FINETUNE_SIZES, key=lambda s: (abs(s - size), s))
-    print("[ocsr] MOLSCRIBE_INPUT_SIZE=%d unsupported, using %d" % (size, nearest), file=sys.stderr)
-    return nearest
-
-
-def finetune_model_candidates(models_dir: Path) -> list:
-    """Env override first, then models\finetuned_*.pth (newest first)."""
-    out = []
-    env_model = os.environ.get("MOLSCRIBE_MODEL_FILE", "").strip()
-    if env_model:
-        path = Path(env_model)
-        out.append(path if path.is_absolute() else models_dir / env_model)
-    try:
-        finetuned = sorted(models_dir.glob("finetuned_*.pth"),
-                           key=lambda p: p.stat().st_mtime, reverse=True)
-        out.extend(finetuned)
-    except OSError:
-        pass
-    return out
-
-# Fine-tuned MolScribe emits aromatic atom tokens in SMILES style (c, n, o, se, cl ...).
-# The editor's element mapper expects proper element symbols, so normalise the model
-# output once, right where the atom list is materialised.
 _LOWER_AROMATIC = {"c", "n", "o", "s", "p", "b", "se", "as", "te", "si", "cl", "br", "i", "f"}
 
 
@@ -166,8 +76,6 @@ def downscale_selection_image(raw, max_side: int = MAX_SELECTION_PX):
 SCHEMA = "molecule-studio-ocsr/1"
 
 _runtime_handles = []
-
-
 def prepare_native_runtime():
     """Use the addon's app-local C++ runtime, independent of installed VC++ software."""
     if os.name != "nt" or _runtime_handles:
@@ -234,184 +142,6 @@ def safe_under(path: Path, root: Path) -> bool:
         return False
 
 
-def load_nicknames() -> dict:
-    for candidate in (APP_DIR / "nicknames.json", Path.cwd() / "nicknames.json"):
-        if candidate.is_file():
-            try:
-                return json.loads(candidate.read_text(encoding="utf-8"))
-            except Exception:
-                return {}
-    return {}
-
-
-# ---------------------------------------------------------------------------
-# MolScribe model wrapper
-# ---------------------------------------------------------------------------
-
-class OcsrEngine:
-    def __init__(self, models_dir: Path, device: str = "cpu", model_file: str = ""):
-        self.models_dir = models_dir
-        self.device_name = device
-        self.model_file = model_file
-        self.model = None
-        self.model_path: Path | None = None
-        self.load_seconds: float | None = None
-        self.load_error = ""
-        self.nicknames = load_nicknames()
-        self.input_size = resolve_finetune_input_size()
-        self.max_len = max(FINETUNE_MIN_MAX_LEN,
-                           finetune_int_env("MOLSCRIBE_MAX_LEN", FINETUNE_DEFAULT_MAX_LEN))
-        self.model_source = "pending"
-
-    def candidates(self) -> list[Path]:
-        # fine-tune integration: MOLSCRIBE_MODEL_FILE > finetuned_*.pth > stock ckpt
-        names = list(finetune_model_candidates(self.models_dir))
-        if self.model_file:
-            names.append(self.model_file)
-        names += ["swin_base_char_aux_1m680k.pth", "swin_base_char_aux_1m.pth"]
-        result: list[Path] = []
-        for name in names:
-            path = Path(name)
-            if not path.is_absolute():
-                path = self.models_dir / path
-            try:
-                if path.is_file() and path.stat().st_size > 100 * 1024 * 1024 and path not in result:
-                    result.append(path)
-            except OSError:
-                continue
-        return result
-
-    def status(self, include_hash: bool = False) -> dict:
-        paths = self.candidates()
-        path = paths[0] if paths else None
-        info = {
-            "service_version": SERVICE_VERSION,
-            "device": self.device_name,
-            "torch": "",
-            "cuda": False,
-            "model_loaded": self.model is not None,
-            "model_path": str(path) if path else "",
-            "model_size": path.stat().st_size if path else 0,
-            "model_sha256": "",
-            "models_available": [p.name for p in paths],
-            "load_seconds": self.load_seconds,
-            "load_error": self.load_error,
-            "input_size": self.input_size,
-            "max_len": self.max_len,
-            "model_source": self.model_source,
-            "input_size_source": getattr(self, "input_size_source", ""),
-            "finetune_patch": FINETUNE_PATCH_ID,
-        }
-        # Status is the native client's startup handshake (60 s deadline).
-        # Importing torch here can exceed that on a cold disk / antivirus scan.
-        # Load native inference dependencies only when recognition is requested.
-        info["dependency_check"] = "deferred"
-        try:
-            torch = sys.modules.get("torch")
-            if torch is not None:
-                info["torch"] = torch.__version__
-                info["cuda"] = bool(torch.cuda.is_available())
-                info["dependency_check"] = "loaded"
-            else:
-                from importlib.metadata import version
-                info["torch"] = version("torch")
-        except Exception as exc:
-            info["torch"] = "unavailable: " + str(exc)[:200]
-        if path and include_hash:
-            digest_path = path.with_suffix(path.suffix + ".sha256")
-            try:
-                if digest_path.is_file():
-                    info["model_sha256"] = digest_path.read_text(encoding="ascii").strip()
-                else:
-                    digest = sha256_file(path)
-                    digest_path.write_text(digest, encoding="ascii")
-                    info["model_sha256"] = digest
-            except Exception:
-                pass
-        return info
-
-    def ensure_loaded(self, progress=None) -> None:
-        if self.model is not None:
-            return
-        paths = self.candidates()
-        if not paths:
-            raise RuntimeError(
-                "未找到 MolScribe 模型权重。请将 swin_base_char_aux_1m.pth（约 1.06 GiB）"
-                "放入 ocsr_runtime\\models，或重新安装 OCR 组件。"
-            )
-        self.model_path = paths[0]
-        if progress:
-            progress("正在加载本地 MolScribe 模型（首次约 2–20 秒，不联网）…")
-        prepare_native_runtime()
-        import torch
-        from molscribe import MolScribe
-
-        device = torch.device(self.device_name if self.device_name == "cpu" or torch.cuda.is_available() else "cpu")
-        started = time.time()
-        self.model = MolScribe(str(self.model_path), device=device)
-        self.load_seconds = round(time.time() - started, 2)
-        self._apply_finetune_runtime()
-        self.load_error = ""
-
-    def _apply_finetune_runtime(self) -> None:
-        """Re-point the MolScribe transform at MOLSCRIBE_INPUT_SIZE and raise the
-        decode length limit.  Both are load-time only: no reload required."""
-        model_path = getattr(self, "model_path", None)
-        size = resolve_finetune_input_size(model_path)
-        self.input_size_source = ("env" if os.environ.get("MOLSCRIBE_INPUT_SIZE", "").strip()
-                                  else ("auto-finetuned" if is_finetuned_model_path(model_path)
-                                        else "auto-stock"))
-        max_len = max(FINETUNE_MIN_MAX_LEN,
-                      finetune_int_env("MOLSCRIBE_MAX_LEN", FINETUNE_DEFAULT_MAX_LEN))
-        try:
-            from molscribe.dataset import get_transforms
-            from molscribe.utils import FORMAT_INFO
-            for fmt in ("chartok_coords", "atomtok_coords"):
-                if fmt in FORMAT_INFO:
-                    FORMAT_INFO[fmt]["max_len"] = max_len
-            self.model.transform = get_transforms(size, augment=False)
-        except Exception as exc:  # keep the worker usable, fall back to stock 384
-            print("[ocsr] fine-tune runtime patch failed: %r; falling back to 384/480" % (exc,),
-                  file=sys.stderr)
-            size, max_len = 384, 480
-        self.input_size = int(size)
-        self.max_len = int(max_len)
-        if os.environ.get("MOLSCRIBE_MODEL_FILE", "").strip():
-            self.model_source = "env:MOLSCRIBE_MODEL_FILE"
-        elif self.model_path is not None and self.model_path.name.startswith("finetuned_"):
-            self.model_source = "auto:finetuned"
-        else:
-            self.model_source = "baseline"
-        print("[ocsr] model=%s source=%s input_size=%d max_len=%d"
-              % (self.model_path.name if self.model_path else "?", self.model_source,
-                 self.input_size, self.max_len), file=sys.stderr)
-
-    def recognize(self, image_path: Path, return_atoms: bool = True) -> dict:
-        self.ensure_loaded()
-        import torch
-        import numpy as np
-        from PIL import Image
-
-        started = time.time()
-        # MolScribe's predict_image_file() decodes through OpenCV, which cannot
-        # open files under non-ASCII Windows paths (e.g. a Chinese install or
-        # cache directory). Decode with Pillow instead and hand the model an RGB
-        # array; it is exactly the same pixels OpenCV would have produced.
-        with Image.open(image_path) as source:
-            image = np.array(source.convert("RGB"))
-        output = self.model.predict_image(
-            image, return_atoms_bonds=return_atoms, return_confidence=True
-        )
-        elapsed = round(time.time() - started, 3)
-        output["_seconds"] = elapsed
-        output["_device"] = str(self.model.device)
-        return output
-
-
-# ---------------------------------------------------------------------------
-# PDF / image rendering
-# ---------------------------------------------------------------------------
-
 def render_source(path: Path, page: int, dpi: int, cache: Path, max_pages: int = 600) -> dict:
     cache.mkdir(parents=True, exist_ok=True)
     if not path.is_file():
@@ -466,8 +196,11 @@ def render_source(path: Path, page: int, dpi: int, cache: Path, max_pages: int =
         if path.stat().st_size > 40 * 1024 * 1024:
             raise ValueError("图片超过 40 MB，请先压缩")
         with Image.open(path) as original:
+            if original.width*original.height>80000000:raise ValueError("图片像素过大")
             original.load()
-            image = original.convert("RGB")
+            if "A" in original.getbands() or "transparency" in original.info:
+                image=Image.alpha_composite(Image.new("RGBA",original.size,"white"),original.convert("RGBA")).convert("RGB")
+            else:image=original.convert("RGB")
         if image.width * image.height > 80_000_000:
             raise ValueError("图片像素过大")
         out = cache / f"image-{key}-{render_id}.png"
@@ -512,12 +245,12 @@ VECTOR_CROP_DPI_MAX = 1200
 def _clamp_crop_rect(crop_rect, width: int, height: int):
     x, y, w, h = (int(v) for v in crop_rect)
     if w <= 0 or h <= 0:
-        raise ValueError("选区太小（至少 40×40 像素）")
+        raise ValueError("选区太小（短边至少 12 像素，长边至少 40 像素）")
     x = max(0, min(width - 1, x))
     y = max(0, min(height - 1, y))
     w = min(w, width - x)
     h = min(h, height - y)
-    if w < 40 or h < 40:
+    if min(w, h) < 12 or max(w, h) < 40:
         raise ValueError("选区超出页面范围或太小")
     return x, y, w, h
 
@@ -999,8 +732,11 @@ def detect_structures(path: Path, page_number: int, dpi: int, cache: Path,
 
         method = "raster"
         with Image.open(path) as original:
+            if original.width*original.height>80000000:raise ValueError("图片像素过大")
             original.load()
-            image = original.convert("RGB")
+            if "A" in original.getbands() or "transparency" in original.info:
+                image=Image.alpha_composite(Image.new("RGBA",original.size,"white"),original.convert("RGBA")).convert("RGB")
+            else:image=original.convert("RGB")
         page_width = image.width * 72.0 / max(72, dpi)
         page_height = image.height * 72.0 / max(72, dpi)
         regions = _raster_regions(image, dpi)
@@ -1139,9 +875,21 @@ def _alias_key(value: str) -> str:
     return re.sub(r"\s+", "", _strip_brackets(value or "")).casefold()
 
 
+def _printed_variable(label: str) -> bool:
+    # Variable substituents stay editable and keep the literal printed label.
+    return bool(re.fullmatch(r"Ar|HetAr|Het|Alk|[XYZL]|R[A-Za-z]?|\*", label))
+
+
 def _atom_compatible(model_atom: dict, molfile_atom: dict) -> bool:
     model_alias = _model_alias_key(model_atom.get("atom_symbol", ""))
     molfile_alias = (molfile_atom.get("alias") or "").strip()
+    if (not molfile_atom.get("element") and _printed_variable(molfile_alias)
+            and _strip_brackets(model_atom.get("atom_symbol", "")) == molfile_alias):
+        return True
+    if (not molfile_atom.get("element") and molfile_atom.get("isotope") and
+            model_alias in (str(molfile_atom["isotope"]) + "*", "R" + str(molfile_atom["isotope"])) and
+            not molfile_alias):
+        return True
     if model_alias or molfile_alias:
         if model_alias and molfile_alias:
             return _alias_key(model_alias) == _alias_key(molfile_alias)
@@ -1157,7 +905,74 @@ def _atom_compatible(model_atom: dict, molfile_atom: dict) -> bool:
     return model_element == molfile_element
 
 
-def parse_molblock(molblock: str) -> dict:
+def retain_chelate_geometry(molblock):
+    """Avoid assigning independent E/Z to an endocyclic double bond in a small metal chelate."""
+    from rdkit import Chem
+    if 'V3000' not in molblock:
+        return molblock
+    mol = Chem.MolFromMolBlock(molblock, sanitize=True, removeHs=False, strictParsing=False)
+    if mol is None or not any(b.GetBondType()==Chem.BondType.DATIVE for b in mol.GetBonds()):
+        return molblock
+    # SSSR normally excludes dative bonds, making chelate double bonds look
+    # acyclic to 2-D stereo perception. Restrict correction to actual ring edges.
+    from ocsr_projection import chelate_stereobonds
+    targets = set()
+    for idx in chelate_stereobonds(mol):
+        bond = mol.GetBondWithIdx(idx)
+        targets.add(tuple(sorted((bond.GetBeginAtomIdx()+1, bond.GetEndAtomIdx()+1))))
+    if not targets:
+        return molblock
+    lines = molblock.splitlines()
+    in_bonds = False
+    for i,line in enumerate(lines):
+        if line=='M  V30 BEGIN BOND':
+            in_bonds=True
+        elif line=='M  V30 END BOND':
+            in_bonds=False
+        elif in_bonds:
+            fields=line.split()
+            if len(fields)>=6 and fields[3]=='2' and 'CFG=' not in line and not line.endswith('-'):
+                if tuple(sorted((int(fields[4]),int(fields[5])))) in targets:
+                    lines[i]=line+' CFG=2'
+    return '\n'.join(lines)+'\n'
+
+
+def _registered_variable_labels(mol, prediction):
+    """Recover V3000's omitted alias only at a registered decoded atom."""
+    if not prediction or not mol.GetNumConformers():
+        return {}
+    tokens = prediction.get("atoms", ())
+    if len(tokens) != mol.GetNumAtoms():
+        return {}
+    labels = {}
+    for atom in mol.GetAtoms():
+        if (atom.GetAtomicNum() or atom.GetIsotope() or atom.HasQuery()
+                or atom.GetDegree() != 1 or atom.GetFormalCharge() or atom.GetNumRadicalElectrons()
+                or not atom.HasProp("dummyLabel") or atom.GetProp("dummyLabel") != "R"):
+            continue
+        i = atom.GetIdx()
+        word = _strip_brackets(tokens[i].get("atom_symbol", ""))
+        if word not in ("*", "R") and _printed_variable(word) and tokens[i].get("confidence",0.) >= .8:
+            labels[i] = word
+    if not labels:
+        return {}
+    drawn = {tuple(sorted(b["endpoint_atoms"])) for b in prediction.get("bonds",())}
+    exported = {tuple(sorted((b.GetBeginAtomIdx(),b.GetEndAtomIdx()))) for b in mol.GetBonds()}
+    if not drawn or drawn != exported:
+        return {}
+    import numpy as np
+    decoded = np.array([(t["x"],-t["y"]) for t in tokens], dtype=float)
+    printed = mol.GetConformer().GetPositions()[:,:2]
+    decoded -= decoded.mean(axis=0)
+    printed = printed - printed.mean(axis=0)
+    scale = np.linalg.norm(decoded)
+    span = np.linalg.norm(printed)
+    if min(scale,span) < 1e-5 or np.max(abs(decoded/scale-printed/span)) > 1e-4:
+        return {}
+    return labels
+
+
+def parse_molblock(molblock: str, *, prediction=None) -> dict:
     """Parse a V2000 Molfile, keeping chemistry AND the raw wedge endpoints.
 
     RDKit is the authority for formal charge, absolute isotope, explicit
@@ -1178,22 +993,54 @@ def parse_molblock(molblock: str) -> dict:
         molecule = Chem.MolFromMolBlock(molblock, sanitize=False, removeHs=False, strictParsing=False)
         if molecule is None: raise ValueError('RDKit 无法解析模型返回的 V3000 结构')
         unsupported_bonds = sorted({str(b.GetBondType()) for b in molecule.GetBonds()
-                                    if b.GetBondType() not in (Chem.BondType.SINGLE, Chem.BondType.DOUBLE, Chem.BondType.TRIPLE, Chem.BondType.AROMATIC)})
+                                    if b.GetBondType() not in (Chem.BondType.SINGLE, Chem.BondType.DOUBLE, Chem.BondType.TRIPLE, Chem.BondType.AROMATIC, Chem.BondType.DATIVE)})
         if unsupported_bonds:
             raise ValueError('识别结果包含暂不支持安全插入的配位/查询键（' + ', '.join(unsupported_bonds) + '）；请核实是否为试剂或催化剂，不会将其改成普通单键。')
-        if any(a.HasQuery() or a.GetAtomicNum()==0 for a in molecule.GetAtoms()) or molecule.GetStereoGroups() or Chem.GetMolSubstanceGroups(molecule):
+        def numbered_r(atom):
+            return (atom.GetAtomicNum() == 0 and 0 < atom.GetIsotope() < 1000
+                    and atom.GetDegree() == 1 and atom.GetFormalCharge() == 0
+                    and atom.HasProp("dummyLabel") and atom.GetProp("dummyLabel") in ("R", "*"))
+        variable_labels = _registered_variable_labels(molecule, prediction)
+        for idx, word in variable_labels.items():
+            molecule.GetAtomWithIdx(idx).SetProp("molFileAlias", word)
+        if any(a.HasQuery() or (not a.GetAtomicNum() and not numbered_r(a) and a.GetIdx() not in variable_labels) for a in molecule.GetAtoms()) or molecule.GetStereoGroups() or Chem.GetMolSubstanceGroups(molecule):
             raise ValueError('V3000 结构含查询原子、未定义基团或特殊立体/结构组，无法安全转换；已阻止插入。')
         try:
             Chem.SanitizeMol(molecule)
             if hasattr(Chem, 'ReapplyMolBlockWedging'): Chem.ReapplyMolBlockWedging(molecule)
-            converted = Chem.MolToMolBlock(molecule, kekulize=False, forceV3000=False)
+            # RDKit writes dative bonds in V3000 by default. Carry the directed
+            # endpoints into V2000 type 9 while preserving the atom and bond order.
+            surrogate = Chem.RWMol(molecule)
+            datives = {}
+            for bond in surrogate.GetBonds():
+                if bond.GetBondType() == Chem.BondType.DATIVE:
+                    datives[bond.GetIdx()] = (bond.GetBeginAtomIdx(), bond.GetEndAtomIdx())
+                    bond.SetBondType(Chem.BondType.SINGLE)
+            converted = Chem.MolToMolBlock(surrogate, kekulize=False, forceV3000=False)
+            if datives and "V2000" in converted.splitlines()[3]:
+                lines = converted.splitlines()
+                for idx,(a,b) in datives.items():
+                    row = 4 + surrogate.GetNumAtoms() + idx
+                    lines[row] = f"{a+1:3d}{b+1:3d}  9  0" + lines[row][12:]
+                for bond in molecule.GetBonds():
+                    row = 4 + surrogate.GetNumAtoms() + bond.GetIdx()
+                    if bond.GetBondType()==Chem.BondType.DOUBLE and bond.GetStereo()==Chem.BondStereo.STEREOANY:
+                        lines[row] = lines[row][:9] + '  3' + lines[row][12:]
+                    elif lines[row][9:12]=='  4' and not bond.HasProp('_MolFileBondCfg'):
+                        # RDKit may draw an additional wavy single bond for an
+                        # unknown alkene. The double itself already carries code 3.
+                        lines[row] = lines[row][:9] + '  0' + lines[row][12:]
+                converted = "\n".join(lines) + "\n"
             if 'V3000' in converted.splitlines()[3]: raise ValueError('该结构无法用 V2000 无损表示')
             roundtrip = Chem.MolFromMolBlock(converted, removeHs=False)
             if roundtrip is None or Chem.MolToSmiles(roundtrip, isomericSmiles=True)!=Chem.MolToSmiles(molecule, isomericSmiles=True):
                 raise ValueError('转换后的结构或立体信息与原结果不一致')
         except Exception as exc:
             raise ValueError('V3000 安全转换未通过：' + str(exc)[:220]) from None
-        return parse_molblock(converted)
+        parsed = parse_molblock(converted)
+        if any(parsed["atoms"][idx]["alias"] != word for idx,word in variable_labels.items()):
+            raise ValueError("V3000 变量标签未能随配位结构一起保存")
+        return parsed
     try:
         na, nb = int(counts[0:3]), int(counts[3:6])
     except Exception:
@@ -1232,13 +1079,13 @@ def parse_molblock(molblock: str) -> dict:
             raise ValueError(f"Molfile 第 {idx + 1} 根键无法解析")
         if not (0 <= a1 < na and 0 <= a2 < na) or a1 == a2:
             raise ValueError("Molfile 键端点越界")
-        if order not in (1, 2, 3, 4):
+        if order not in (1, 2, 3, 4, 9):
             raise ValueError(f"Molfile 键级 {order} 不在支持范围")
         # V2000 bond stereo: 0 none, 1 up, 6 down, 3 either/unknown
         # (the code RDKit writes for an explicitly unspecified double bond).
         # Code 3 is chemistry, not a display wedge; it must survive as an
         # "unspecified" state instead of being rejected or silently completed.
-        if stereo not in (0, 1, 3, 6):
+        if stereo not in (0, 1, 3, 6) or (order == 9 and stereo):
             raise ValueError(f"Molfile 键立体代码 {stereo} 不在支持范围")
         raw_bonds.append({"begin": a1, "end": a2, "order": order, "stereo": stereo})
 
@@ -1425,7 +1272,7 @@ def map_molfile_to_model(parsed: dict, model_atoms: list[dict], model_bonds: lis
         # A regenerated Molfile layout may have unrelated coordinates. Only for a
         # review draft, accept the original indexing if the entire typed graph agrees.
         if preview and all(_atom_compatible(a, b) for a, b in zip(model_atoms, parsed["atoms"])):
-            orders = {"single": 1, "double": 2, "triple": 3, "aromatic": 4}
+            orders = {"single": 1, "double": 2, "triple": 3, "aromatic": 4, "dative": 9}
             predicted = {(tuple(sorted(b["endpoint_atoms"])), orders.get(b.get("bond_type")))
                          for b in model_bonds}
             exported = {(tuple(sorted((b["begin"], b["end"]))), b["order"])
@@ -1472,10 +1319,7 @@ def restore_model_pixel(atom: dict, box: tuple[int, int, int, int], pad: int = 5
 
 def build_candidate(parsed: dict, model_atoms: list[dict], model_bonds: list[dict],
                     image_size: tuple[int, int], box: tuple[int, int, int, int],
-                    mapping: dict) -> dict:
-    left, top, right, bottom = box
-    width = max(1, int(right) - int(left) + 10)
-    height = max(1, int(bottom) - int(top) + 10)
+                    mapping: dict, pad: int = 5) -> dict:
     model_to_molfile = mapping["model_to_molfile"]
 
     confidence_by_pair = {}
@@ -1490,14 +1334,15 @@ def build_candidate(parsed: dict, model_atoms: list[dict], model_bonds: list[dic
     for mi, model_atom in enumerate(model_atoms):
         mfj = model_to_molfile[mi]
         molfile_atom = parsed["atoms"][mfj]
-        x_px = (int(left) - 5) + float(model_atom["x"]) * width
-        y_px = (int(top) - 5) + float(model_atom["y"]) * height
+        x_px, y_px = restore_model_pixel(model_atom, box, pad)
         alias = molfile_atom.get("alias") or _model_alias_key(model_atom.get("atom_symbol", ""))
         atoms.append({
             "candidate_index": mi,
             "model_index": mi,
             "molfile_index": mfj,
             "model_symbol": model_atom.get("atom_symbol", ""),
+            "printed_carbon": bool(model_atom.get("printed_carbon")),
+            "printed_formula": str(model_atom.get("printed_formula") or ""),
             "molfile_symbol": molfile_atom.get("symbol", ""),
             "symbol": molfile_atom.get("symbol", "") or model_atom.get("atom_symbol", ""),
             "element": int(molfile_atom.get("element") or 0),
@@ -1529,7 +1374,7 @@ def build_candidate(parsed: dict, model_atoms: list[dict], model_bonds: list[dic
             "molfile_end": bond["end"],
             "order": int(bond["order"]),
             "stereo": int(bond["stereo"]),
-            "bond_type": {1: "single", 2: "double", 3: "triple", 4: "aromatic"}.get(
+            "bond_type": {1: "single", 2: "double", 3: "triple", 4: "aromatic", 9: "dative"}.get(
                 int(bond["order"]), "single"
             ),
             "confidence": confidence_by_pair.get(frozenset((begin_model, end_model)), 1.0),
@@ -1545,8 +1390,8 @@ def build_candidate(parsed: dict, model_atoms: list[dict], model_bonds: list[dic
         "components": connected_components(len(atoms), bonds),
         "mapping": mapping,
         "image_size": [int(image_size[0]), int(image_size[1])],
-        "preprocess_box": [int(left), int(top), int(right), int(bottom)],
-        "pad": 5,
+        "preprocess_box": list(map(int, box)),
+        "pad": pad,
     }
 
 
@@ -1619,6 +1464,9 @@ def capture_structure_colors(candidate, image):
     radius = max(2, min(24, round(_median_bond_length(candidate) * .26)))
     def sample(item, x, y, r):
         cx, cy = round(x), round(y)
+        # Expanded printed groups may extend beyond the photographed selection.
+        if not (0<=cx<image.width and 0<=cy<image.height):
+            return
         patch = image.crop((max(0,cx-r),max(0,cy-r),min(image.width,cx+r+1),min(image.height,cy+r+1)))
         colors = Counter(rgb for rgb in patch.convert("RGB").getdata()
                          if max(rgb)-min(rgb) >= 40 and min(rgb) <= 150)
@@ -1652,9 +1500,11 @@ def build_cdxml(candidate: dict) -> str:
     cy = (min(ys) + max(ys)) * 0.5 if ys else 0.0
 
     root = ET.Element("CDXML", {
-        "BondLength": "30", "LabelFont": "3", "LabelSize": "10",
+        "BondLength": "30", "LabelFont": "3", "LabelSize": str(candidate.get("label_size", 10)),
         "LineWidth": "0.6", "BondSpacing": "18",
     })
+    if "label_size" in candidate:
+        root.set("MoleculeStudioOcsrSourceStyle", "1")
     colors = sorted({tuple(item["ink_rgb"]) for item in atoms+bonds if item.get("ink_rgb")})
     indexes = {rgb:str(i+2) for i,rgb in enumerate(colors)}
     if colors:
@@ -1676,6 +1526,12 @@ def build_cdxml(candidate: dict) -> str:
         }
         if alias:
             attrs["NodeType"] = "Nickname"
+            if not element and _printed_variable(alias) and _strip_brackets(atom.get("model_symbol", "")) == alias:
+                # An explicit Element=6 turns this variable into a carbon
+                # after the desktop CDXML serializer reorders its attributes.
+                attrs.pop("Element")
+            if not element and int(atom.get("isotope") or 0):
+                attrs["Isotope"] = str(int(atom["isotope"]))
         else:
             if int(atom.get("charge") or 0):
                 attrs["Charge"] = str(int(atom["charge"]))
@@ -1686,23 +1542,25 @@ def build_cdxml(candidate: dict) -> str:
                 attrs["NumHydrogens"] = str(h_count)
             if element == 0:
                 attrs["NodeType"] = "RGroup"
-            if element == 6 and (atom.get("charge") or atom.get("isotope")):
+            if element == 6 and (atom.get("charge") or atom.get("isotope") or atom.get("printed_carbon")):
                 attrs["LabelDisplay"] = "Shown"
             if element == 1:
                 attrs["LabelDisplay"] = "Shown"
+        formula = atom.get("printed_formula")
+        if formula in ("CH4","H2O","NH3"):
+            attrs["LabelDisplay"] = "Shown"
+            attrs["NumHydrogens"] = {"CH4":"4","H2O":"2","NH3":"3"}[formula]
         if atom.get("ink_rgb"):
             attrs["color"] = indexes[tuple(atom["ink_rgb"])]
-            if element == 6 and not alias:
-                attrs["LabelDisplay"] = "Shown"
         node = ET.SubElement(frag, "n", attrs)
         if alias:
             text = ET.SubElement(node, "t")
-            ET.SubElement(text, "s", {"font": "3", "size": "10", "face": "96"}).text = alias
+            ET.SubElement(text, "s", {"font": "3", "size": root.get("LabelSize"), "face": "96"}).text = alias
         elif element == 0:
             text = ET.SubElement(node, "t")
             label = atom.get("model_symbol") or atom.get("symbol") or "R"
             label = _strip_brackets(label) or "R"
-            ET.SubElement(text, "s", {"font": "3", "size": "10", "face": "96"}).text = label
+            ET.SubElement(text, "s", {"font": "3", "size": root.get("LabelSize"), "face": "96"}).text = label
 
     for idx, bond in enumerate(bonds):
         order = int(bond.get("order") or 1)
@@ -1710,7 +1568,7 @@ def build_cdxml(candidate: dict) -> str:
             "id": str(1000 + idx),
             "B": str(10 + int(bond["begin"])),
             "E": str(10 + int(bond["end"])),
-            "Order": "1.5" if order == 4 else str(order),
+            "Order": {4: "1.5", 9: "dative"}.get(order, str(order)),
         }
         if int(bond.get("stereo") or 0) == 1:
             attrs["Display"] = "WedgeBegin"
@@ -1725,6 +1583,127 @@ def build_cdxml(candidate: dict) -> str:
             attrs["color"] = indexes[tuple(bond["ink_rgb"])]
         ET.SubElement(frag, "b", attrs)
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(root, encoding="unicode")
+
+
+def source_depiction(cdxml, result, candidate):
+    """Encode recognized printed terminal groups as expandable ChemDraw nicknames."""
+    from rdkit import Chem
+    groups = result.get('_printed_groups', ())
+    waves = {frozenset(pair) for pair in result.get('_wavy_pairs', ())}
+    adjacent_doubles = {frozenset(pair) for pair in result.get('_wave_adjacent_doubles', ())}
+    bold = {frozenset(pair) for pair in result.get('_bold_pairs', ())}
+    layers = {}
+    for front,back in result.get('_bridge_layers', ()):
+        for pair,layer in ((front,'front'),(back,'back')):
+            key = frozenset(pair)
+            layers[key] = layer if layers.get(key,layer)==layer else None
+    numbered = result.get('_printed_r_sites', ())
+    if not groups and not waves and not bold and not layers and not numbered:
+        return cdxml
+    root = ET.fromstring(cdxml)
+    frag = root.find('./page/fragment')
+    nodes = {i: n for i, n in enumerate(frag.findall('n'))}
+    bonds = list(zip(candidate['bonds'], frag.findall('b')))
+    next_id = max(int(n.get('id')) for n in root.iter() if n.get('id')) + 1
+
+    def new_id():
+        nonlocal next_id
+        value = str(next_id)
+        next_id += 1
+        return value
+
+    for idx, label in numbered:
+        node = nodes.get(idx)
+        if node is not None and node.get("Isotope") == label[1:] and node.get("NodeType") == "Nickname":
+            chunk = node.find("./t/s")
+            if chunk is not None:
+                chunk.text = label
+    drawn_groups = []
+    bracket = result.get('_ligand_bracket')
+    for text, members in groups:
+        anchor = members[0]
+        inside = set(members)
+        if len(members) == 1:
+            a = candidate['atoms'][anchor]
+            if a['element'] != 6 or a.get('h_count') != 3 or a.get('isotope') or a.get('charge'):
+                continue
+        attached = [(b, tag) for b, tag in bonds if (b['begin'] in inside) != (b['end'] in inside)]
+        if len(attached) != 1 or attached[0][0]['order'] != 1:
+            continue
+        link, external_bond = attached[0]
+        if anchor not in (link['begin'], link['end']):
+            continue
+        other = link['begin'] + link['end'] - anchor
+        parent = ET.SubElement(frag, 'n', id=new_id(), NodeType='Nickname',
+                               p=nodes[anchor].get('p'))
+        if nodes[anchor].get('color'):
+            parent.set('color', nodes[anchor].get('color'))
+        hidden = ET.SubElement(parent, 'fragment', id=new_id())
+        for i in members:
+            frag.remove(nodes[i])
+            hidden.append(nodes[i])
+        for b, tag in bonds:
+            if b['begin'] in inside and b['end'] in inside:
+                frag.remove(tag)
+                hidden.append(tag)
+        port = ET.SubElement(hidden, 'n', id=new_id(), NodeType='ExternalConnectionPoint',
+                             p=nodes[other].get('p'))
+        ET.SubElement(hidden, 'b', id=new_id(), B=port.get('id'), E=nodes[anchor].get('id'), Order='1')
+        external_bond.set('B' if link['begin'] == anchor else 'E', parent.get('id'))
+        ET.SubElement(ET.SubElement(parent, 't'), 's', font='3', size=root.get('LabelSize', '10'), face='96').text = text
+        drawn_groups.append((text, members))
+        if bracket and anchor == bracket['metal']:
+            donor_node = nodes.get(bracket['donor'])
+            if donor_node is None:
+                continue
+            x,y = map(float,donor_node.get('p').split())
+            mx,my = map(float,nodes[anchor].get('p').split())
+            dx,dy = mx-x,my-y
+            def locate(uv):
+                u,v = uv
+                return (x+u*dx-v*dy,y+u*dy+v*dx)
+            start,end = map(locate,bracket['ends'])
+            page = root.find('page')
+            ET.SubElement(page,'graphic',id=new_id(),GraphicType='Bracket',BracketType='Round',
+                          BoundingBox=' '.join(f'{v:.5f}' for v in (*start,*end)))
+            sx,sy = locate(bracket['text'])
+            size = float(root.get('LabelSize',10)) * .68
+            count_tag = ET.SubElement(page,'t',id=new_id(),p=f'{sx:.5f} {sy+size*.25:.5f}',Justification='Center')
+            ET.SubElement(count_tag,'s',font='3',size=f'{size:.2f}').text = str(bracket['count'])
+
+    for b, tag in bonds:
+        pair = frozenset((b['begin'], b['end']))
+        if layers.get(pair):
+            tag.set('MoleculeStudioBridgeLayer',layers[pair])
+        if pair in bold:
+            tag.set('Display', 'Bold')
+        if pair in adjacent_doubles and tag.get('Display') == 'Wavy':
+            tag.attrib.pop('Display')
+        if pair in waves:
+            tag.set('Display', 'Wavy')
+    for fragment in root.iter('fragment'):
+        fragment[:] = sorted(fragment, key=lambda element: element.tag == 'b')
+    compact = ET.tostring(root, encoding='unicode')
+
+    # Nesting changes the reader's atom order. Compare the serialized graphs
+    # including stereochemistry, isotopes, charges and every fragment.
+    def signatures(xml):
+        mols = Chem.MolsFromCDXML(xml, removeHs=False)
+        for mol in mols:
+            for atom in mol.GetAtoms():
+                atom.SetAtomMapNum(0)
+        return sorted(Chem.MolToSmiles(m) for m in mols)
+
+    try:
+        original = signatures(cdxml)
+        if not original or signatures(compact) != original:
+            return cdxml
+    except (RuntimeError, ValueError):
+        return cdxml
+    candidate['bold_pairs'] = [list(pair) for pair in bold]
+    candidate['printed_groups'] = drawn_groups
+    candidate['wavy_pairs'] = [list(pair) for pair in waves]
+    return compact
 
 
 def element_number(symbol: str) -> int:
@@ -1778,7 +1757,7 @@ def parse_cdxml(cdxml: str) -> dict:
         if begin is None or end is None:
             raise ValueError("CDXML 键端点无法解析")
         order_text = bond.get("Order") or "1"
-        order = 4 if order_text == "1.5" else int(float(order_text))
+        order = 9 if order_text == "dative" else 4 if order_text == "1.5" else int(float(order_text))
         bonds.append({
             "index": len(bonds),
             "begin": begin,
@@ -1945,6 +1924,8 @@ def _stereo_state(bond) -> str:
 
 def _bond_order_int(bond) -> int:
     from rdkit import Chem
+    if bond.GetBondType() == Chem.BondType.DATIVE:
+        return 9
     if bond.GetBondType() == Chem.BondType.AROMATIC:
         return 4
     try:
@@ -2000,11 +1981,15 @@ def _readback_atom_map(candidate: dict, cdx_parsed: dict, readback) -> tuple[lis
 
     expected_bonds = set()
     for bond in candidate["bonds"]:
-        a, b = sorted((int(bond["begin"]), int(bond["end"])))
+        a, b = int(bond["begin"]), int(bond["end"])
+        if bond.get("order") != 9:
+            a,b = sorted((a,b))
         expected_bonds.add((a, b, int(bond.get("order") or 1)))
     got_bonds = set()
     for bond in readback.GetBonds():
-        a, b = sorted((int(bond.GetBeginAtomIdx()), int(bond.GetEndAtomIdx())))
+        a, b = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        if bond.GetBondType() != Chem.BondType.DATIVE:
+            a,b = sorted((a,b))
         got_bonds.add((a, b, _bond_order_int(bond)))
     if expected_bonds != got_bonds:
         return None, "RDKit 回读的键连接/键级与候选不一致"
@@ -2396,7 +2381,7 @@ def _display_label(atom: dict) -> str:
     if element == 6 and not isotope and not charge:
         # Skeletal carbon is normally implicit.  Hydrogens alone do not make
         # it a label; charged/isotopic carbon is handled below.
-        return ""
+        return 'C' if atom.get('printed_carbon') else ''
     if element == 1:
         # Explicit hydrogen/deuterium/tritium atom.  D and T are written as
         # 2H/3H so the isotope and the element are both unambiguous.
@@ -2462,7 +2447,7 @@ def _draw_labels(draw, atoms: list[dict], font, strong: bool = True,
     for atom in atoms:
         label = _display_label(atom)
         low = float(atom.get("confidence", 1.0)) < 0.75
-        color = (190, 45, 35) if low else (10, 95, 175)
+        color = (190, 45, 35) if low else tuple(atom.get('ink_rgb', (10, 95, 175)))
         if not label:
             if low:
                 x, y = float(atom["x_px"]), float(atom["y_px"])
@@ -2498,6 +2483,13 @@ def draw_candidate_previews(crop_path: Path, candidate: dict, raw_model: dict, o
     font = _preview_font(max(11, min(30, int(round(median * 0.24)))))
     atom_by_index = {int(atom["candidate_index"]): atom for atom in candidate["atoms"]}
 
+    labels = {members[0]: label for label, members in candidate.get('printed_groups', ())}
+    hidden = {i for _, members in candidate.get('printed_groups', ()) for i in members[1:]}
+    visible_atoms = [dict(a, alias=labels[i]) if i in labels else a
+                     for i, a in atom_by_index.items() if i not in hidden]
+    waves = {frozenset(pair) for pair in candidate.get('wavy_pairs', ())}
+    bold = {frozenset(pair) for pair in candidate.get('bold_pairs', ())}
+
     def paint(target, strong_labels: bool) -> None:
         draw = ImageDraw.Draw(target)
         for bond in candidate["bonds"]:
@@ -2505,8 +2497,21 @@ def draw_candidate_previews(crop_path: Path, candidate: dict, raw_model: dict, o
             end = atom_by_index.get(int(bond["end"]))
             if begin is None or end is None:
                 continue
-            _draw_bond(draw, begin, end, bond, (12, 105, 190), width)
-        _draw_labels(draw, candidate["atoms"], font, strong_labels, image.size)
+            pair = frozenset((bond['begin'], bond['end']))
+            if pair & hidden:
+                continue
+            color = tuple(bond.get('ink_rgb', (12, 105, 190)))
+            if pair in waves:
+                dx, dy = end['x_px']-begin['x_px'], end['y_px']-begin['y_px']
+                points = []
+                for k in range(81):
+                    t = k / 80
+                    offset = .044 * math.sin(8 * math.pi * t)
+                    points.append((begin['x_px'] + t*dx - offset*dy, begin['y_px'] + t*dy + offset*dx))
+                draw.line(points, fill=color, width=width)
+            else:
+                _draw_bond(draw, begin, end, bond, color, width * 3 if pair in bold else width)
+        _draw_labels(draw, visible_atoms, font, strong_labels, image.size)
 
     result = Image.new("RGB", image.size, (255, 255, 255))
     paint(result, True)
@@ -2548,9 +2553,9 @@ def draw_candidate_previews(crop_path: Path, candidate: dict, raw_model: dict, o
 # Recognition pipeline
 # ---------------------------------------------------------------------------
 
-def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, int, int],
+def recognize(engine, page_image: Path, crop_rect: tuple[int, int, int, int],
               cache: Path, records: Path, source: dict, dpi: int,
-              prepared: dict | None = None, *, preview=False) -> dict:
+              prepared: dict | None = None, *, preview=False, projection_view="standard") -> dict:
     from PIL import Image
 
     selection_scale = 1.0
@@ -2571,8 +2576,8 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
             raise ValueError("页面图片不存在，请重新渲染")
         image = Image.open(page_image).convert("RGB")
         x, y, w, h = crop_rect
-        if w < 40 or h < 40:
-            raise ValueError("选区太小（至少 40×40 像素）")
+        if min(w, h) < 12 or max(w, h) < 40:
+            raise ValueError("选区太小（短边至少 12 像素，长边至少 40 像素）")
         if max(w, h) > HARD_MAX_SELECTION_PX:
             raise ValueError(
                 f"选区太大（{max(w, h)} 像素，超过 {HARD_MAX_SELECTION_PX} 像素上限），请缩小范围"
@@ -2583,7 +2588,7 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
         y = max(0, min(image.height - 1, y))
         w = min(w, image.width - x)
         h = min(h, image.height - y)
-        if w < 40 or h < 40:
+        if min(w, h) < 12 or max(w, h) < 40:
             raise ValueError("选区超出页面范围或太小")
         page_size_px = [image.width, image.height]
         raw = image.crop((x, y, x + w, y + h))
@@ -2602,6 +2607,16 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
 
     model_input_path = crop_path
     model_input_px = [padded.width, padded.height]
+    geometric=engine.model_source=="vector-geometry"
+    evidence = padded
+    if geometric:
+        selection_scale = 1.0
+        balanced = engine.normalize_paper(raw)
+        if balanced is not raw:
+            evidence = padded.copy()
+            evidence.paste(balanced, (pad, pad))
+            model_input_path = cache / f"{stem}-model-input.png"
+            evidence.save(model_input_path, "PNG")
     if selection_scale < 1.0:
         model_raw, model_scale = downscale_selection_image(raw)
         model_pad = max(2, int(round(pad * model_scale)))
@@ -2612,12 +2627,23 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
         model_input_path = cache / f"{stem}-model-input.png"
         model_image.save(model_input_path, "PNG")
         model_input_px = [model_image.width, model_image.height]
+    model_pad = 5
     result = engine.recognize(model_input_path, return_atoms=True)
+    result["_projection_pad"] = model_pad
+    if geometric and projection_view == "trace" and result.get("_printed_groups"):
+        sys.path.insert(0, str(APP_DIR))
+        try:
+            from ocsr_projection import verify_tetraalkyl_element
+            result = verify_tetraalkyl_element(result, evidence)
+        finally:
+            sys.path.pop(0)
     molfile = result.get("molfile") or ""
+    if not geometric and molfile:
+        molfile = retain_chelate_geometry(molfile)
     if not molfile.strip():
         raise ValueError("模型没有返回 Molfile，可能是选区中缺少完整结构")
     try:
-        parsed = parse_molblock(molfile)
+        parsed = parse_molblock(molfile, prediction=result if not geometric else None)
     except Exception:
         (cache / f'{stem}-rejected.mol').write_text(molfile, encoding='utf-8')
         raise
@@ -2631,11 +2657,18 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
     if not model_atoms:
         raise ValueError("模型没有返回原子坐标，无法还原预处理坐标")
 
-    box = crop_white_box(padded)
-    mapping = map_molfile_to_model(parsed, model_atoms, model_bonds,
+    box = crop_white_box(evidence)
+    if geometric:
+        # MolBlock and pixel evidence come from the same ordered graph.
+        if len(parsed["atoms"])!=len(model_atoms) or len(parsed["bonds"])!=len(model_bonds):
+            raise ValueError("矢量图和 Molfile 不一致")
+        indices=list(range(len(model_atoms)))
+        mapping=dict(model_to_molfile=indices,molfile_to_model=indices,max_normalized_distance=0)
+    else:
+        mapping = map_molfile_to_model(parsed, model_atoms, model_bonds,
                                    (int(model_input_px[0]), int(model_input_px[1])), preview=preview)
     candidate = build_candidate(parsed, model_atoms, model_bonds,
-                                (padded.width, padded.height), box, mapping)
+                                (padded.width, padded.height), box, mapping, pad=model_pad)
 
     # Keep the untouched model result, including its restored pixel coordinates,
     # so a reviewer can always compare the final candidate with the raw output.
@@ -2643,15 +2676,17 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
         "atoms": [],
         "bonds": [dict(bond) for bond in model_bonds],
         "preprocess_box": list(box),
-        "preprocess_pad": 5,
+        "preprocess_pad": model_pad,
     }
     for idx, atom in enumerate(model_atoms):
         item = dict(atom)
-        item["x_px"], item["y_px"] = restore_model_pixel(atom, box, 5)
+        item["x_px"], item["y_px"] = restore_model_pixel(atom, box, model_pad)
         item["model_index"] = idx
         raw_model["atoms"].append(item)
 
-    capture_structure_colors(candidate,padded)
+    if geometric:
+        candidate["label_size"] = result.get("_label_size", 10)
+    capture_structure_colors(candidate, evidence)
     components = candidate["components"]
     fragments = []
     for index, group in enumerate(components):
@@ -2666,7 +2701,16 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
         })
     multi_fragment = len(components) > 1
 
-    warnings_list = []
+    warnings_list = ["矢量识别试用版。模糊或密集图易误识别。请核对元素、短键和交叉线。实楔键和虚楔键按宽度变化推断，可能遗漏或反向。只支持部分电荷、同位素和缩写。未识别的端点按碳处理，请核对是否漏掉了字母或独立片段。"] if geometric else []
+    if result.get('_unclear_ligand_count'):
+        warnings_list.append("检测到穿过配位键的括号，下标不足以确定配体个数，请核对原图。")
+    if geometric:
+        import numpy as np
+        boundary=np.asarray(raw.convert("RGB"))
+        if any(np.min(edge)<175 for edge in (boundary[0],boundary[-1],boundary[:,0],boundary[:,-1])):
+            warnings_list.append("选区边缘有墨迹，结构可能被截断。请扩大选区或使用完整原图。")
+        if result.get("_bond_length",100)<25:
+            warnings_list.append("估计键长不足 25 像素，小字和多重键难以区分，建议使用更高清的原图。")
     if mapping.get("preview_topology_only"):
         warnings_list.append("Molfile 布局与原图不符。草稿采用模型图像坐标，已核对编号、元素和键级，仍需人工复核。")
     if selection_scale < 1.0:
@@ -2777,6 +2821,35 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
 
     confidence = result.get("confidence")
     quality_ok = True
+    if geometric and not multi_fragment and not parsed.get('sanitize_error') and not parsed.get('unsupported'):
+        # Even a candidate with no stereogenic atoms can fail XML readback.
+        # Check the actual serialized graph before enabling insertion.
+        from rdkit import Chem
+        try:
+            exported=Chem.MolsFromCDXML(cdxml,removeHs=False)
+            expected=parsed['rdkit_mol']
+            def normalized(m):
+                m=Chem.RemoveHs(m)
+                for a in m.GetAtoms():a.SetAtomMapNum(0)
+                Chem.RemoveStereochemistry(m)
+                return Chem.MolToSmiles(m)
+            unchanged=len(exported)==1 and normalized(exported[0])==normalized(expected)
+        except (RuntimeError,ValueError):
+            unchanged=False
+        if not unchanged:
+            quality_ok=False
+            warnings_list.append('导出的 CDXML 未能回读成相同的结构，已保留预览并禁止直接插入。')
+
+    # An explicitly wavy single bond can require human review while its
+    # drawing is fully verified and preferable to a model's definite wedges.
+    verified_wave = (geometric and result.get("_wave_review_only") and quality_ok
+                     and not multi_fragment and not parsed.get("sanitize_error") and not parsed.get("unsupported")
+                     and not mapping.get("preview_topology_only") and endpoint_validation.get("status")=="passed"
+                     and consistency["status"]=="passed" and stereo["status"] in ("passed","not_applicable","not_specified")
+                     and (confidence is None or float(confidence)>=.35))
+    if geometric and result.get("_geometry_review"):
+        quality_ok = False
+        warnings_list.append(result["_geometry_review"] + "已保留预览并禁止直接插入，请核对原图。")
     if confidence is not None:
         warnings_list.append("模型总体置信度仅供筛查，不代表识别正确概率。")
         if float(confidence) < 0.35:
@@ -2789,6 +2862,19 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
     if low_atoms:
         warnings_list.append(f"{len(low_atoms)} 个原子的模型置信度低于 0.75，已在叠加图中标红。")
 
+    if not geometric:
+        from ocsr_geometry import projected_crossing_layers
+        result["_bridge_layers"] = [*result.get("_bridge_layers", ()), *projected_crossing_layers(evidence, candidate)]
+    confirmed_crossings = 0
+    if geometric and projection_view == "trace":
+        possible = [b for b in candidate["bonds"] if b["order"] == 2 and b.get("stereo") == 3]
+        if len(possible) >= 2:
+            from ocsr_projection import count_crossed_rails
+            import numpy as np
+            points = np.array([(a["x_px"], a["y_px"]) for a in candidate["atoms"]])
+            confirmed_crossings = count_crossed_rails(evidence, points, candidate, possible)
+    if geometric or result.get("_printed_groups") or result.get("_bridge_layers") or result.get("_wavy_pairs") or result.get("_printed_r_sites"):
+        cdxml = source_depiction(cdxml, result, candidate)
     cdxml_path = records / f"{stem}.cdxml"
     cdxml_path.write_text(cdxml, encoding="utf-8")
     candidate_path = records / f"{stem}-candidate.json"
@@ -2799,6 +2885,9 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
         "mapping": mapping,
         "preprocess_box": list(box),
         "image_size": [padded.width, padded.height],
+        "bold_pairs": candidate.get("bold_pairs", []),
+        "printed_groups": candidate.get("printed_groups", []),
+        "wavy_pairs": candidate.get("wavy_pairs", []),
     }, ensure_ascii=False, indent=1), encoding="utf-8")
 
     overlay_path = cache / f"{stem}-overlay.png"
@@ -2869,10 +2958,11 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
             "sha256": sha256_file(crop_path),
         },
         "model_preprocess": {
-            "operation": "CropWhite(pad=5) -> Resize(%d,%d); model coordinates are normalised to the cropped+padded image" % (engine.input_size, engine.input_size),
+            "tinted_paper_balanced": evidence is not padded,
+            "operation": "Original resolution vector geometry" if geometric else f"CropWhite(pad={model_pad}) -> Resize({engine.input_size},{engine.input_size}); model coordinates are normalised to the cropped+padded image",
             "crop_white_box_in_input_px": [int(box[0]), int(box[1]), int(box[2]), int(box[3])],
-            "pad": 5,
-            "model_input_size": [engine.input_size, engine.input_size],
+            "pad": model_pad,
+            "model_input_size": model_input_px if geometric else [engine.input_size, engine.input_size],
             "model_input_px": [int(model_input_px[0]), int(model_input_px[1])],
             "selection_scale": round(float(selection_scale), 6),
             "restore_formula": "x_px=(left-5)+x_norm*((right-left)+10); y_px=(top-5)+y_norm*((bottom-top)+10)",
@@ -2897,12 +2987,12 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
             "candidate_to_molfile": [int(atom["molfile_index"]) for atom in candidate["atoms"]],
         },
         "model": {
-            "name": "MolScribe",
-            "version": "1.1.1",
+            "name": "Vector geometry" if geometric else "MolScribe",
+            "version": "1" if geometric else "1.1.1",
             "checkpoint": engine.model_path.name if engine.model_path else "",
             "checkpoint_size": engine.model_path.stat().st_size if engine.model_path else 0,
             "checkpoint_sha256": engine.status(include_hash=True).get("model_sha256", ""),
-            "license": "MIT (code and model card); see ocsr_runtime/LICENSES",
+            "license": "MoleculeStudio" if geometric else "MIT (code and model card); see ocsr_runtime/LICENSES",
             "device": str(result.get("_device", engine.device_name)),
             "inference_seconds": result.get("_seconds"),
             "load_seconds": engine.load_seconds,
@@ -2995,6 +3085,15 @@ def recognize(engine: OcsrEngine, page_image: Path, crop_rect: tuple[int, int, i
         stereo_detail = "无可定义的 E/Z 或显式手性中心"
 
     return {
+        "source_supported": not parsed.get("unsupported") and not parsed.get("sanitize_error"),
+        "view_signature": result.get("_view_signature"),
+        "confirmed_crossings": confirmed_crossings,
+        "labeled_cage_span": bool(result.get("_labeled_cage_span")),
+        "marker_confirmed": result.get("_marker_confirmed"),
+        "carboxyl_candidate": result.get("_printed_carboxyl_candidate"),
+        "printed_r_number": result.get("_printed_r_number"),
+        "printed_r_matches": result.get("_printed_r_matches"),
+        "verified_wave": bool(verified_wave),
         "crop": crop_path,
         "overlay": overlay_path,
         "blend": blend_path,
@@ -3051,13 +3150,14 @@ def attribute_float(node, name, default=0.0, low=-1e9, high=1e9):
     return max(low, min(high, value))
 
 
-def dispatch(engine: OcsrEngine, request: ET.Element, cache: Path, records: Path) -> ET.Element:
+def dispatch(engine, request: ET.Element, cache: Path, records: Path) -> ET.Element:
     op = request.get("op", "")
     rid = request.get("id", "")
     if op == "ping":
         return xml_response(True, id=rid, service=SERVICE_VERSION, pong="1")
     if op == "status":
-        info = engine.status(include_hash=request.get("hash", "0") == "1")
+        info = {"service": SERVICE_VERSION, "backend": "geometry", "device": "CPU",
+                "model_path": "", "models_available": [], "input_size": 0, "max_len": 0}
         node = xml_response(True, id=rid, **{k: (json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v)
                                              for k, v in info.items()})
         return node
@@ -3116,6 +3216,10 @@ def dispatch(engine: OcsrEngine, request: ET.Element, cache: Path, records: Path
                    for k, v in result.items() if v is not None}
         return xml_response(True, id=rid, **payload)
     if op == "recognize":
+        backend = request.get("backend", "geometry")
+        if backend not in ("geometry", "projection", "model"):
+            raise ValueError("未知识别引擎")
+        # Old clients requesting the retired model use the same local geometry worker.
         page_image = Path(request.get("page_image", ""))
         if not safe_under(page_image, cache):
             raise ValueError("页面图片不在 OCSR 缓存目录中")
@@ -3140,10 +3244,37 @@ def dispatch(engine: OcsrEngine, request: ET.Element, cache: Path, records: Path
                 attribute_int(request, "target_dpi", VECTOR_CROP_DPI_DEFAULT, 72, VECTOR_CROP_DPI_MAX),
                 cache,
             )
-        result = recognize(engine, page_image, crop, cache, records, source, dpi, prepared=prepared, preview=request.get("preview") == "1")
+        if engine is None:
+            sys.path.insert(0, str(APP_DIR))
+            try:
+                from ocsr_geometry import Geometry
+            finally:
+                sys.path.pop(0)
+            engine = Geometry()
+            engine.nicknames = {}
+            if __name__ == "__main__":
+                sys.modules.setdefault("ocsr_service", sys.modules[__name__])
+        result = recognize(engine, page_image, crop, cache, records, source, dpi, prepared=prepared, preview=request.get("preview") == "1",
+                           projection_view="trace" if backend == "projection" else request.get("projection_view", "standard"))
         node = xml_response(True, id=rid)
         for key in ("crop", "overlay", "blend", "result", "cdxml", "record"):
             node.set(key, str(result[key]))
+        node.set("source_supported", "1" if result.get("source_supported", True) else "0")
+        if result.get("verified_wave"):
+            node.set("verified_wave", "1")
+        if result.get("labeled_cage_span"):
+            node.set("labeled_cage_span","1")
+        if result.get("confirmed_crossings"):
+            node.set("confirmed_crossings",str(result["confirmed_crossings"]))
+        if result.get("carboxyl_candidate"):
+            node.set("carboxyl_candidate", result["carboxyl_candidate"])
+        if result.get("marker_confirmed"):
+            node.set("marker_confirmed", "1")
+        if result.get("printed_r_number"):
+            node.set("printed_r_number", str(result["printed_r_number"]))
+            node.set("printed_r_matches", "1" if result["printed_r_matches"] else "0")
+        if result.get("view_signature"):
+            node.set("view_signature", result["view_signature"])
         node.set("confidence", "" if result["confidence"] is None else f"{result['confidence']:.6f}")
         node.set("atoms", str(result["atoms"]))
         node.set("bonds", str(result["bonds"]))
@@ -3212,11 +3343,8 @@ def main(argv=None) -> int:
     prepare_native_runtime()
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--models", default=str(APP_DIR / "ocsr_runtime" / "models"))
     parser.add_argument("--cache", default=str(APP_DIR / "OCSRCache"))
     parser.add_argument("--records", default=str(APP_DIR / "recognition_records"))
-    parser.add_argument("--device", default=os.environ.get("MOLECULE_STUDIO_OCSR_DEVICE", "cpu"))
-    parser.add_argument("--model", default=os.environ.get("MOLECULE_STUDIO_OCSR_MODEL", ""))
     parser.add_argument("--render", action="store_true")
     parser.add_argument("--file", default="")
     parser.add_argument("--page", type=int, default=1)
@@ -3225,7 +3353,7 @@ def main(argv=None) -> int:
 
     cache = Path(args.cache).resolve()
     records = Path(args.records).resolve()
-    engine = OcsrEngine(Path(args.models).resolve(), args.device, args.model)
+    engine = None
 
     if args.render:
         try:
