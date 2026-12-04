@@ -17,7 +17,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.3.0")]
 class OnlineInstaller {
  // Four component model: Core -> AIBasic -> AIAdvanced -> OCSR.
  // Protocol 3 also supports the standalone drawing plugin without the retired DSH runtime.

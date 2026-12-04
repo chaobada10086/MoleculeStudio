@@ -7,10 +7,11 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.0.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.0.0/MoleculeStudio-1.1.0.0-win64.zip)（约 870 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
-| GitHub 下载器 | 希望选择安装目录、创建桌面快捷方式 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.0.0/MoleculeStudio-OnlineSetup.exe)。下载器获取同一份 ZIP，核对 SHA-256 后安装。 |
+| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.3.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.3.0/MoleculeStudio-1.1.3.0-win64.zip)（约 866 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 下载器 | 希望选择安装目录、创建桌面快捷方式 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.3.0/MoleculeStudio-OnlineSetup.exe)。下载器获取同一份 ZIP，核对 SHA-256 后安装。 |
+| GitHub 离线安装包 | 希望一次下载后离线安装 | 运行 [1.1.3.0 离线安装包](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.3.0/MoleculeStudio-1.1.3.0-Setup-x64.exe)。 |
 
-**从旧版升级**　1.1.0.0 已将绘图、化学运行时、AI 绘图插件和本地图片识别整合进一个 ZIP。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.0.0 发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.0.0)
+**从旧版升级**　打开已有的 1.1.0.0 在线下载器即可检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.3.0 发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.3.0)
 
 ## 1.1.0.0 更新亮点
 
