@@ -173,12 +173,54 @@ Error CommandLog::execute(Document& document, const Command& command,
     return push(transaction, command);
 }
 
+// Some canvas editors change several slabs and extension bags together. Inspect
+// the actual patch before commit so a blocked edit rolls back as a unit.
+template<class Record>
+static bool touchesLockedRecord(const std::vector<RecordRun<Record>>& runs,ObjectKind kind,
+                                const std::map<ObjectRef,ExtensionBag>& before){
+    for(const auto& run:runs)for(const auto& record:run.records){
+        if(!record.isAlive())continue;
+        auto item=before.find(ObjectRef(kind,record.id));
+        if(item!=before.end()&&item->second.findValue("pst.attr.MoleculeStudioLocked"))return true;
+    }
+    return false;
+}
+static bool editsLockedCanvasObject(const ChangeSet& changes,const Document::RawState& baseline){
+    const auto& before=baseline.extensions;
+    const auto& p=changes.reverse;
+    const char* key="pst.attr.MoleculeStudioLocked";
+    if(touchesLockedRecord(p.textsAfter,ObjectKind::Text,before)||
+       touchesLockedRecord(p.pathsAfter,ObjectKind::Path,before)||
+       touchesLockedRecord(p.arrowsAfter,ObjectKind::Arrow,before)||
+       touchesLockedRecord(p.bracketsAfter,ObjectKind::Bracket,before)||
+       touchesLockedRecord(p.symbolsAfter,ObjectKind::Symbol,before)||
+       touchesLockedRecord(p.orbitalsAfter,ObjectKind::Orbital,before)||
+       touchesLockedRecord(p.bioShapesAfter,ObjectKind::BioShape,before)||
+       touchesLockedRecord(p.tablesAfter,ObjectKind::Table,before)||
+       touchesLockedRecord(p.groupsAfter,ObjectKind::Group,before))return true;
+    for(const auto& run:p.textRunsAfter){
+        auto it=before.find(ObjectRef(ObjectKind::Text,run.offset));
+        if(it!=before.end()&&it->second.findValue(key))return true;
+    }
+    for(const auto& change:changes.extensions){
+        if(change.ref.kind==ObjectKind::Atom||change.ref.kind==ObjectKind::Bond||!change.before.findValue(key))continue;
+        auto unlocked=change.before;unlocked.erase(key);
+        if(!(change.after==unlocked))return true;
+    }
+    return false;
+}
+
 Error CommandLog::push(Transaction& transaction, const Command& command) {
     Document& document = *transaction.document_;
     // 1. Build the incremental patch while the session baseline is still the
     //    pre-command state.
     size_t maxRun = 0;
     transaction.session_.buildChangeSet(&transaction.changeSet_, &maxRun);
+
+    if(editsLockedCanvasObject(transaction.changeSet_,transaction.session_.baseline())){
+        transaction.abort();
+        return Error(ErrorCode::Locked,"请先解锁选中的对象");
+    }
 
     // 2. Close the rollback window: the command succeeded, so the baseline moves
     //    forward and the patches become the only record of the change.

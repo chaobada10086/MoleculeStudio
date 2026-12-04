@@ -595,6 +595,12 @@ std::string currentSignature(const core::Document& document, const core::ObjectR
 
 
 void sourceAppearance(ReaderContext& ctx,const XMLElement* element,ObjectRef ref){
+    // An arrow curve first enters the path slab and is then promoted. Its
+    // persistent lock belongs to the final arrow, so the temporary path can be removed.
+    const bool arrowProxy=ref.kind==ObjectKind::Path && element->Attribute("MoleculeStudioArrow") &&
+                         element->Attribute("Head3D") && element->Attribute("Tail3D");
+    if(!arrowProxy && element->Attribute("MoleculeStudioLocked","yes"))
+        ctx.document.extensions(ref).set("pst.attr.MoleculeStudioLocked","yes");
     auto& bag=ctx.document.extensions(ref);
     if(ref.kind==ObjectKind::Atom){
         if(auto value=element->Attribute("MoleculeStudioAtomMap"))bag.set("user.t13.query.atommap",value);
@@ -2042,7 +2048,7 @@ core::Error readCdxml(const std::string& inputBytes, core::Document& document,
     RefusalReport localRefusals;
     // Parse into a scratch document: a refusal must leave the caller untouched.
     core::Document scratch;
-    std::string input=studio_projection_io::normalize(studio_projection_export::strip(bytes));repairUnreferencedArrowIds(input);std::vector<std::pair<graphics::TableData,std::string>> tables;
+    std::string input=studio_projection_io::normalize(studio_projection_export::strip(bytes));repairUnreferencedArrowIds(input);std::vector<std::pair<graphics::TableData,std::string>> tables;std::set<size_t> lockedTables,lockedFigures;
     std::vector<std::pair<experimental::PlateFigure,experimental::PlateFrame>> figures;std::vector<double> figureDiameters;std::vector<bool> figureRf;
     tinyxml2::XMLDocument tableXml;
     if(tableXml.Parse(input.c_str())==tinyxml2::XML_SUCCESS&&tableXml.RootElement()){
@@ -2073,16 +2079,16 @@ core::Error readCdxml(const std::string& inputBytes, core::Document& document,
                         }
                         if(unchanged)figure=original;
                     }
-                    if(!experimental::validateFigure(figure).ok())return Error(ErrorCode::ParseError,"Invalid native TLC plate");figureDiameters.push_back(figure.spots.empty()?4.:2*figure.spots.front().radiusU*frame.halfWidth());figureRf.push_back(showRf);figures.push_back({figure,frame});parent->DeleteChild(node);
+                    if(!experimental::validateFigure(figure).ok())return Error(ErrorCode::ParseError,"Invalid native TLC plate");figureDiameters.push_back(figure.spots.empty()?4.:2*figure.spots.front().radiusU*frame.halfWidth());figureRf.push_back(showRf);if(node->Attribute("MoleculeStudioLocked","yes"))lockedFigures.insert(figures.size());figures.push_back({figure,frame});parent->DeleteChild(node);
                 }else if(auto params=node->Attribute("MoleculeStudioTLC")){bool ok=false;auto figure=experimental::decodeFigure(params,&ok);if(!ok||!experimental::validateFigure(figure).ok())return Error(ErrorCode::ParseError,"Invalid TLC metadata");
                     experimental::PlateFrame frame;std::istringstream geometry(node->Attribute("MoleculeStudioFrame")?node->Attribute("MoleculeStudioFrame"):"");
                     if(!(geometry>>frame.centre.x>>frame.centre.y>>frame.axisU.x>>frame.axisU.y>>frame.axisV.x>>frame.axisV.y)||frame.degenerate()||!std::isfinite(frame.centre.x)||!std::isfinite(frame.centre.y)||!std::isfinite(frame.axisU.x)||!std::isfinite(frame.axisU.y)||!std::isfinite(frame.axisV.x)||!std::isfinite(frame.axisV.y))return Error(ErrorCode::ParseError,"Invalid TLC frame");
                     if(auto value=node->Attribute("BoundingBox")){core::Vec2 a,b;std::istringstream bounds(value);if(!(bounds>>a.x>>a.y>>b.x>>b.y)||!a.finite()||!b.finite())return Error(ErrorCode::ParseError,"Invalid TLC bounds");frame.centre=(a+b)*.5;}
                     double diameter=node->DoubleAttribute("MoleculeStudioDotSize",4.);if(!std::isfinite(diameter)||diameter<1||diameter>16)return Error(ErrorCode::ParseError,"Invalid TLC spot size");figureDiameters.push_back(diameter);figureRf.push_back(node->IntAttribute("MoleculeStudioShowRf",0)!=0);
-                    figures.push_back({figure,frame});parent->DeleteChild(node);
+                    if(node->Attribute("MoleculeStudioLocked","yes"))lockedFigures.insert(figures.size());figures.push_back({figure,frame});parent->DeleteChild(node);
                 }else if(auto params=node->Attribute("MoleculeStudioTable")){bool ok=false;auto data=graphics::decodeTableParams(params,&ok);if(!ok)return Error(ErrorCode::ParseError,"Invalid table metadata");
                     if(auto bb=node->Attribute("BoundingBox")){std::istringstream b(bb);if(!(b>>data.grid.frame.min.x>>data.grid.frame.min.y>>data.grid.frame.max.x>>data.grid.frame.max.y))return Error(ErrorCode::ParseError,"Invalid table frame");}
-                    tables.push_back({data,node->Attribute("MoleculeStudioStyle")?node->Attribute("MoleculeStudioStyle"):"grid"});parent->DeleteChild(node);
+                    if(node->Attribute("MoleculeStudioLocked","yes"))lockedTables.insert(tables.size());tables.push_back({data,node->Attribute("MoleculeStudioStyle")?node->Attribute("MoleculeStudioStyle"):"grid"});parent->DeleteChild(node);
                 }else{auto e=scan(node);if(!e.ok())return e;}node=next;
             }return Error();};
         auto e=scan(tableXml.RootElement());if(!e.ok())return e;
@@ -2111,12 +2117,16 @@ core::Error readCdxml(const std::string& inputBytes, core::Document& document,
             for(auto& cell:data.cells)if(cell.kind==graphics::CellKind::Text){auto found=textIds.find(int(cell.text));if(found==textIds.end())return Error(ErrorCode::ParseError,"Table cell text reference is missing");cell.text=found->second;scratch.texts().mutableGet(cell.text)->role=core::TextRole::TableCell;}
             core::ObjectId id;auto e=graphics::createTable(scratch,data.grid,&id);if(!e.ok())return e;e=graphics::writeTable(scratch,id,data);if(!e.ok())return e;
             scratch.extensions(core::ObjectRef(core::ObjectKind::Table,id)).set("studio.table.style",table.second);
+            if(lockedTables.count(size_t(&table-tables.data()))){
+                scratch.extensions({core::ObjectKind::Table,id}).set("pst.attr.MoleculeStudioLocked","yes");
+                for(auto cell:scratch.tables().alive(id)->cells)if(scratch.texts().alive(cell))scratch.extensions({core::ObjectKind::Text,cell}).set("pst.attr.MoleculeStudioLocked","yes");
+            }
         }
     }
     if(!figures.empty()){
         std::map<int,core::ObjectId> textIds;for(const auto& text:scratch.texts().records())if(text.isAlive())textIds[text.sourceId]=text.id;
         size_t figureIndex=0;for(auto& item:figures){for(auto& anchor:item.first.annotations)if(anchor.textId!=core::kInvalidObjectId){auto found=textIds.find(int(anchor.textId));if(found==textIds.end())return Error(ErrorCode::ParseError,"TLC annotation reference is missing");anchor.textId=found->second;}
-            core::ObjectId id;auto e=experimental::addFigure(scratch,item.first,item.second,scratch.defaultLineWidth(),&id);if(!e.ok())return e;scratch.extensions(experimental::figureRef(id)).set("studio.tlc.spotDiameter",std::to_string(figureDiameters[figureIndex]));scratch.extensions(experimental::figureRef(id)).set("studio.tlc.showRf",figureRf[figureIndex++]?"1":"0");
+            core::ObjectId id;auto e=experimental::addFigure(scratch,item.first,item.second,scratch.defaultLineWidth(),&id);if(!e.ok())return e;if(lockedFigures.count(figureIndex))scratch.extensions(experimental::figureRef(id)).set("pst.attr.MoleculeStudioLocked","yes");scratch.extensions(experimental::figureRef(id)).set("studio.tlc.spotDiameter",std::to_string(figureDiameters[figureIndex]));scratch.extensions(experimental::figureRef(id)).set("studio.tlc.showRf",figureRf[figureIndex++]?"1":"0");
         }
     }
     resolveProjectionGroups(input,scratch);

@@ -1,3 +1,4 @@
+#include "atom_label_runs.hpp"
 #include "persistence_internal.hpp"
 
 #include <cmath>
@@ -187,7 +188,7 @@ static void appendAtomSignature(const core::Document& document, const core::Atom
     out->push_back('\x1f');
     out->append(document.atomLabel(atom.id));
     out->push_back('\x1f');
-    const std::vector<core::TextRun>& runs = document.runs(atom.id);
+    const std::vector<core::TextRun>& runs = studioatom::runs(document,atom.id);
     for (size_t i = 0; i < runs.size(); ++i) {
         out->append(runs[i].utf8);
         out->push_back('\x1e');

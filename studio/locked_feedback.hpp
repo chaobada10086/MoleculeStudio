@@ -30,9 +30,9 @@
             if(!lockBadge)return;SetLayeredWindowAttributes(lockBadge,RGB(255,0,255),0,LWA_COLORKEY);}
         positionLockBadge(lockBadge,int(24*scale));SetTimer(lockBadge,1,750,nullptr);SetTimer(lockBadge,2,32,nullptr);
     }
-    void lockedMoveFeedback(){status="请先解锁选中的结构";lockDragWithBadge=lockWarningHidden();if(lockDragWithBadge)showLockBadge();invalidate(false);}
+    void lockedMoveFeedback(){status="请先解锁选中的对象";lockDragWithBadge=lockWarningHidden();if(lockDragWithBadge)showLockBadge();invalidate(false);}
     void lockedDeleteFeedback(){
-        const wchar_t* warning=L"有被锁定的结构，请解锁之后再删除";
+        const wchar_t* warning=L"有被锁定的对象，请解锁之后再删除";
         status=U(warning);ribbonCompact=false;ribbonVisible=true;switchTab(0);
         if(modelPanel.hwnd&&std::none_of(groups.begin(),groups.end(),[](const Group& g){return g.name=="画布";}))
             groups.push_back(Group{"画布",{Button("unlockSelection0","解锁","unlock","@unlockSelection")},{}});

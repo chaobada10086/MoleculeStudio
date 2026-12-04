@@ -1,3 +1,4 @@
+#include "atom_label_runs.hpp"
 #include "persistence.hpp"
 #include "persistence_internal.hpp"
 
@@ -305,7 +306,7 @@ void emitAtom(Writer& writer, const core::AtomRecord& atom) {
     replayPreservedAttributes(out, document, ObjectRef(ObjectKind::Atom, atom.id));
 
     const std::string& label = document.atomLabel(atom.id);
-    const std::vector<core::TextRun>& runs = document.runs(atom.id);
+    const std::vector<core::TextRun>& runs = studioatom::runs(document,atom.id);
     if (label.empty() && runs.empty()) { out << "/>"; return; }
     out << "><t>";
     if (runs.empty()) {
@@ -565,7 +566,7 @@ Error writeDocument(Writer& writer) {
     }
     for (size_t i = 0; i < atoms.size(); ++i) {
         if (!atoms[i].isAlive()) continue;
-        const std::vector<core::TextRun>& runs = document.runs(atoms[i].id);
+        const std::vector<core::TextRun>& runs = studioatom::runs(document,atoms[i].id);
         for (size_t k = 0; k < runs.size(); ++k) writer.fontFor(runs[k].fontName);
     }
 

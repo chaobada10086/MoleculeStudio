@@ -465,12 +465,11 @@ void DocumentSession::buildChangeSet(ChangeSet* out, size_t* maxRunLength) const
     buildRuns(groupIds, doc.groups(), baseline_.groups,
               &reverse.groupsAfter, &forward.groupsAfter, &localMax);
 
-    // Labels and styled runs must follow atom insertion/deletion too.
+    // Atom labels follow atom insertion and deletion; caption runs follow text IDs.
     for(auto id:atomIds){
         auto it=baseline_.atomLabels.find(id);std::string was=it==baseline_.atomLabels.end()?std::string():it->second;
         std::string now=doc.atomLabel(id);if(was!=now){ExtensionPatch patch;patch.ref=ObjectRef(ObjectKind::Atom,id);patch.beforePresent=patch.afterPresent=true;patch.before.set("studio.history.atom-label",was);patch.after.set("studio.history.atom-label",now);out->extensions.push_back(patch);}
     }
-    textIds.insert(textIds.end(),atomIds.begin(),atomIds.end());
     // Styled text runs are diffed per object id, in both directions.
     {
         std::vector<ObjectId> runIds(textIds);

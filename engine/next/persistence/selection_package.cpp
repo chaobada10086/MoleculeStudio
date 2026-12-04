@@ -172,7 +172,6 @@ Error copyAtom(const core::Document& source, core::Document& scratch, core::Obje
     Error added = scratch.addAtomRecord(copy, out);
     if (!added.ok()) return added;
     scratch.setAtomLabelQuiet(*out, source.atomLabel(id));
-    scratch.setRunsQuiet(*out, source.runs(id));
     return Error::success();
 }
 
@@ -265,7 +264,7 @@ Error encodeSelectionPackage(const core::Document& document,
         const core::ExtensionBag& bag = document.extensions(ref);
         const std::vector<core::ExtensionEntry>& entries = bag.entries();
         for (size_t k = 0; k < entries.size(); ++k) {
-            if (!core::isPersistentExtensionKey(entries[k].key) && entries[k].key != "pst.attr.MoleculeStudioRole" && entries[k].key != "pst.attr.MoleculeStudioLonePairs") continue;
+            if (!core::isPersistentExtensionKey(entries[k].key) && entries[k].key != "studio.atom.runs" && entries[k].key != "pst.attr.MoleculeStudioLocked" && entries[k].key != "pst.attr.MoleculeStudioRole" && entries[k].key != "pst.attr.MoleculeStudioLonePairs") continue;
             scratch.extensions(ObjectRef(ref.kind, newId))
                 .set(entries[k].key, entries[k].value, entries[k].sourceId);
         }
@@ -297,7 +296,7 @@ Error encodeSelectionPackage(const core::Document& document,
         const core::ExtensionBag& bag = document.extensions(ref);
         const std::vector<core::ExtensionEntry>& entries = bag.entries();
         for (size_t k = 0; k < entries.size(); ++k) {
-            if (!core::isPersistentExtensionKey(entries[k].key) && entries[k].key != "pst.attr.MoleculeStudioRole" && entries[k].key != "pst.attr.MoleculeStudioLonePairs") continue;
+            if (!core::isPersistentExtensionKey(entries[k].key) && entries[k].key != "studio.atom.runs" && entries[k].key != "pst.attr.MoleculeStudioLocked" && entries[k].key != "pst.attr.MoleculeStudioRole" && entries[k].key != "pst.attr.MoleculeStudioLonePairs") continue;
             scratch.extensions(ObjectRef(ObjectKind::Bond, newId))
                 .set(entries[k].key, entries[k].value, entries[k].sourceId);
         }
@@ -491,7 +490,6 @@ Error remapForPaste(const core::Document& incoming, core::Document& target,
         Error added = target.addAtomRecord(copy, &newId);
         if (!added.ok()) { transaction.abort(); return added; }
         target.setAtomLabelQuiet(newId, incoming.atomLabel(inAtoms[i].id));
-        target.setRunsQuiet(newId, incoming.runs(inAtoms[i].id));
         atomMap[inAtoms[i].id] = newId;
         local.atoms[inAtoms[i].id] = newId;
 
@@ -500,7 +498,7 @@ Error remapForPaste(const core::Document& incoming, core::Document& target,
             core::ObjectRef(ObjectKind::Atom, inAtoms[i].id));
         const std::vector<core::ExtensionEntry>& entries = bag.entries();
         for (size_t k = 0; k < entries.size(); ++k) {
-            if (!core::isPersistentExtensionKey(entries[k].key) && entries[k].key != "pst.attr.MoleculeStudioRole" && entries[k].key != "pst.attr.MoleculeStudioLonePairs") continue;
+            if (!core::isPersistentExtensionKey(entries[k].key) && entries[k].key != "studio.atom.runs" && entries[k].key != "pst.attr.MoleculeStudioLocked" && entries[k].key != "pst.attr.MoleculeStudioRole" && entries[k].key != "pst.attr.MoleculeStudioLonePairs") continue;
             target.extensions(core::ObjectRef(ObjectKind::Atom, newId))
                 .set(entries[k].key, entries[k].value,
                      originalSourceId != copy.sourceId ? copy.sourceId : entries[k].sourceId);

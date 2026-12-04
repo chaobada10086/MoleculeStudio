@@ -294,16 +294,8 @@ Error ChangeSet::apply(Document& document, bool after) {
     writeRunsResized(patch.groupsAfter, document.groups().mutableRecords(),
                      patch.groupsSize);
 
-    for (size_t i = 0; i < patch.textRunsAfter.size(); ++i) {
-        const RecordRun<TextRun>& run = patch.textRunsAfter[i];
-        for (size_t k = 0; k < run.records.size(); ++k) {
-            const ObjectId id = static_cast<ObjectId>(run.offset) +
-                                static_cast<ObjectId>(k);
-            std::vector<TextRun> slice;
-            slice.push_back(run.records[k]);
-            document.setRunsQuiet(id, slice);
-        }
-    }
+    for (const auto& run : patch.textRunsAfter)
+        document.setRunsQuiet(run.offset, run.records);
     if (defaults.present)
         document.setDefaultsQuiet(after ? defaults.after : defaults.before);
 

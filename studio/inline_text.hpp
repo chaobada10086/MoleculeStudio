@@ -130,6 +130,9 @@ struct InlineTextEditor {
     }
     bool manualCase=false;
     void begin(ObjectId t,ObjectId a,Vec2 p,bool atEnd=true,double wrap=0){
+        if(t!=kInvalidObjectId&&static_cast<const Document&>(session->doc).extensions({ObjectKind::Text,t}).findValue("pst.attr.MoleculeStudioLocked")){
+            session->status="请先解锁选中的文字";return;
+        }
         alternateView=nullptr;
         if(active&&!finish(true).ok())return;
         manualCase=false;ImmAssociateContextEx(canvas,nullptr,IACE_DEFAULT);session->cancel();resizing=false;text=t;atom=a;anchor=p;widthLimit=a==kInvalidObjectId?wrap:0;

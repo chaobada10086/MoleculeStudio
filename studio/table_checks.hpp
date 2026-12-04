@@ -67,6 +67,22 @@ void App::tableCheck(const std::string& dir){
     auto id=insertTable(3,3,true);require(id!=kInvalidObjectId,"create editable three-line table");auto empty=s.doc.digest();
     require(tableEditor.paste(L"序号\t条件\t产率\n1\t乙醇\t95%\n2\t水\t88%"),"paste tabular data");auto populated=s.doc.digest();require(s.undo().ok()&&s.doc.digest()==empty,"paste single-step undo");require(s.undo(true).ok()&&s.doc.digest()==populated,"paste exact redo");
     auto read=[&](){TableData d;bool used=false;require(readTable(s.doc,id,&d,&used).ok(),"read native table");return d;};auto text=[&](uint32_t r,uint32_t c){std::string value;require(cellText(s.doc,id,r,c,&value,nullptr).ok(),"read cell text");return value;};
+    {
+        ObjectRef table(ObjectKind::Table,id);
+        s.selected={table};execute(Button("","","","@lockSelection"));
+        auto locked=s.doc.digest();auto cursor=s.history.cursor();
+        require(!s.move({table},Vec2(2,3)).ok(),"locked table move");
+        require(!s.submit(commands::deleteObjects({table}),"delete").ok(),"locked table delete");
+        auto cell=read().at(0,0)->text;
+        require(!s.submit(Command("replace cell",kInvalidateSemantics,[cell](CommandContext& c){
+            c.document.setTextRuns(cell,{TextRun()});return CommandResult::success();
+        }),"replace cell").ok(),"locked cell text edit");
+        require(s.doc.digest()==locked&&s.history.cursor()==cursor,"blocked table edits preserve history");
+        require(s.save(dir+"/locked-table.cdxml",true).ok(),"export locked table");
+        Session loaded;require(loaded.open(dir+"/locked-table.cdxml").ok(),"reopen locked table");
+        require(loaded.doc.extensions({ObjectKind::Table,0}).findValue("pst.attr.MoleculeStudioLocked")!=nullptr,"table lock survives CDXML");
+        s.selected={table};execute(Button("","","","@unlockSelection"));
+    }
     auto data=read();auto lines=tableSegments(s.doc,id,data);require(lines.size()==3,"three-line table has exactly three strokes");for(auto line:lines)require(line.a.y==line.b.y,"three-line table has no vertical strokes");require(lines[0].width==1.2&&lines[1].width==.6&&lines[2].width==1.2,"top and bottom thicker than header separator");
     tableEditor.r0=tableEditor.r1=0;tableEditor.c0=tableEditor.c1=0;tableEditor.apply("rowAbove");require(read().grid.rows()==4&&text(1,0)=="序号"&&text(2,1)=="乙醇","insert before first row preserves all cells");require(s.undo().ok()&&s.doc.digest()==populated,"insert row undo");
     tableEditor.apply("colLeft");require(read().grid.columns()==4&&text(0,1)=="序号"&&text(1,2)=="乙醇","insert first column preserves text");tableEditor.apply("deleteCols");require(read().grid.columns()==3&&text(1,1)=="乙醇","delete column and restore indexing");

@@ -86,12 +86,35 @@ class OfflineInstall : Form {
         dynamic link=shell.CreateShortcut(path);
         link.TargetPath=Path.Combine(root,"MoleculeStudio.exe"); link.WorkingDirectory=root; link.IconLocation=link.TargetPath+",0"; link.Save();
     }
+    // A unified release carries its Core ZIP after the PE image. ZIP offsets
+    // are written relative to the entire executable, so the normal extractor
+    // also validates embedded files against the release manifest.
+    static string EmbeddedCoreVersion(string path) {
+        try {
+            using(var zip=ZipFile.OpenRead(path)) {
+                var manifest=zip.GetEntry("MoleculeStudio/MANIFEST-Core.json");
+                if(manifest==null)return null;
+                using(var reader=new StreamReader(manifest.Open())) {
+                    Version version;
+                    return Version.TryParse((string)ReadJson(reader.ReadToEnd())["version"],out version)?version.ToString():null;
+                }
+            }
+        } catch(InvalidDataException) { return null; }
+    }
     OfflineInstall() {
         Text="MoleculeStudio · 离线安装（支持长路径）"; Width=610; Height=440;
         Font=new System.Drawing.Font("Microsoft YaHei UI",10); StartPosition=FormStartPosition.CenterScreen;
         Controls.Add(new Label {Left=24,Top=25,Width=550,Text="安装位置（完整程序目录，可直接修改）"});
         destination.Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MoleculeStudio-20261106");
         Controls.AddRange(new Control[]{destination,ai,ocsr,shortcut,install,progress,progressText,status});
+        string embeddedPath=Application.ExecutablePath;
+        string embeddedVersion=EmbeddedCoreVersion(embeddedPath);
+        if(embeddedVersion!=null) {
+            Text="MoleculeStudio "+embeddedVersion+" · 离线安装";
+            destination.Text=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","MoleculeStudio-"+embeddedVersion);
+            ai.Visible=ocsr.Visible=false;
+            status.Text="安装包已包含程序和运行环境。请选择新的空文件夹。";
+        }
         FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
         install.Click+=async(s,e)=> {
             string root;
@@ -100,6 +123,19 @@ class OfflineInstall : Form {
             busy=true;install.Enabled=destination.Enabled=ai.Enabled=ocsr.Enabled=shortcut.Enabled=false;
             try {
                 await Task.Run(()=> {
+                    if(embeddedVersion!=null) {
+                        int entries;
+                        using(var zip=ZipFile.OpenRead(embeddedPath))entries=zip.Entries.Count;
+                        int done=0;var elapsed=Stopwatch.StartNew();
+                        Extract(embeddedPath,root,()=>{
+                            ++done;
+                            if(elapsed.ElapsedMilliseconds>=100||done==entries){
+                                Report("正在安装并校验文件",String.Format("{0:N0} / {1:N0}",done,entries),done,entries);
+                                elapsed.Restart();
+                            }
+                        });
+                        return;
+                    }
                     var json=new JavaScriptSerializer().DeserializeObject(File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"RELEASE_CHECKSUMS.json"))) as object[];
                     var packages=new List<KeyValuePair<string,string>>();
                     foreach(string kind in new[]{"Core","AI","OCSR"}) {

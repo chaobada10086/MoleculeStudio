@@ -883,7 +883,7 @@ bool emitPreservedIfUnchanged(Writer& writer, const ObjectRef& ref,
     if(writer.document.extensions(ref).findValue("studio.text.rotation.edited"))return regenerate();
     if (!bytes || bytes->empty()) return false;
     if (!objectUnchanged(writer.document, ref, currentSignature)) return regenerate();
-    const auto& appearance=writer.document.extensions(ref);if(appearance.findValue("studio.color.override")||appearance.findValue("studio.text.colors.edited")||appearance.findValue("studio.graphics.width")){tinyxml2::XMLDocument raw;if(raw.Parse(bytes->c_str())==tinyxml2::XML_SUCCESS&&raw.RootElement()&&raw.RootElement()->Attribute("id"))writer.fileId[ref]=raw.RootElement()->IntAttribute("id");}
+    const auto& appearance=writer.document.extensions(ref);if(appearance.findValue("pst.attr.MoleculeStudioLocked")||bytes->find("MoleculeStudioLocked")!=std::string::npos||appearance.findValue("studio.color.override")||appearance.findValue("studio.text.colors.edited")||appearance.findValue("studio.graphics.width")){tinyxml2::XMLDocument raw;if(raw.Parse(bytes->c_str())==tinyxml2::XML_SUCCESS&&raw.RootElement()&&raw.RootElement()->Attribute("id"))writer.fileId[ref]=raw.RootElement()->IntAttribute("id");}
     writer.out << *bytes;
     if (writer.fidelity) ++writer.fidelity->objectsFromSource;
     return true;
@@ -1433,10 +1433,10 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
     bool needed=false;
     for(const auto& entry:objects){const auto& bag=writer.document.extensions(entry.first);
         if(bag.findValue("user.t13.query.atommap")||bag.findValue("user.t13.query.freesite")||bag.findValue(templates_queries::kKeyAltGroupDef)||bag.findValue(templates_queries::kKeyStereoFlagData))needed=true;
-        if(bag.findValue("studio.gradient")||entry.first.kind==ObjectKind::Path||experimental::isFigureObject(writer.document,entry.first)||bag.findValue("studio.color.override")||bag.findValue("studio.color")||bag.findValue("studio.text.colors")||bag.findValue("studio.graphics.width"))needed=true;
+        if(bag.findValue("pst.attr.MoleculeStudioLocked")||bag.findValue("studio.gradient")||entry.first.kind==ObjectKind::Path||experimental::isFigureObject(writer.document,entry.first)||bag.findValue("studio.color.override")||bag.findValue("studio.color")||bag.findValue("studio.text.colors")||bag.findValue("studio.graphics.width"))needed=true;
         if(auto tags=bag.findValue("studio.atom.tags"))if(tags->find("MoleculeStudio.NMR.")!=std::string::npos)needed=true;
     }
-    if(!needed)return source;
+    if(!needed && source.find("MoleculeStudioLocked")==std::string::npos)return source;
     tinyxml2::XMLDocument xml;if(xml.Parse(source.c_str())!=tinyxml2::XML_SUCCESS)return source;
     auto root=xml.RootElement();std::map<int,XMLElement*> nodes;
     std::set<int> replaced;
@@ -1474,6 +1474,7 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
         for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())colorFigures(c);
     };colorFigures(root);
     for(const auto& entry:objects){auto found=nodes.find(entry.second);if(found==nodes.end())continue;auto e=found->second;auto ref=entry.first;const auto& bag=writer.document.extensions(ref);
+        if(bag.findValue("pst.attr.MoleculeStudioLocked"))e->SetAttribute("MoleculeStudioLocked","yes");else e->DeleteAttribute("MoleculeStudioLocked");
         if(ref.kind==ObjectKind::Atom){
             if(auto v=bag.findValue("user.t13.query.atommap"))e->SetAttribute("MoleculeStudioAtomMap",v->c_str());
             if(auto v=bag.findValue("user.t13.query.freesite"))e->SetAttribute("MoleculeStudioFreeSites",v->c_str());

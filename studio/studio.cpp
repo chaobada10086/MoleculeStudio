@@ -743,7 +743,7 @@ void cdxmlColorCheck(const std::string& dir);
         else if(b.cmd.compare(0,15,"chooseArrowTool")==0||b.cmd=="@arrows")description="拖动绘制箭头。";
         else if(b.cmd.compare(0,14,"chooseBondTool")==0||b.cmd.compare(0,23,"chooseMultipleBondsTool")==0)description="点击原子延伸化学键，拖动指定方向。";
         else if(b.cmd=="chooseEdittingTool_Text")description="点击空白处输入文字，点击原子编辑标签。";
-        else if(b.cmd=="@lockSelection")description="固定选中原子的位置并防止删除。";
+        else if(b.cmd=="@lockSelection")description="固定选中的结构、表格、文字、图片等画布对象并防止删除。";
         else if(b.cmd=="@unlockSelection")description="恢复所选原子的移动与删除。";
         else if(b.cmd=="@allene")description="点击画布插入 C=C=C，或点击碳原子从该处接出。";
         else if(b.cmd=="chooseSelectionTool_Lasso")description="套索：在框选工具下按住 Alt 临时切换，松开恢复框选。";
@@ -782,7 +782,7 @@ void cdxmlColorCheck(const std::string& dir);
         if(activeArrow){arrowPreset=activeArrow->family==arrows::ArrowFamily::Arc&&activeArrow->presetId!=49&&activeArrow->presetId!=57?58:activeArrow->presetId;syncArrowSurfaces();}
         for(auto& gr:templateGroups)for(auto& b:gr.items)if(b.cmd=="@addCustomTemplate")b.enabled=!s.selected.empty();
         updateInfo();syncTextControls();touched();
-        std::string title="Molecule Studio 1.1.2.0  ·  "+fileName+(s.dirty?" *":"");
+        std::string title="Molecule Studio 1.1.3.0  ·  "+fileName+(s.dirty?" *":"");
         if(title!=lastTitle){lastTitle=title;studio_i18n::setWindowText(h,W(title).c_str());if(host)notifyTitleChanged();}
         std::ostringstream key;key<<s.graphicsWidth<<'|'<<s.graphicsColor<<'|'<<ribbonTab<<'|'<<generationArrowStyle<<'|'<<title<<'|'<<s.activeIndex<<'|'<<info.valid<<'|'<<info.plain<<'|'<<info.mass<<'|'<<s.selected.empty()<<'|'<<shortcutContext()<<'|'<<shortcuts.generation<<'|'<<hover;
         if(key.str()!=lastChrome){lastChrome=key.str();RECT r={0,0,width,top};InvalidateRect(h,&r,FALSE);}
@@ -1961,15 +1961,19 @@ void App::execute(const Button& b){
         lockedMoveFeedback();return;
     }
     if(b.cmd=="@lockSelection"||b.cmd=="@unlockSelection"){
-        std::set<ObjectId> atoms;
-        for(auto ref:studioio::expanded(s.doc,s.selected)){
-            if(ref.kind==ObjectKind::Atom)atoms.insert(ref.id);
-            if(ref.kind==ObjectKind::Bond)if(auto bond=s.doc.bonds().alive(ref.id)){atoms.insert(bond->beginAtom);atoms.insert(bond->endAtom);}
+        auto objects=studioio::expanded(s.doc,s.selected);
+        // Bonds retain the established endpoint-lock semantics. Lock table
+        // captions as well: cell editing addresses the text record directly.
+        auto members=objects;
+        for(auto ref:members){
+            if(ref.kind==ObjectKind::Bond)objects.erase(ref);
+            if(ref.kind==ObjectKind::Table)if(auto table=s.doc.tables().alive(ref.id))
+                for(auto id:table->cells)if(s.doc.texts().alive(id))objects.insert({ObjectKind::Text,id});
         }
-        if(atoms.empty()){status="请先选择原子或化学键";invalidate();return;}
+        if(objects.empty()){status="请先选择要锁定或解锁的对象";invalidate();return;}
         bool lock=b.cmd=="@lockSelection";auto label=lock?"锁定":"解锁";
-        error(s.submit(Command(label,kInvalidateSemantics,[atoms,lock](CommandContext& c){
-            for(auto id:atoms){ObjectRef ref(ObjectKind::Atom,id);c.document.noteTouchedExtensions(ref,false);auto& bag=c.document.extensions(ref);
+        error(s.submit(Command(label,kInvalidateSemantics,[objects,lock](CommandContext& c){
+            for(auto ref:objects){c.document.noteTouchedExtensions(ref,false);auto& bag=c.document.extensions(ref);
                 if(lock)bag.set("pst.attr.MoleculeStudioLocked","yes");else bag.erase("pst.attr.MoleculeStudioLocked");}
             return CommandResult::success();}),label));invalidate();return;
     }
@@ -3842,7 +3846,7 @@ static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,b
     a.enableBondHabits();
     a.tabChild=true;
     a.quitOnDestroy=false;
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.2.0",WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.3.0",WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
     if(!h){delete ap;return nullptr;}
     a.scale=GetDpiForWindow(h)/96.f;
     DragAcceptFiles(h,TRUE);
@@ -4231,7 +4235,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
         return code;
     }
     g_currentApp=&a;
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.2.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.3.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
     a.scale=(a.testing||shotMode||perfMode)?1.f:GetDpiForWindow(h)/96.f;{UINT dpi=GetDpiForWindow(h);olepreview::previewDpi()=dpi?dpi:96;}
     SetWindowPos(h,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);
     studio_i18n::createWindowEx(0,L"MoleculeStudioCanvas",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,100,100,h,0,inst,&a);

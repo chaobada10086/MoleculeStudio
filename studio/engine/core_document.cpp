@@ -507,7 +507,6 @@ Error Document::removeAtom(ObjectId id) {
     }
     atoms_.kill(id);
     atomLabels_.erase(id);
-    runs_.erase(id);
     std::map<ObjectRef, ExtensionBag>::iterator it =
         objectExtensions_.find(ObjectRef(ObjectKind::Atom, id));
     if (it != objectExtensions_.end()) {
@@ -521,6 +520,7 @@ Error Document::removeAtom(ObjectId id) {
 }
 
 Error Document::removeObject(const ObjectRef& ref) {
+    if(static_cast<const Document&>(*this).extensions(ref).findValue("pst.attr.MoleculeStudioLocked"))return Error(ErrorCode::Locked,"请先解锁选中的对象");
     switch (ref.kind) {
     case ObjectKind::Atom:
         return removeAtom(ref.id);
@@ -531,6 +531,7 @@ Error Document::removeObject(const ObjectRef& ref) {
         if (!record) return Error(ErrorCode::OutOfRange, "Text id is out of range");
         if (!record->isAlive()) return Error(ErrorCode::NotAlive, "Text is already deleted");
         texts_.kill(ref.id);
+        runs_.erase(ref.id);
         noteTouchedText(ref.id);
         noteTouchedStructure();
         bumpStructure();
@@ -539,7 +540,11 @@ Error Document::removeObject(const ObjectRef& ref) {
     case ObjectKind::Path:
         if(!paths_.alive(ref.id))return Error(ErrorCode::NotAlive);paths_.kill(ref.id);noteTouchedPath(ref.id);break;
     case ObjectKind::Table: {
-        auto t=tables_.alive(ref.id);if(!t)return Error(ErrorCode::NotAlive);auto cells=t->cells;for(auto id:cells)if(texts_.alive(id))removeObject(ObjectRef(ObjectKind::Text,id));tables_.kill(ref.id);noteTouchedTable(ref.id);break;}
+        auto t=tables_.alive(ref.id);if(!t)return Error(ErrorCode::NotAlive);auto cells=t->cells;
+        std::vector<ObjectRef> contents;for(auto id:cells)if(texts_.alive(id))contents.emplace_back(ObjectKind::Text,id);
+        if(studio_lock::lockedTargets(*this,contents,false))return Error(ErrorCode::Locked,"请先解锁选中的对象");
+        for(auto cell:contents)removeObject(cell);
+        tables_.kill(ref.id);noteTouchedTable(ref.id);break;}
     case ObjectKind::Group: {
         auto g=groups_.alive(ref.id);if(!g)return Error(ErrorCode::NotAlive);if(studio_lock::lockedTargets(*this,g->members,false))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");auto members=g->members;groups_.kill(ref.id);noteTouchedGroup(ref.id);for(auto m:members)removeObject(m);break;}
     case ObjectKind::Arrow:case ObjectKind::Bracket:case ObjectKind::Orbital:case ObjectKind::Symbol:case ObjectKind::BioShape: {

@@ -27,6 +27,11 @@ void App::clipboardCheck(const std::string& dir){
     clipboard_image::Stream stream;require(SUCCEEDED(CreateStreamOnHGlobal(nullptr,TRUE,&stream.value)),"PNG stream");require(sample.Save(stream.value,&png,nullptr)==Ok,"encode clipboard PNG");HGLOBAL memory=nullptr;GetHGlobalFromStream(stream.value,&memory);STATSTG stat={};stream.value->Stat(&stat,STATFLAG_NONAME);auto p=GlobalLock(memory);put(RegisterClipboardFormatW(L"PNG"),p,size_t(stat.cbSize.QuadPart));GlobalUnlock(memory);
     // A browser may publish a URL beside the picture: paste the picture.
     require(clipboard_image::openClipboard(canvas),"open mixed clipboard");const wchar_t url[]=L"https://example.invalid/image.png";studioio::put(CF_UNICODETEXT,url,sizeof(url));CloseClipboard();pasteCheck("PNG takes priority over its URL");
+    s.selected=s.all();execute(Button("","","","@lockSelection"));
+    require(!s.move(s.selected,Vec2(5,5)).ok(),"locked pasted image cannot move");
+    require(s.save(dir+"/locked-image.cdxml",true).ok(),"export locked image");
+    {Session opened;require(opened.open(dir+"/locked-image.cdxml").ok()&&opened.all().size()==1&&studio_lock::lockedTargets(opened.doc,opened.all(),true),"locked image reopens locked");}
+    s.selected=s.all();execute(Button("","","","@unlockSelection"));
     auto refs=s.all();auto oldBounds=studioio::selectionBounds(s);auto beforeMove=s.doc.digest();require(s.move(refs,Vec2(32,18)).ok(),"move pasted image");s.selected=refs;auto bounds=studioio::selectionBounds(s);require(std::abs(bounds.min.x-oldBounds.min.x-32)<.01&&std::abs(bounds.min.y-oldBounds.min.y-18)<.01,"image movement matches gesture");auto moved=s.doc.digest();require(shortcut('Z',kModControl)&&s.doc.digest()==beforeMove,"undo move");require(shortcut('Y',kModControl)&&s.doc.digest()==moved,"redo move");
     auto matrix=selection::Affine2::scaling((bounds.min+bounds.max)*.5,1.4,1.4);
     require(s.submit(Command("图片缩放",kInvalidateGeometry,[refs,matrix](CommandContext& c){selection::transformObjects(c.document,refs,matrix,selection::TransformOptions());return CommandResult::success();}),"图片缩放").ok(),"resize pasted image");

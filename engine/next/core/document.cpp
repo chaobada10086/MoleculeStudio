@@ -478,7 +478,6 @@ Error Document::removeAtom(ObjectId id) {
     }
     atoms_.kill(id);
     atomLabels_.erase(id);
-    runs_.erase(id);
     std::map<ObjectRef, ExtensionBag>::iterator it =
         objectExtensions_.find(ObjectRef(ObjectKind::Atom, id));
     if (it != objectExtensions_.end()) {
@@ -502,6 +501,7 @@ Error Document::removeObject(const ObjectRef& ref) {
         if (!record) return Error(ErrorCode::OutOfRange, "Text id is out of range");
         if (!record->isAlive()) return Error(ErrorCode::NotAlive, "Text is already deleted");
         texts_.kill(ref.id);
+        runs_.erase(ref.id);
         noteTouchedText(ref.id);
         noteTouchedStructure();
         bumpStructure();

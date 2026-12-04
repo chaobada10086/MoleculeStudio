@@ -1,3 +1,4 @@
+#include "atom_label_runs.hpp"
 #include "persistence.hpp"
 #include "persistence_internal.hpp"
 
@@ -721,7 +722,7 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
         std::string label;
         for (size_t i = 0; i < piece.runs.size(); ++i) label += piece.runs[i].utf8;
         ctx.document.setAtomLabelQuiet(id, label);
-        ctx.document.setRunsQuiet(id, piece.runs);
+        studioatom::set(ctx.document,id,piece.runs);
         if (!labelRegion.bytes.empty()) {
             std::ostringstream key;
             key << "pst.label.src." << id;

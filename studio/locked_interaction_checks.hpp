@@ -58,5 +58,23 @@ static void checkLockedInteractions(App& app,const std::string& dir){
     SendMessageW(app.canvas,WM_LBUTTONUP,0,point(Vec2(38,23)));unchanged();require(s.selected.empty(),"eraser marquee preserves empty selection");
     s.selected={locked,free};app.execute(Button("","","","@unlockSelection"));app.execute(Button("","","","@delete"));
     require(!s.doc.atoms().alive(a)&&!s.doc.atoms().alive(c),"unlocked selection deletes normally");
+    // Atoms and standalone texts occupy independent ID spaces. Deleting from
+    // either one must preserve the other, including rich runs through undo/redo.
+    s.cancel();s.doc=Document();ObjectId atom,caption;
+    s.doc.addAtom(Vec2(),6,&atom);s.doc.addText(Vec2(20,30),14,"caption",&caption);
+    require(atom==caption,"distinct object types share fixture ID");
+    auto runs=s.doc.runs(caption);runs[0].fontName="Arial";runs[0].flags=1;
+    auto extra=runs[0];extra.utf8=" 正文";extra.flags=2;runs.push_back(extra);
+    s.doc.setRuns(caption,runs);s.refresh();
+    auto text=ObjectRef(ObjectKind::Text,caption);
+    s.selected={{ObjectKind::Atom,atom}};app.execute(Button("","","","@delete"));
+    require(!s.doc.atoms().alive(atom)&&s.doc.runs(caption)==runs,"structure deletion preserves rich caption");
+    require(s.undo().ok()&&s.doc.atoms().alive(atom)&&s.doc.runs(caption)==runs,"undo structure deletion");
+    require(s.undo(true).ok()&&!s.doc.atoms().alive(atom)&&s.doc.runs(caption)==runs,"redo structure deletion");
+    s.selected={text};app.execute(Button("","","","@lockSelection"));
+    require(!s.move({text},Vec2(1,0)).ok(),"locked text cannot move");
+    require(!s.submit(commands::deleteObjects({text}),"delete").ok(),"locked text cannot be deleted");
+    s.selected={text};app.execute(Button("","","","@unlockSelection"));app.execute(Button("","","","@delete"));
+    require(!s.doc.texts().alive(caption)&&s.undo().ok()&&s.doc.runs(caption)==runs,"undo text deletion restores every run");
     std::ofstream(dir+"/lock-interactions.txt")<<"PASS: native warning, persistent checkbox, two pulses, temporary lock badge, guarded deletion and cut, keyboard move, exact and mixed drag without preview, pan, zoom, eraser marquee, unlock.";
 }

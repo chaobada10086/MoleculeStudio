@@ -19,7 +19,7 @@ Error translateDocumentObjects(Document& d,const std::vector<ObjectRef>& refs,Ve
         return static_cast<const Document&>(d).extensions(ObjectRef(ObjectKind::Atom,id)).findValue("pst.attr.MoleculeStudioLocked")!=nullptr;
     };
     for(auto ref:expanded){
-        if(ref.kind==ObjectKind::Atom&&locked(ref.id))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");
+        if(static_cast<const Document&>(d).extensions(ref).findValue("pst.attr.MoleculeStudioLocked"))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");
         if(ref.kind==ObjectKind::Bond)if(auto b=d.bonds().alive(ref.id))if(locked(b->beginAtom)||locked(b->endAtom))return Error(ErrorCode::InvalidArgument,"请先解锁选中的结构");
     }
     std::vector<ObjectRef> base;
