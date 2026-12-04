@@ -1,6 +1,6 @@
 # MoleculeStudio AI 绘图工具（当前版）
 
-适配 MoleculeStudio 1.1.0.0，绘图增强插件 1.9.0，更新于 2026-12-04。
+适配 MoleculeStudio 1.1.2.0，绘图增强插件 1.9.0，更新于 2026-12-04。
 基础工具 43 个，插件工具 24 个，文件工具 12 个，合计 79 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
 
 ## 桌面助手、文件批绘与 MCP

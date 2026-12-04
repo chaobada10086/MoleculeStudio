@@ -73,6 +73,26 @@ inline ObjectId substitutionCarbon(const Document& doc,const ElectronMove& depar
     }
     return center;
 }
+// The two oxygen arrows identify the receiving and donating carbon centres
+// independently of the position of the migrating sigma arrow.
+inline bool exchangesCarbonyls(const Document& doc,ObjectId target,ObjectId stationary,const std::vector<ElectronMove>& moves){
+    bool opensCarbonyl=false,formsCarbonyl=false;
+    for(const auto& move:moves){
+        if(move.electronCount!=2)continue;
+        const bool opens=move.source.kind==ObjectKind::Bond&&move.target.kind==ObjectKind::Atom;
+        const bool forms=move.source.kind==ObjectKind::Atom&&move.target.kind==ObjectKind::Bond;
+        if(!opens&&!forms)continue;
+        const auto* co=doc.bonds().alive(opens?move.source.id:move.target.id);
+        auto oxygen=opens?move.target.id:move.source.id;
+        auto atom=doc.atoms().alive(oxygen);
+        if(!co||co->semantics!=BondSemantics::Normal||!atom||atom->element!=8)continue;
+        if(opens&&co->order==BondOrder::Double&&edge(co->beginAtom,co->endAtom)==edge(target,oxygen))
+            opensCarbonyl=true;
+        if(forms&&co->order==BondOrder::Single&&edge(co->beginAtom,co->endAtom)==edge(stationary,oxygen))
+            formsCarbonyl=true;
+    }
+    return opensCarbonyl&&formsCarbonyl;
+}
 inline ObjectId ringMigrationEndpoint(const Document& doc,const ElectronMove& shift,const std::vector<ElectronMove>& moves){
     if(shift.electronCount!=2||shift.source.kind!=ObjectKind::Bond||shift.target.kind!=ObjectKind::Atom)
         return kInvalidObjectId;
@@ -91,6 +111,7 @@ inline ObjectId ringMigrationEndpoint(const Document& doc,const ElectronMove& sh
     if(adjacentBegin==adjacentEnd)return kInvalidObjectId;
     const auto stationary=adjacentBegin?sigma->beginAtom:sigma->endAtom;
     const auto migrating=adjacentBegin?sigma->endAtom:sigma->beginAtom;
+    if(isCarbon(target)&&isCarbon(stationary)&&exchangesCarbonyls(doc,target,stationary,moves))return migrating;
     const auto& sem=doc.atoms().alive(migrating)->semantics;
     if(sem.charge||sem.radical||(!hetero&&sem.aromatic)||sem.nodeType!=uint8_t(NodeType::Element))return kInvalidObjectId;
     const bool losesPi=std::any_of(moves.begin(),moves.end(),[&](const ElectronMove& move){

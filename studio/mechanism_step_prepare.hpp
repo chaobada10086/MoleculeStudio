@@ -220,9 +220,17 @@ inline bool correctRingMigrationTarget(const Document& doc,std::vector<arrows::A
         };
         const auto lengthLimit=std::min(span(*source),span(*snapped))*.24;
         for(auto id:{snapped->beginAtom,snapped->endAtom}){
-            if(length(arrow.end-doc.atoms().alive(id)->position)>lengthLimit)continue;
             const ObjectRef candidate(ObjectKind::Atom,id);
-            if(mechanism::step_detail::ringMigrationEndpoint(doc,{arrow.electronSource,candidate},moves)==kInvalidObjectId)continue;
+            const auto migrating=mechanism::step_detail::ringMigrationEndpoint(doc,{arrow.electronSource,candidate},moves);
+            if(migrating==kInvalidObjectId)continue;
+            if(length(arrow.end-doc.atoms().alive(id)->position)>lengthLimit){
+                // The renderer insets a bound arrow tip. A target on the C-C
+                // bridge (including its midpoint) can encode a phenyl shift
+                // only when both independent C-O arrows establish its direction.
+                const auto stationary=migrating==source->beginAtom?source->endAtom:source->beginAtom;
+                if(doc.bondBetween(id,stationary)!=snapped->id||
+                   !mechanism::step_detail::exchangesCarbonyls(doc,id,stationary,moves))continue;
+            }
             if(correction!=inputs.size())return false;
             correction=i;target=candidate;
         }

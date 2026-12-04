@@ -125,9 +125,11 @@ inline std::map<ObjectId,ObjectId> concertedAdditionEnds(const Document& doc,con
     return ends;
 }
 inline Error prepare(const Document& sourceInput,const std::vector<ObjectRef>& selected,
-                     const std::vector<arrows::ArrowParams>& arrowsIn,Document& doc,
+                     const std::vector<arrows::ArrowParams>& drawnArrows,Document& doc,
                      std::vector<mechanism::ElectronMove>& moves,std::vector<ObjectRef>& made){
     using namespace mechanism::step_detail;
+    auto arrowsIn=drawnArrows;
+    studio_mechanism::correctRingMigrationTarget(sourceInput,arrowsIn);
     Document normalized=sourceInput;studio_mechanism::resolveHaloformCenter(normalized,arrowsIn);studio_carbon_hydrides::normalize(normalized,arrowsIn);const Document& source=normalized;
     moves.clear();made.clear();std::vector<ObjectRef> refs=selected;
     std::set<std::pair<ObjectRef,ObjectRef>> used;

@@ -1,5 +1,6 @@
 #pragma once
 #include "diels_alder_checks.hpp"
+#include "rearrangement_checks.hpp"
 #include "expansion_cleanup_checks.hpp"
 #include "visible_cleanup_checks.hpp"
 #include "explicit_hydrogen_expansion_checks.hpp"
@@ -27,6 +28,19 @@
 // Acceptance fixture: acetone enolate + acetone -> aldolate, driven by three
 // electron-pair arrows. Expected connectivity is asserted independently below.
 void App::mechanismStepCheck(const std::string& dir){
+    rearrangement_checks::run(dir,[&](const Document& source,const std::vector<arrows::ArrowParams>& inputs,Document& product,std::vector<ObjectRef>& made){
+        Session session;session.doc=source;
+        std::vector<ObjectRef> selection;
+        for(const auto& p:inputs){ObjectId id;auto e=arrows::addArrow(session.doc,p,.6,&id);
+            if(!e.ok())throw std::runtime_error(e.message);
+            selection.emplace_back(ObjectKind::Arrow,id);
+        }
+        session.refresh();const auto before=session.doc.digest();
+        auto plan=planMechanismStep(session.doc,selection,session.all(),0,0,false);
+        auto e=session.submit(plan.command,"benzilic acid rearrangement");if(!e.ok())throw std::runtime_error(e.message);
+        product=session.doc;made=*plan.created;
+        if(!session.undo().ok()||session.doc.digest()!=before)throw std::runtime_error("benzilic acid undo");
+    });
     {
         Session manual;manual.doc.setDefaultBondLength(30);
         const char* command="chooseMultipleBondsTool_DoubleEitherBond";
