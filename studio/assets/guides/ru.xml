@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">Структура → название</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="7.29" face="0" color="4">Выделите молекулу и преобразуйте структуру в название на холсте.</s>
+      <s font="4" size="7.29" face="0" color="4">Выберите молекулу и нажмите «Структура ⇄ Название», чтобы добавить её название на холст.</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">Окисень</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">Зелёные рамки показывают выделение. Пики изображены схематично.</s>
+      <s font="4" size="9" face="0" color="8">Розовые рамки связывают пики с метками атомов. Соответствующая строка таблицы подсвечена.</s>
     </t>
   </quick><manual title="Иллюстрированное руководство"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

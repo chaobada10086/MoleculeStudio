@@ -91,18 +91,19 @@ inline void round(Graphics& g,RectF r,float radius,Color fill){
 inline void label(Graphics& g,const std::wstring& text,RectF r,float size,Color color,bool bold=false,bool center=false,bool literal=false){
     if(!g.IsVisible(r))return;Font* f=cachedFont(size,bold);SolidBrush b(color);StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap|(studio_i18n::rtl()?StringFormatFlagsDirectionRightToLeft:0));format.SetLineAlignment(StringAlignmentCenter);format.SetTrimming(StringTrimmingEllipsisCharacter);if(studio_i18n::rtl())format.SetAlignment(StringAlignmentFar);if(center)format.SetAlignment(StringAlignmentCenter);auto localized=literal?text:studio_i18n::tr(text);g.DrawString(localized.c_str(),int(localized.size()),f,r,&format,&b);
 }
-inline bool button(DRAWITEMSTRUCT* item,bool primary=false,bool selected=false,float customScale=0){
+inline bool button(DRAWITEMSTRUCT* item,bool primary=false,bool selected=false,float customScale=0,bool toolbar=false){
     if(item->CtlType!=ODT_BUTTON)return false;Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    float dpi=customScale>0?customScale:GetDpiForWindow(item->hwndItem)/96.f;RectF r(0,0,float(item->rcItem.right),float(item->rcItem.bottom));SolidBrush bg(background());g.FillRectangle(&bg,r);
+    float dpi=customScale>0?customScale:GetDpiForWindow(item->hwndItem)/96.f;RectF r(0,0,float(item->rcItem.right),float(item->rcItem.bottom));SolidBrush bg(toolbar?Color(Color::White):background());g.FillRectangle(&bg,r);
     bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
     // Secondary buttons must read as buttons, not as plain text: give them a tinted
     // surface and a visible outline on the white settings pages.
     Color fill=primary?accent():selected?skinColors().selected:skinColors().soft;
     Color border=primary?skinColors().strong:skinColors().border;
     if(pressed)fill=primary?skinColors().strong:skinColors().selected;if(disabled){fill=Color(255,232,237,239);border=Color(255,214,224,220);}
-    GraphicsPath shape;roundPath(shape,RectF(1,1,r.Width-2,r.Height-2),6*dpi);
+    if(toolbar&&!disabled)fill=pressed?skinColors().selected:selected?skinColors().hover:skinColors().soft;
+    GraphicsPath shape;roundPath(shape,RectF(1,1,r.Width-2,r.Height-2),(toolbar?4:6)*dpi);
     SolidBrush brush(fill);g.FillPath(&brush,&shape);
-    Pen outline(border,1*dpi);g.DrawPath(&outline,&shape);
+    if(!toolbar){Pen outline(border,1*dpi);g.DrawPath(&outline,&shape);}
     int n=studio_i18n::getWindowTextLength(item->hwndItem);std::wstring value(size_t(n)+1,0);studio_i18n::getWindowText(item->hwndItem,&value[0],n+1);value.resize(n);
     float size=12*dpi;bool literal=studio_i18n::protectedText(item->hwndItem);auto localized=literal?value:studio_i18n::tr(value);RectF bounds;StringFormat measure;measure.SetFormatFlags(StringFormatFlagsNoWrap);
     g.MeasureString(localized.c_str(),int(localized.size()),cachedFont(size,primary||selected),PointF(0,0),&measure,&bounds);

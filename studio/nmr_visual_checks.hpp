@@ -11,6 +11,11 @@ static void nmrVisualCheck(const std::string& dir){
     double exportLow,exportHigh;nmr.chartRange(false,&exportLow,&exportHigh);require(std::abs(exportHigh-exportLow-originalSpan)<1e-8,"report remains full spectrum");nmr.resetChart();
     nmr.structure=std::make_shared<Session>();ObjectId a,b,bondId;require(nmr.structure->doc.addAtom(Vec2(0,0),6,&a).ok()&&nmr.structure->doc.addAtom(Vec2(30,0),8,&b).ok()&&nmr.structure->doc.addBond(a,b,&bondId).ok(),"structure fixture");nmr.structure->refresh();
     RectF moleculeRect(580,136,400,198);nmr.zoomStructure(moleculeRect,Vec2(780,235),2);require(std::abs(nmr.structureZoom-2)<1e-8,"structure zoom");nmr.structureZoom=1;nmr.structurePan=Vec2();
+    // Two atom annotations assigned to one multiplet must respond as one row.
+    auto first=nmr.peaks.front();first.atom="11";first.label="#11: 3.65";first.predictionRow=0;
+    auto second=first;second.atom="22";second.label="#22: 3.65";
+    NmrDialog::applyAnnotations(nmr.structure->doc,{first,second},{{11,a},{22,b}},false);
+    nmr.structure->refresh();
     // Exercise actual Win32 window messages rather than only the math helpers.
     INITCOMMONCONTROLSEX init={sizeof(init),ICC_LISTVIEW_CLASSES|ICC_TAB_CLASSES};InitCommonControlsEx(&init);
     WNDCLASSEXW wc={};wc.cbSize=sizeof(wc);wc.style=CS_DBLCLKS;wc.lpfnWndProc=NmrDialog::proc;wc.hInstance=GetModuleHandleW(0);wc.lpszClassName=L"NmrZoomRegressionWindow";RegisterClassExW(&wc);
@@ -43,6 +48,40 @@ static void nmrVisualCheck(const std::string& dir){
     ShowWindow(h,SW_SHOWNOACTIVATE);
     UpdateWindow(h);
     nmr.resetChart();
+    nmr.paint(h,dc);
+    require(nmr.structureHits.size()==2&&nmr.structureHits[0].row==0&&nmr.structureHits[1].row==0,"both equivalent labels use the peak row");
+    auto moveOver=[&](const NmrDialog::HoverArea& target){
+        int x=nmr.px(int(target.bounds.X+target.bounds.Width*.5f)),y=nmr.px(int(target.bounds.Y+target.bounds.Height*.5f));
+        SendMessageW(h,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
+    };
+    RECT item={};ListView_GetItemRect(nmr.list,1,&item,LVIR_BOUNDS);
+    SendMessageW(nmr.list,WM_MOUSEMOVE,0,MAKELPARAM(7,(item.top+item.bottom)/2));
+    require(nmr.hoverRow==1&&nmr.chartFocus<0,"hovering table picks a row without zooming");
+    for(auto target:nmr.structureHits){
+        moveOver(target);require(nmr.hoverRow==0,"either equivalent label activates its assignment");
+        SendMessageW(h,WM_MOUSELEAVE,0,0);require(nmr.hoverRow==-1,"leaving a label clears highlight");
+    }
+    nmr.chartFocus=0;nmr.paint(h,dc);int hoveredLines=0;
+    for(auto target:nmr.chartHits)if(target.row==0){
+        moveOver(target);require(nmr.hoverRow==0,"each component of a resolved multiplet activates its assignment");++hoveredLines;
+    }
+    auto frame=nmr.chartGroupFrame(chart.X+42,chart.Y+16,chart.GetRight()-20,chart.GetBottom()-32);
+    for(const auto& hit:nmr.chartHits)if(hit.row==0)
+        require(hit.bounds.X>=frame.X&&hit.bounds.GetRight()<=frame.GetRight()&&hit.bounds.Y>=frame.Y,"one frame encloses every split line");
+    SendMessageW(nmr.list,WM_MOUSEMOVE,0,MAKELPARAM(7,(item.top+item.bottom)/2));
+    nmr.paint(h,dc);
+    require(nmr.chartFocus==0&&std::any_of(nmr.chartHits.begin(),nmr.chartHits.end(),[](const NmrDialog::HoverArea& hit){return hit.row==1;}),"off-screen hovered peak is visible while preserving the selected zoom");
+    SendMessageW(nmr.list,WM_MOUSELEAVE,0,0);
+    require(hoveredLines==4&&ListView_GetSelectedCount(nmr.list)==0,"hover preserves selection for the complete quartet");
+    nmr.simulate=true;nmr.simulated={{3.62,1,0,{}},{3.68,2,0,{1}},{1.18,1,1,{}}};
+    nmr.hoverRow=0;nmr.paint(h,dc);
+    require(nmr.chartHits.size()==3&&!nmr.chartGroupFrame(chart.X+42,chart.Y+16,chart.GetRight()-20,chart.GetBottom()-32).IsEmptyArea(),
+            "simulated multiplet keeps one enclosing assignment frame");
+    nmr.hoverRow=1;
+    require(!nmr.chartGroupFrame(chart.X+42,chart.Y+16,chart.GetRight()-20,chart.GetBottom()-32).IsEmptyArea(),
+            "mixed transition also belongs to its second peak-table row");
+    nmr.simulate=false;nmr.simulated.clear();nmr.hoverRow=-1;
+    SendMessageW(h,WM_MOUSELEAVE,0,0);nmr.resetChart();nmr.paint(h,dc);ValidateRect(h,nullptr);
     auto beforeBurst=nmr.chartFrames;
     for(int i=0;i<12;++i){
         wheel(chart.X+chart.Width*.55,chart.Y+chart.Height*.5);

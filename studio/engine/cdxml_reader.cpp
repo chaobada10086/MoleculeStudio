@@ -1,3 +1,5 @@
+#include "../cdxml_encoding.hpp"
+#include "../center_branches.hpp"
 #include "engine/projection_export.hpp"
 #include "engine/projection_migration.hpp"
 #include "engine/cdxml_id_repair.hpp"
@@ -22,6 +24,7 @@
 #include <set>
 #include <set>
 #include <sstream>
+#include "nickname_forms.hpp"
 
 #include "../ring_area.hpp"
 namespace r62 {
@@ -784,7 +787,7 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
 
     const ObjectRef ref(ObjectKind::Atom, id);
     if(const char* type=element->Attribute("NodeType"))ctx.document.extensions(ref).set("studio.cdxml.NodeType",type);
-    for(const char* key:{"MoleculeStudioRepeatShape","ElementList","GenericNickname","GenericList","SubstituentsUpTo","SubstituentsExactly","UnsaturatedBonds","RingBondCount","IgnoreWarnings"})
+    for(const char* key:{"MoleculeStudioRepeatShape","MoleculeStudioCandidates","MoleculeStudioComposedGroup","MoleculeStudioBranchTemplate","ElementList","GenericNickname","GenericList","SubstituentsUpTo","SubstituentsExactly","UnsaturatedBonds","RingBondCount","IgnoreWarnings"})
         if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
     // These atom-owned semantics must not remain only in the document-wide
     // unknown-attribute bag created before the atom id was allocated.
@@ -866,6 +869,9 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
             ctx.document.setElement(id,6);ctx.document.extensions(ref).set("pst.attr.MoleculeStudioRole",genericRole);
         }
         ctx.document.setAtomSemantics(id,semantics);
+        if(auto identity=element->Attribute("MoleculeStudioGroupIdentity")){
+            if(nicknameform::visibleChoice(identity)==label)label=identity;
+        }
         ctx.document.setAtomLabelQuiet(id, label);
         if(elementNumber==6&&label=="C"){semantics.showLabel=true;ctx.document.setAtomSemantics(id,semantics);}
         studioatom::set(ctx.document,id,piece.runs);
@@ -2019,11 +2025,17 @@ static void resolveProjectionGroups(const std::string& bytes, core::Document& do
 // Public entry points
 // ---------------------------------------------------------------------------
 // Declared in persistence.hpp; everything above this point is internal.
-core::Error readCdxml(const std::string& inputBytes, core::Document& document,
+core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
                       CdxmlReadReport* report, RefusalReport* refusals,
                       const CdxmlReadOptions& options) {
     if (document.totalSlotCount() != 0)
         return Error(ErrorCode::AlreadyExists, "Read target document is not empty");
+    std::string decoded;
+    // Most fragments already contain UTF-8 without an XML declaration.
+    bool encoded=sourceBytes.compare(0,5,"<?xml")==0||(!sourceBytes.empty()&&
+        ((unsigned char)sourceBytes[0]>=0xef||sourceBytes[0]==0||(sourceBytes.size()>1&&sourceBytes[1]==0)));
+    if(encoded){decoded=sourceBytes;auto e=cdxmlencoding::normalize(decoded);if(!e.ok())return e;}
+    const auto& inputBytes=encoded?decoded:sourceBytes;
     std::string merged;
     if(inputBytes.find("MoleculeStudioOutlineFor")!=std::string::npos){
         tinyxml2::XMLDocument xml;
@@ -2132,6 +2144,18 @@ core::Error readCdxml(const std::string& inputBytes, core::Document& document,
     resolveProjectionGroups(input,scratch);
     projection_molecule::migrateLegacy(scratch);
     resolveNameLinks(scratch);
+    for(const auto& atom:scratch.atoms().records())if(atom.isAlive()){
+        auto label=scratch.atomLabel(atom.id);
+        if(label.find('=')==std::string::npos||scratch.incidentBonds(atom.id).size()!=1)continue;
+        auto& bag=scratch.extensions(ObjectRef(ObjectKind::Atom,atom.id));
+        centerbranches::Branches acyl;
+        if(bag.findValue("pst.attr.MoleculeStudioLiteralLabel")||!centerbranches::explicitAcyl(label,acyl))continue;
+        auto oldRuns=studioatom::runs(scratch,atom.id);
+        core::TextRun run=oldRuns.empty()?core::TextRun():oldRuns.front();
+        run.utf8=acyl.spelling;run.flags=(run.flags&~(core::kSubscript|core::kSuperscript))|core::kFormula;
+        scratch.setAtomLabel(atom.id,acyl.spelling);studioatom::set(scratch,atom.id,{run});
+        bag.erase("studio.label.text");bag.erase("studio.label.offset");
+    }
     core::Document::RawState state;
     scratch.captureAll(&state);
     Error adopted = document.restoreRaw(state);

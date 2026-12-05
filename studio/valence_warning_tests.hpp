@@ -43,6 +43,16 @@
         AtomSemantics sem;sem.isotope=40;d.setAtomSemantics(ar,sem);
         require(validation::overValent(d,*d.atoms().alive(ar)),"explicit argon isotope remains checked");
     }
+    {
+        Document d;ObjectId host,site,bond;d.addAtom(Vec2(),6,&host);d.addAtom(Vec2(30,0),6,&site);
+        require(!validation::attachedFormula(d,site,"SiMe3Cl").exceeded(),"free chlorotrimethylsilane is valid");
+        d.addBond(host,site,&bond);
+        for(const auto* label:{"SiMe3Cl","sime3cl","SiMe₃Cl","CMe4","B(OMe)3"}){
+            d.setAtomLabel(site,label);require(validation::assess(d,*d.atoms().alive(site)).exceeded(),label);
+        }
+        for(const auto* label:{"PPh3Br","NMe3Cl","SiMe2Cl","SiMe3","CCl2Br","COMe","Ph","R1"})
+            require(!validation::attachedFormula(d,site,label).exceeded(),label);
+    }
     Session v;ObjectId center;v.doc.addAtom(Vec2(),6,&center);
     std::vector<ObjectId> bonds;
     for(int i=0;i<5;++i){ObjectId other,bond;double t=6.283185307*i/5;v.doc.addAtom(Vec2(35*cos(t),35*sin(t)),6,&other);v.doc.addBond(center,other,&bond);bonds.push_back(bond);}

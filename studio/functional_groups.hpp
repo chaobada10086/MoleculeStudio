@@ -18,14 +18,16 @@ inline std::string definition(const Document& d,ObjectId id){
     }
     if(auto raw=d.extensions(ObjectRef(ObjectKind::Atom,id)).findValue("studio.nickname.fragment"))return *raw;
     if(metal_complexes::eligible(d,id))return "<metal-ligands/>";
-    auto name=d.atomLabel(id);if(group)return group->fragment;if(auto n=customgroups::find(name))return n->fragment;if(auto n=compounddata::find(name))if((std::string("|")+n->aliases+"|").find("|"+name+"|")!=std::string::npos)return n->fragment;return "";
+    auto name=d.atomLabel(id);if(group)return group->fragment;
+    if(d.incidentBonds(id).size()==1&&nicknameform::acetylInput(name))return nickdata::find("COMe")->fragment;
+    if(auto n=customgroups::find(name))return n->fragment;if(auto n=compounddata::find(name))if((std::string("|")+n->aliases+"|").find("|"+name+"|")!=std::string::npos)return n->fragment;return d.incidentBonds(id).size()==1?composedgroups::fragment(name):"";
 }
 inline std::set<ObjectId> selection(const Session& s){std::set<ObjectId> ids;for(auto r:studioio::expanded(s.doc,s.selected)){if(r.kind==ObjectKind::Atom&&s.doc.atoms().alive(r.id))ids.insert(r.id);else if(r.kind==ObjectKind::Bond)if(auto b=s.doc.bonds().alive(r.id)){ids.insert(b->beginAtom);ids.insert(b->endAtom);}}return ids;}
 inline void copyAtomData(const Document& from,ObjectId old,Document& to,ObjectId fresh){
     if(!from.atomLabel(old).empty()||!to.atomLabel(fresh).empty()){checked(to.setAtomLabel(fresh,from.atomLabel(old)));if(from.atomLabel(old).empty())to.setAtomLabelQuiet(fresh,"");}for(const auto& e:from.extensions(ObjectRef(ObjectKind::Atom,old)).entries())if(e.key.compare(0,4,"pst.")!=0)to.extensions(ObjectRef(ObjectKind::Atom,fresh)).set(e.key,e.value);
     auto runs=studioatom::runs(from,old);if(!runs.empty())studioatom::set(to,fresh,runs);else to.extensions(ObjectRef(ObjectKind::Atom,fresh)).erase("studio.atom.runs");
 }
-struct Expansion {ObjectId secondBond=kInvalidObjectId,secondAnchor=kInvalidObjectId,target=kInvalidObjectId,anchor=kInvalidObjectId,dummy=kInvalidObjectId,text=kInvalidObjectId;std::shared_ptr<Document> graph;bool intermediate=false,metalLigands=false;};
+struct Expansion {ObjectId secondBond=kInvalidObjectId,secondAnchor=kInvalidObjectId,target=kInvalidObjectId,anchor=kInvalidObjectId,dummy=kInvalidObjectId,text=kInvalidObjectId;std::shared_ptr<Document> graph;std::string composedTag,branchTemplate;bool intermediate=false,metalLigands=false;};
 inline void esterStage(Expansion& p,const std::string& label){
     std::string suffix;if(label.compare(0,3,"COO")==0)suffix=label.substr(3);else if(label.compare(0,3,"CO2")==0)suffix=label.substr(3);else return;
     if(suffix=="H")return;if(suffix=="CH3")suffix="Me";const auto name="O"+suffix;if(suffix.empty()||!nickdata::find(name))return;
@@ -125,7 +127,17 @@ inline Expansion prepareExpansion(const Document& d,ObjectId target,bool staged=
     Expansion result;result.target=target;result.anchor=kInvalidObjectId;result.graph=std::make_shared<Document>();checked(persistence::readCdxml(nicknameexpand::expand(xml),*result.graph));
     for(const auto& a:result.graph->atoms().records())if(a.isAlive()){if(a.sourceId==rootSource)result.anchor=a.id;if(a.sourceId==dummySource)result.dummy=a.id;}
     if(result.anchor==kInvalidObjectId){for(const auto& a:result.graph->atoms().records())if(a.isAlive()&&a.id!=result.dummy){result.anchor=a.id;break;}}
-    if(result.anchor==kInvalidObjectId)throw std::runtime_error("官能团没有可展开的原子");if(staged)esterStage(result,d.atomLabel(target));if(!studio::validation::overValentAtoms(*result.graph).empty())throw std::runtime_error("官能团展开后价态异常，已保留原结构");return result;
+    if(result.anchor==kInvalidObjectId)throw std::runtime_error("官能团没有可展开的原子");
+    const auto label=d.atomLabel(target);
+    const bool acetyl=nicknameform::acetylInput(label);
+    composedgroups::Branches spec;
+    if(acetyl||(composedgroups::parse(label,spec)&&(spec.carbonyl||(!nickdata::find(label)&&!customgroups::find(label))))){
+        GUID guid;wchar_t buffer[40];
+        if(FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,buffer,40))throw std::runtime_error("无法记录展开的官能团");
+        result.composedTag=(acetyl?"COMe":spec.spelling)+"|"+U(buffer);
+        for(const auto& group:spec.groups)if(!chemcompletion::choiceFamily(group).empty()){result.branchTemplate=raw;break;}
+    }
+    if(staged)esterStage(result,d.atomLabel(target));if(!studio::validation::overValentAtoms(*result.graph).empty())throw std::runtime_error("官能团展开后价态异常，已保留原结构");return result;
 }
 inline void applyExpansion(Document& d,const Expansion& p,std::vector<ObjectRef>& inserted,std::map<ObjectId,ObjectId>* atomIds=nullptr){
     size_t begin=inserted.size();
@@ -136,6 +148,11 @@ inline void applyExpansion(Document& d,const Expansion& p,std::vector<ObjectRef>
     auto& ext=d.extensions(ObjectRef(ObjectKind::Atom,target));for(const char* key:{"studio.nickname.fragment","studio.compound.fragment","studio.compound.saved","studio.compound.anchor","studio.hydrogens.manual","studio.query.description","studio.text.tidy.original","studio.mechanism.ion.base","studio.mechanism.compact.valence","studio.label.offset","studio.label.text"})ext.erase(key);copyAtomData(graph,p.anchor,d,target);inserted.push_back(ObjectRef(ObjectKind::Atom,target));
     for(const auto& a:graph.atoms().records())if(a.isAlive()&&a.id!=p.dummy&&a.id!=p.anchor){auto c=a;c.sourceId=0;ObjectId id;checked(d.addAtomRecord(c,&id));ids[a.id]=id;copyAtomData(graph,a.id,d,id);inserted.push_back(ObjectRef(ObjectKind::Atom,id));}
     for(const auto& b:graph.bonds().records())if(b.isAlive()&&ids.count(b.beginAtom)&&ids.count(b.endAtom)){auto c=b;c.sourceId=0;c.beginAtom=ids[b.beginAtom];c.endAtom=ids[b.endAtom];ObjectId id;checked(d.addBondRecord(c,&id));for(const auto& e:graph.extensions(ObjectRef(ObjectKind::Bond,b.id)).entries())if(e.key.compare(0,4,"pst.")!=0)d.extensions(ObjectRef(ObjectKind::Bond,id)).set(e.key,e.value);inserted.push_back(ObjectRef(ObjectKind::Bond,id));}
+    std::string membership=p.composedTag;
+    if(membership.empty())if(auto previous=d.extensions(ObjectRef(ObjectKind::Atom,target)).findValue(composedgroups::membership()))membership=*previous;
+    if(!membership.empty())for(const auto& id:ids)
+        d.extensions(ObjectRef(ObjectKind::Atom,id.second)).set(composedgroups::membership(),membership);
+    if(!p.branchTemplate.empty())d.extensions(ObjectRef(ObjectKind::Atom,target)).set("pst.attr.MoleculeStudioBranchTemplate",p.branchTemplate);
     if(atomIds)*atomIds=ids;
     if(p.secondBond!=kInvalidObjectId){
         auto edge=d.bonds().alive(p.secondBond);auto second=ids.at(p.secondAnchor);
@@ -159,7 +176,7 @@ inline void applyExpansion(Document& d,const Expansion& p,std::vector<ObjectRef>
     }
     for(const auto& g:d.groups().records())if(g.isAlive()&&std::find(g.members.begin(),g.members.end(),ObjectRef(ObjectKind::Atom,p.target))!=g.members.end()){auto group=d.groups().mutableGet(g.id);for(size_t i=begin;i<inserted.size();++i)if(std::find(group->members.begin(),group->members.end(),inserted[i])==group->members.end())group->members.push_back(inserted[i]);d.noteTouchedGroup(g.id);}
 }
-struct Pattern {std::string name,raw;std::shared_ptr<Document> graph;ObjectId anchor,marker;std::vector<ObjectId> atoms;bool custom=false,whole=false;};
+struct Pattern {std::string name,raw;std::shared_ptr<Document> graph;ObjectId anchor,marker;std::vector<ObjectId> atoms;bool custom=false,whole=false;std::set<ObjectId> members;};
 inline bool pattern(const std::string& name,const std::string& raw,bool custom,Pattern& p){
     tinyxml2::XMLDocument xml;if(xml.Parse(raw.c_str())!=tinyxml2::XML_SUCCESS||!xml.RootElement()||std::string(xml.RootElement()->Name())!="fragment")return false;
     p.name=name;p.raw=raw;p.custom=custom;p.graph=std::make_shared<Document>();if(!persistence::readCdxml("<CDXML><page id=\"2000000000\">"+raw+"</page></CDXML>",*p.graph).ok())return false;
@@ -182,26 +199,84 @@ struct Match {std::string name,fragment;ObjectId anchor;std::set<ObjectId> atoms
     Match(std::string n,std::string f,ObjectId a,std::set<ObjectId> ids,bool w=false):name(n),fragment(f),anchor(a),atoms(ids),whole(w){} };
 inline const BondRecord* bond(const Document& d,ObjectId a,ObjectId b){for(auto id:d.incidentBonds(a)){auto r=d.bonds().alive(id);if((r->beginAtom==a&&r->endAtom==b)||(r->beginAtom==b&&r->endAtom==a))return r;}return nullptr;}
 inline int hydrogens(const Document& d,ObjectId id){auto a=d.atoms().alive(id);if(a->semantics.implicitHydrogens>=0)return a->semantics.implicitHydrogens;int sum=0;for(auto bid:d.incidentBonds(id)){auto b=d.bonds().alive(bid);if(b->order==BondOrder::Aromatic)return -1;sum+=int(b->order);}auto r=chemistry::implicitHydrogensSimple(a->element,a->semantics.charge,sum,false);return r.valid?r.count:-1;}
+// Saving a staged ester assigns new CDXML file IDs to its nested alkoxy group.
+// Both fragments retain their atom order, so compare their local connectivity.
+inline bool sameStagedDefinition(const std::string& actual,const std::string& expected){
+    if(actual==expected)return true;
+    Pattern a,b;
+    if(!pattern("",actual,false,a)||!pattern("",expected,false,b)||a.whole||b.whole||
+       a.marker!=b.marker||a.anchor!=b.anchor||a.atoms!=b.atoms||
+       a.graph->stats().aliveBonds!=b.graph->stats().aliveBonds)return false;
+    for(auto id:a.atoms){
+        auto x=a.graph->atoms().alive(id),y=b.graph->atoms().alive(id);
+        if(x->element!=y->element||x->semantics.charge!=y->semantics.charge||
+           x->semantics.isotope!=y->semantics.isotope||x->semantics.radical!=y->semantics.radical||
+           hydrogens(*a.graph,id)!=hydrogens(*b.graph,id)||a.graph->atomLabel(id)!=b.graph->atomLabel(id))return false;
+    }
+    for(const auto& x:a.graph->bonds().records())if(x.isAlive()){
+        auto y=bond(*b.graph,x.beginAtom,x.endAtom);
+        if(!y||x.order!=y->order||x.stereo!=y->stereo||x.semantics!=y->semantics||x.display!=y->display||
+           (x.stereo!=BondStereo::None&&x.beginAtom!=y->beginAtom))return false;
+    }
+    return true;
+}
 inline bool sameAtom(const Document& d,ObjectId id,const Pattern& p,ObjectId tid){
-    auto a=d.atoms().alive(id),b=p.graph->atoms().alive(tid);if(!a||a->semantics.nodeType!=uint8_t(NodeType::Element)||a->element!=b->element||a->semantics.charge!=b->semantics.charge||a->semantics.isotope!=b->semantics.isotope||a->semantics.radical!=b->semantics.radical)return false;
+    auto a=d.atoms().alive(id),b=p.graph->atoms().alive(tid);if(a&&!p.members.empty()&&b->semantics.nodeType==uint8_t(NodeType::Nickname)){
+        return a->semantics.nodeType==b->semantics.nodeType&&a->semantics.charge==b->semantics.charge&&
+            a->semantics.isotope==b->semantics.isotope&&a->semantics.radical==b->semantics.radical&&
+            d.atomLabel(id)==p.graph->atomLabel(tid)&&d.incidentBonds(id).size()==p.graph->incidentBonds(tid).size()&&
+            sameStagedDefinition(definition(d,id),definition(*p.graph,tid));
+    }
+    if(!a||a->semantics.nodeType!=uint8_t(NodeType::Element)||a->element!=b->element||a->semantics.charge!=b->semantics.charge||a->semantics.isotope!=b->semantics.isotope||a->semantics.radical!=b->semantics.radical)return false;
     if(!d.atomLabel(id).empty()&&d.atomLabel(id)!=core::elementSymbol(a->element))return false;
     if(d.incidentBonds(id).size()!=p.graph->incidentBonds(tid).size())return false;
     int expected=hydrogens(*p.graph,tid),actual=hydrogens(d,id);return expected<0||actual<0||expected==actual;
 }
 inline std::vector<Match> findMatches(const Document& d,const std::set<ObjectId>& selected){
     std::vector<Match> result;std::set<ObjectId> used;size_t budget=2000000;
-    for(const auto& p:patterns()){
-        if(p.atoms.size()>selected.size())continue;
-        for(auto candidate:selected){if(!budget||used.count(candidate)||!sameAtom(d,candidate,p,p.anchor))continue;
+    std::map<std::string,std::set<ObjectId>> groups;
+    for(auto id:selected){
+        if(const auto* tag=d.extensions(ObjectRef(ObjectKind::Atom,id)).findValue(composedgroups::membership()))
+            groups[*tag].insert(id);
+    }
+    if(selected.size()==1&&!groups.empty()){
+        auto& group=*groups.begin();
+        for(const auto& atom:d.atoms().records())if(atom.isAlive()){
+            const auto* tag=d.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue(composedgroups::membership());
+            if(tag&&*tag==group.first)group.second.insert(atom.id);
+        }
+    }
+    std::vector<Pattern> candidates;
+    for(const auto& pair:groups){
+        const auto name=pair.first.substr(0,pair.first.find('|'));
+        const auto* entry=nickdata::find(name);std::string raw=entry?entry->fragment:composedgroups::fragment(name);Pattern p;
+        for(auto id:pair.second)if(auto stored=d.extensions(ObjectRef(ObjectKind::Atom,id)).findValue("pst.attr.MoleculeStudioBranchTemplate")){raw=*stored;break;}
+        if(raw.empty()||!pattern(name,raw,false,p))continue;
+        if(p.atoms.size()!=pair.second.size()&&!p.whole){
+            Expansion stage;stage.graph=p.graph;stage.anchor=p.anchor;stage.dummy=p.marker;
+            esterStage(stage,name);
+            if(stage.intermediate)p.atoms.erase(std::remove_if(p.atoms.begin(),p.atoms.end(),[&](ObjectId id){return !p.graph->atoms().alive(id);}),p.atoms.end());
+        }
+        if(p.atoms.size()==pair.second.size()){
+            p.members=pair.second;candidates.push_back(std::move(p));
+        }
+    }
+    auto library=patterns();candidates.insert(candidates.end(),library.begin(),library.end());
+    bool composedMatch=false;
+    for(const auto& p:candidates){
+        if(p.members.empty()&&composedMatch)break;
+        const auto& scope=p.members.empty()?selected:p.members;
+        if(p.atoms.size()>scope.size())continue;
+        for(auto candidate:scope){if(!budget||used.count(candidate)||!sameAtom(d,candidate,p,p.anchor))continue;
             std::map<ObjectId,ObjectId> mapping;std::set<ObjectId> occupied;mapping[p.anchor]=candidate;occupied.insert(candidate);
             std::function<bool()> search=[&](){if(!budget)return false;--budget;if(mapping.size()==p.atoms.size())return true;
                 ObjectId next=kInvalidObjectId,parent=kInvalidObjectId;for(auto tid:p.atoms)if(!mapping.count(tid)){for(auto bid:p.graph->incidentBonds(tid)){auto b=p.graph->bonds().alive(bid);ObjectId other=b->beginAtom==tid?b->endAtom:b->beginAtom;if(mapping.count(other)){next=tid;parent=other;break;}}if(next!=kInvalidObjectId)break;}
-                if(next==kInvalidObjectId){if(!p.whole)return false;for(auto tid:p.atoms)if(!mapping.count(tid)){next=tid;break;}}
+                if(next==kInvalidObjectId){if(!p.whole&&p.members.empty())return false;for(auto tid:p.atoms)if(!mapping.count(tid)){next=tid;break;}}
                 std::vector<ObjectId> candidates;
-                if(parent==kInvalidObjectId)candidates.assign(selected.begin(),selected.end());else for(auto bid:d.incidentBonds(mapping[parent])){auto b=d.bonds().alive(bid);candidates.push_back(b->beginAtom==mapping[parent]?b->endAtom:b->beginAtom);}
-                for(auto id:candidates){if(!selected.count(id)||used.count(id)||occupied.count(id)||!sameAtom(d,id,p,next))continue;bool compatible=true;
+                if(parent==kInvalidObjectId)candidates.assign(scope.begin(),scope.end());else for(auto bid:d.incidentBonds(mapping[parent])){auto b=d.bonds().alive(bid);candidates.push_back(b->beginAtom==mapping[parent]?b->endAtom:b->beginAtom);}
+                for(auto id:candidates){if(!scope.count(id)||used.count(id)||occupied.count(id)||!sameAtom(d,id,p,next))continue;bool compatible=true;
                     for(const auto& kv:mapping){auto a=bond(*p.graph,next,kv.first),b=bond(d,id,kv.second);if(bool(a)!=bool(b)||(a&&a->order!=b->order)){compatible=false;break;}
-                        if(b&&(p.whole?(a->semantics!=b->semantics||a->stereo!=b->stereo||a->display!=b->display):(b->semantics!=BondSemantics::Normal&&b->semantics!=BondSemantics::Aromatic))){compatible=false;break;}}
+                        if(b&&((p.whole||!p.members.empty())?(a->semantics!=b->semantics||a->stereo!=b->stereo||a->display!=b->display):(b->semantics!=BondSemantics::Normal&&b->semantics!=BondSemantics::Aromatic))){compatible=false;break;}}
                     if(!compatible)continue;mapping[next]=id;occupied.insert(id);if(search())return true;occupied.erase(id);mapping.erase(next);
                 }return false;
             };
@@ -209,6 +284,10 @@ inline std::vector<Match> findMatches(const Document& d,const std::set<ObjectId>
             if(!safe||(p.whole?outside!=kInvalidObjectId:(outside==kInvalidObjectId||d.bonds().alive(boundary)->order!=BondOrder::Single)))continue;
             for(const auto* slab:{&d.arrows(),&d.brackets(),&d.symbols(),&d.orbitals(),&d.bioShapes()})for(const auto& a:slab->records())if(a.isAlive())for(auto id:a.anchors)if(occupied.count(id)&&id!=candidate)safe=false;
             if(!safe)continue;
+            if(!p.members.empty()){
+                result.push_back({p.name,p.raw,candidate,occupied});
+                used.insert(occupied.begin(),occupied.end());composedMatch=true;continue;
+            }
             // Embed the actual matched atoms, coordinates and stereo, rather
             // than replacing them with an idealized library depiction.
             Document fragment;fragment.setDefaultBondLength(d.defaultBondLength());std::vector<ObjectRef> refs;for(auto id:occupied)refs.push_back(ObjectRef(ObjectKind::Atom,id));checked(studioio::append(d,fragment,refs,Vec2(),nullptr));ObjectId anchor=ObjectId(std::distance(occupied.begin(),occupied.find(candidate))),marker;
@@ -221,7 +300,7 @@ inline std::vector<Match> findMatches(const Document& d,const std::set<ObjectId>
 inline void collapse(Document& d,const Match& m){
     std::set<ObjectId> removedBonds;for(const auto& b:d.bonds().records())if(b.isAlive()&&m.atoms.count(b.beginAtom)&&m.atoms.count(b.endAtom))removedBonds.insert(b.id);
     for(auto id:removedBonds)checked(d.removeObject(ObjectRef(ObjectKind::Bond,id)));for(auto id:m.atoms)if(id!=m.anchor)checked(d.removeAtom(id));
-    auto sem=d.atoms().alive(m.anchor)->semantics;sem.nodeType=uint8_t(NodeType::Nickname);sem.showLabel=true;sem.charge=sem.radical=sem.isotope=0;sem.aromatic=false;sem.implicitHydrogens=-1;checked(d.setElement(m.anchor,6));checked(d.setAtomSemantics(m.anchor,sem));checked(d.setAtomLabel(m.anchor,m.name));auto& ext=d.extensions(ObjectRef(ObjectKind::Atom,m.anchor));ext.erase("studio.nickname.fragment");ext.erase("studio.compound.fragment");ext.set(m.whole?"studio.compound.fragment":"studio.nickname.fragment",m.fragment);
+    auto sem=d.atoms().alive(m.anchor)->semantics;sem.nodeType=uint8_t(NodeType::Nickname);sem.showLabel=true;sem.charge=sem.radical=sem.isotope=0;sem.aromatic=false;sem.implicitHydrogens=-1;checked(d.setElement(m.anchor,6));checked(d.setAtomSemantics(m.anchor,sem));checked(d.setAtomLabel(m.anchor,m.name));auto& ext=d.extensions(ObjectRef(ObjectKind::Atom,m.anchor));ext.erase("studio.nickname.fragment");ext.erase("studio.compound.fragment");ext.erase(composedgroups::membership());ext.erase("pst.attr.MoleculeStudioBranchTemplate");ext.erase("studio.cdxml.NodeType");ext.set(m.whole?"studio.compound.fragment":"studio.nickname.fragment",m.fragment);
     if(m.whole){ext.set("studio.compound.saved","1");ext.set("studio.compound.anchor",std::to_string(std::distance(m.atoms.begin(),m.atoms.find(m.anchor))));}
     if(m.whole){auto entry=compounddata::find(m.name);if(entry&&std::string(entry->formula)=="C18H15P"){auto phosphine=d.atoms().alive(m.anchor)->semantics;phosphine.nodeType=uint8_t(NodeType::Element);phosphine.implicitHydrogens=0;checked(d.setElement(m.anchor,15));checked(d.setAtomSemantics(m.anchor,phosphine));}}
     if(m.whole)if(const auto* hydride=compounddata::hydride(m.name)){auto sem=d.atoms().alive(m.anchor)->semantics;sem.implicitHydrogens=0;checked(d.setElement(m.anchor,hydride->element));checked(d.setAtomSemantics(m.anchor,sem));}

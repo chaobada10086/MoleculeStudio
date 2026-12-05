@@ -60,7 +60,8 @@
     s.activateCommand("chooseRingTool_Benzene");s.gesture(PointerPhase::Down,Vec2(),0);s.gesture(PointerPhase::Up,Vec2(),0);
     require(s.doc.stats().aliveAtoms==6,"structure-to-name fixture benzene");
     s.selected=s.all();s.refresh();
-    require(chemistryAction("structureToName"),"structure-to-name action runs");
+    auto conversion=std::find_if(chemistryQuick.begin(),chemistryQuick.end(),[](const Button& item){return item.cmd=="@convertName";});
+    require(conversion!=chemistryQuick.end(),"merged naming button is available");execute(*conversion);
     ObjectId caption=kInvalidObjectId;
     for(const auto& text:s.doc.texts().records())if(text.isAlive())caption=text.id;
     require(caption!=kInvalidObjectId,("structure-to-name inserts a caption: "+status).c_str());
@@ -172,7 +173,8 @@
     ObjectId source;
     require(s.doc.addText(Vec2(),12,"ethanol",&source).ok(),"create source name");
     s.selected={ObjectRef(ObjectKind::Text,source)};s.refresh();
-    require(chemistryAction("nameToStructure")&&s.doc.stats().aliveAtoms==3,"generate structure from selected name");
+    execute(*conversion);
+    require(s.doc.stats().aliveAtoms==3,"generate structure from selected name");
     require(s.doc.texts().alive(source)&&owningGroup(s,source)==kInvalidObjectId,"source name stays independent");
     require(s.undo().ok()&&s.doc.stats().aliveAtoms==0&&s.doc.texts().alive(source),"undo generated structure independently");
     std::ofstream(testOut+"/name-link-checks.json")<<R"({"independent_names":true,"native_reload":true,"cdxml_reload":true})";

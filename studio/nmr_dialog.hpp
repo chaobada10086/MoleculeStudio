@@ -4,7 +4,7 @@
 #define STUDIO_NMR_DIALOG_HPP
 // Native result window. Proton multiplets use explicitly labelled assumptions.
 struct NmrDialog {
-    struct Peak {double ppm=0,h=0,partner=0;int splitN=-1;std::string atom,mult,reason,label,quality="rough";};
+    struct Peak {double ppm=0,h=0,partner=0;int splitN=-1;std::string atom,mult,reason,label,quality="rough";int predictionRow=-1;};
     std::vector<Peak> peaks;std::string formula,coverage,warning,engine="CSP5";bool fluorine=false,carbon=false,mapped=false,annotate=false;HWND owner=0,list=0;HFONT font=0;UINT dpi=96;
     HWND tabs=0,window=0;bool loading=false,embedded=false;int activeTab=0;
     std::function<void()> closePage;
@@ -15,7 +15,7 @@ struct NmrDialog {
     void cancelPredictions(){for(auto& job:predictionJobs){if(job)job->cancelled=true;job.reset();}}
     bool pendingPredictions()const{for(const auto& job:predictionJobs)if(job)return true;return false;}
     std::function<bool(const std::string&,std::string*,const std::atomic<bool>*)> asyncPredictor;
-    ~NmrDialog(){cancelPredictions();if(font)DeleteObject(font);}
+    ~NmrDialog(){cancelPredictions();releaseSurface();if(font)DeleteObject(font);}
 #ifdef MOLECULE_STUDIO_DX11
     std::unique_ptr<dx11::Renderer> structureRenderer;
 #endif
@@ -40,13 +40,17 @@ struct NmrDialog {
     bool nonProton()const{return carbon||fluorine;}
     bool simulatedSplit(const Peak& p)const{return !nonProton()&&p.splitN>=0&&p.splitN<=12&&(p.splitN==0||std::abs(p.ppm-p.partner)*protonMHz>=70);}
     std::string displayedMultiplicity(const Peak& p)const{return p.splitN>0&&!simulatedSplit(p)?"—（可能强耦合）":p.mult;}
-    struct SpectrumLine {double ppm,area;};
+    struct SpectrumLine {
+        double ppm,area;int row;
+        std::vector<int> sharedRows;
+        bool belongsTo(int id)const{return id==row||std::find(sharedRows.begin(),sharedRows.end(),id)!=sharedRows.end();}
+    };
     bool simulate=false;
     std::vector<SpectrumLine> simulated;
     std::vector<SpectrumLine> spectrumLines()const{
         if(simulate&&!nonProton()&&!simulated.empty())return simulated;
         std::vector<SpectrumLine> lines;
-        for(const auto& p:peaks){int n=simulatedSplit(p)?p.splitN:0;double coefficient=1,denominator=std::pow(2.,n);for(int k=0;k<=n;++k){lines.push_back({p.ppm+(k-n*.5)*7./protonMHz,p.h*coefficient/denominator});if(k<n)coefficient=coefficient*(n-k)/(k+1);}}
+        for(size_t i=0;i<peaks.size();++i){const auto& p=peaks[i];int n=simulatedSplit(p)?p.splitN:0;double coefficient=1,denominator=std::pow(2.,n);for(int k=0;k<=n;++k){lines.push_back({p.ppm+(k-n*.5)*7./protonMHz,p.h*coefficient/denominator,int(i)});if(k<n)coefficient=coefficient*(n-k)/(k+1);}}
         return lines;
     }
     ULONGLONG elapsed[3]={};
@@ -115,7 +119,7 @@ struct NmrDialog {
         for(auto entry:ids){auto a=candidate->doc.atoms().get(entry.second);candidate->doc.setAtomPosition(entry.second,a->position*factor);auto& bag=candidate->doc.extensions(ObjectRef(ObjectKind::Atom,entry.second));bag.erase("studio.atom.number");if(auto raw=bag.findValue("studio.atom.tags")){tinyxml2::XMLDocument tags;if(tags.Parse(raw->c_str())==tinyxml2::XML_SUCCESS&&tags.RootElement()){auto root=tags.RootElement();for(auto tag=root->FirstChildElement("tag");tag;){auto next=tag->NextSiblingElement("tag");auto name=tag->Attribute("name");if(name&&std::string(name).find("MoleculeStudio.NMR.")==0)root->DeleteChild(tag);tag=next;}tinyxml2::XMLPrinter printer;tags.Print(&printer);bag.set("studio.atom.tags",printer.CStr());}}}
         candidate->doc.setDefaultBondLength(candidate->doc.defaultBondLength()*factor);
         std::vector<Peak> labels;auto numbered=peaks;
-        for(size_t i=0;i<numbered.size();++i){std::istringstream in(numbered[i].atom);std::string token,shown;while(std::getline(in,token,',')){int fileId=atoi(token.c_str());if(!ids.count(fileId))return fallback();if(!shown.empty())shown+=",";shown+=std::to_string(numbers[fileId]);Peak label=peaks[i];label.atom=token;char shift[40];snprintf(shift,sizeof(shift),"%.2f",label.ppm);label.label="#"+std::to_string(numbers[fileId])+": "+shift;labels.push_back(label);}numbered[i].atom=shown;}
+        for(size_t i=0;i<numbered.size();++i){std::istringstream in(numbered[i].atom);std::string token,shown;while(std::getline(in,token,',')){int fileId=atoi(token.c_str());if(!ids.count(fileId))return fallback();if(!shown.empty())shown+=",";shown+=std::to_string(numbers[fileId]);Peak label=peaks[i];label.atom=token;label.predictionRow=int(i);char shift[40];snprintf(shift,sizeof(shift),"%.2f",label.ppm);label.label="#"+std::to_string(numbers[fileId])+": "+shift;labels.push_back(label);}numbered[i].atom=shown;}
         applyAnnotations(candidate->doc,labels,ids,carbon,fluorine);candidate->refresh();peaks=numbered;structure=candidate;if(!nonProton())warning="氢谱序号指氢所连的重原子；同一原子可有多个位移。\r\n"+warning;return true;
     }
     int px(int n)const{return MulDiv(n,int(dpi),96);}
@@ -144,9 +148,32 @@ struct NmrDialog {
         MoveWindow(GetDlgItem(h,739),w-m-px(160),px(40),px(160),px(22),TRUE);
         MoveWindow(GetDlgItem(h,744),w*fractions[0]/1000-px(29),px(plotTop),px(22),px(int(plotHeight(ht*96.f/dpi))),TRUE);
         int listTop=px(int(plotTop+listGap+plotHeight(ht*96.f/dpi)));MoveWindow(list,m,listTop,w-2*m,std::max(1,px(int(tableEnd(ht*96.f/dpi)))-listTop),TRUE);MoveWindow(GetDlgItem(h,722),m,ht-px(42),px(120),px(28),TRUE);MoveWindow(GetDlgItem(h,723),m+px(130),ht-px(42),px(120),px(28),TRUE);MoveWindow(GetDlgItem(h,725),m+px(260),ht-px(42),px(140),px(28),TRUE);MoveWindow(GetDlgItem(h,726),m+px(410),ht-px(42),px(120),px(28),TRUE);MoveWindow(GetDlgItem(h,IDCANCEL),w-m-px(90),ht-px(42),px(90),px(28),TRUE);InvalidateRect(h,0,TRUE);}
-    void drawChart(Graphics& g,RectF rect,bool allowFocus=true){++chartFrames;
+#include "nmr_hover.inc"
+    void displayRange(bool allowFocus,double& low,double& high)const{
+        chartRange(allowFocus,&low,&high);
+        // Reveal an off-screen assignment while inspecting another pane. The
+        // selected row, saved zoom and chart centre remain available on leave.
+        if(allowFocus&&hoverRow>=0&&size_t(hoverRow)<peaks.size()){
+            double shift=peaks[size_t(hoverRow)].ppm;
+            if(simulate&&!nonProton()&&!simulated.empty()){
+                double first=std::numeric_limits<double>::infinity(),last=-first;
+                for(const auto& line:simulated)if(line.belongsTo(hoverRow)){
+                    if(line.ppm>=low&&line.ppm<=high)return;
+                    first=std::min(first,line.ppm);last=std::max(last,line.ppm);
+                }
+                if(first<=last){
+                    const double span=std::max(high-low,(last-first)*1.1);
+                    low=(first+last-span)*.5;high=low+span;
+                }
+                return;
+            }
+            if(shift<low||shift>high){double span=high-low;low=shift-span*.5;high=low+span;}
+        }
+    }
+    void drawChart(Graphics& g,RectF rect,bool allowFocus=true){++chartFrames;if(allowFocus)chartHits.clear();
         float left=rect.X+42,right=rect.GetRight()-20,top=rect.Y+16,bottom=rect.GetBottom()-32;
-        double high,low;chartRange(allowFocus,&low,&high);double maxH=1;for(auto& p:peaks)maxH=std::max(maxH,p.h);auto x=[&](double shift){return float(left+(high-shift)/(high-low)*(right-left));};
+        double high,low;displayRange(allowFocus,low,high);
+        double maxH=1;for(auto& p:peaks)maxH=std::max(maxH,p.h);auto x=[&](double shift){return float(left+(high-shift)/(high-low)*(right-left));};
         if(!nonProton()){
             bool focus=allowFocus&&chartFocus>=0&&size_t(chartFocus)<peaks.size();
             Pen grid(Color(235,239,240),1),axis(Color(128,140,143),1),trace(Color(17,115,106),1.35f);
@@ -157,7 +184,8 @@ struct NmrDialog {
                 float at=x(value);g.DrawLine(&grid,at,top,at,bottom);wchar_t label[48];double shown=hzAxis?value*nucleusMHz():value;if(std::abs(shown)<1e-9)shown=0;swprintf(label,48,hzAxis?L"%.0f":step<.01?L"%.3f":step<1?L"%.2f":L"%.0f",shown);studio_i18n::drawString(g,label,-1,&tick,PointF(at-10,bottom+4),&ink);
             }
             g.DrawLine(&axis,left,bottom,right,bottom);studio_i18n::drawString(g,hzAxis?L"Δν / Hz":L"δ / ppm",-1,&tick,PointF(right-42,bottom+18),&ink);
-            studio_i18n::drawString(g,!allowFocus?L"一阶裂分示意 · 假定 J = 7 Hz":focus?L"局部放大 · 假定 J = 7 Hz，线宽示意":L"一阶裂分示意 · 假定 J = 7 Hz · 选中峰表放大",-1,&note,PointF(left,rect.Y),&muted);
+            const wchar_t* caption=simulate&&!simulated.empty()?L"耦合模拟 · 线宽示意":!allowFocus?L"一阶裂分示意 · 假定 J = 7 Hz":focus?L"局部放大 · 假定 J = 7 Hz，线宽示意":L"一阶裂分示意 · 假定 J = 7 Hz · 选中峰表放大";
+            studio_i18n::drawString(g,caption,-1,&note,PointF(left,rect.Y),&muted);
             // A minimum display width avoids losing a narrow line between screen
             // pixels. Focus mode uses a 1 Hz Lorentzian, not a predicted linewidth.
             const int samples=std::max(2,int((right-left)*(allowFocus?1:3)));double halfWidth=.5/nucleusMHz();
@@ -171,11 +199,11 @@ struct NmrDialog {
             std::sort(positions.begin(),positions.end());
             std::vector<PointF> points;
             points.reserve(positions.size());
-            double maximum=0;
+            double maximum=0;std::vector<double> heights;heights.reserve(lines.size());
             for(const auto& center:lines){
                 double value=0;
                 for(const auto& line:lines){double q=(center.ppm-line.ppm)/halfWidth;value+=line.area/(1+q*q);}
-                maximum=std::max(maximum,value);
+                maximum=std::max(maximum,value);heights.push_back(value);
             }
             for(double fraction:positions){
                 double ppm=high-range*fraction,value=0;
@@ -185,16 +213,23 @@ struct NmrDialog {
             if(maximum>0){
                 for(auto& point:points)point.Y=bottom-float((bottom-top-7)*point.Y/maximum*(allowFocus?amplitude:1.));
                 auto saved=g.Save();g.SetClip(RectF(left,top,right-left,bottom-top+1),CombineModeIntersect);
+                if(allowFocus)for(size_t i=0;i<lines.size();++i){
+                    float tip=bottom-float((bottom-top-7)*heights[i]/maximum*amplitude);
+                    collectChartLine(lines[i].row,x(lines[i].ppm),std::max(top,tip-2),bottom,left,right);
+                    for(int row:lines[i].sharedRows)collectChartLine(row,x(lines[i].ppm),std::max(top,tip-2),bottom,left,right);
+                }
                 g.DrawLines(&trace,points.data(),INT(points.size()));g.Restore(saved);
+                if(allowFocus)drawChartGroupFrame(g,left,top,right,bottom);
             }
             return;
         }
         Pen grid(Color(235,238,240),1),axis(Color(100,110,115),1),peakPen(Color(17,127,115),1.6f);Font tick(L"Arial",11,FontStyleRegular,UnitPixel);SolidBrush ink(Color(55,65,70));
         double raw=(high-low)/6,mag=std::pow(10.,std::floor(std::log10(raw))),ratio=raw/mag,step=(ratio<=1?1:ratio<=2?2:ratio<=5?5:10)*mag;
         for(double ppm=std::ceil((low-1e-10)/step)*step;ppm<=high+step*1e-8;ppm+=step){float at=x(ppm);g.DrawLine(&grid,at,top,at,bottom);wchar_t label[40];double shown=hzAxis?ppm*nucleusMHz():ppm;if(std::abs(shown)<1e-9)shown=0;swprintf(label,40,hzAxis?L"%.0f":step<.01?L"%.3f":step<1?L"%.2f":L"%.0f",shown);studio_i18n::drawString(g,label,-1,&tick,PointF(at-10,bottom+4),&ink);}g.DrawLine(&axis,left,bottom,right,bottom);studio_i18n::drawString(g,hzAxis?L"Δν / Hz":L"δ / ppm",-1,&tick,PointF(right-42,bottom+18),&ink);
-        auto clip=g.Save();g.SetClip(RectF(left,top,right-left,bottom-top+1));for(auto& p:peaks)if(p.ppm>=low&&p.ppm<=high){float at=x(p.ppm),height=float((bottom-top-14)*p.h/maxH*(allowFocus?amplitude:1.));g.DrawLine(&peakPen,at,bottom,at,bottom-height);}g.Restore(clip);
+        auto clip=g.Save();g.SetClip(RectF(left,top,right-left,bottom-top+1));for(auto& p:peaks)if(p.ppm>=low&&p.ppm<=high){float at=x(p.ppm),height=float((bottom-top-14)*p.h/maxH*(allowFocus?amplitude:1.));if(allowFocus)collectChartLine(int(&p-peaks.data()),at,std::max(top,bottom-height-2),bottom,left,right);g.DrawLine(&peakPen,at,bottom,at,bottom-height);}g.Restore(clip);
+        if(allowFocus)drawChartGroupFrame(g,left,top,right,bottom);
     }
-    void drawStructure(Graphics& g,RectF rect,bool interactive=true){++structureFrames;
+    void drawStructure(Graphics& g,RectF rect,bool interactive=true){++structureFrames;if(interactive)structureHits.clear();
         SolidBrush ink(Color(55,65,70));Font title(L"Microsoft YaHei UI",11,FontStyleRegular,UnitPixel);studio_i18n::drawString(g,L"原子标注：#序号：δ (ppm)，引线指向原子",-1,&title,PointF(rect.X+6,rect.Y),&ink);
         if(!structure){studio_i18n::drawString(g,L"无法建立原子对应关系，结构标注不可用",-1,&title,PointF(rect.X+6,rect.Y+30),&ink);return;}
         if(interactive&&previewDrag==2&&dragImage){
@@ -206,6 +241,7 @@ struct NmrDialog {
         }
         auto bounds=structure->scene.bounds();if(bounds.empty())return;
         int width=std::max(1,int(rect.Width)),height=std::max(1,int(rect.Height-22));r62::render::View view;view.widthPx=width;view.heightPx=height;view.defaultStrokeWidth=structure->doc.defaultLineWidth();view.transform.center=(bounds.min+bounds.max)*.5;view.transform.scale=std::min((width-20)/std::max(1.,bounds.width()),(height-18)/std::max(1.,bounds.height()))*(interactive?structureZoom:1);view.transform.dpiScale=1;view.transform.viewportCenter=Vec2(width*.5,height*.5)+(interactive?structurePan:Vec2());
+        const auto hoverTransform=view.transform;
 #ifdef MOLECULE_STUDIO_DX11
         if(interactive&&!legacyPreview){
             if(!structureRenderer){auto candidate=std::unique_ptr<dx11::Renderer>(new dx11::Renderer());std::string why;if(candidate->initialize(&why))structureRenderer=std::move(candidate);}
@@ -215,13 +251,14 @@ struct NmrDialog {
                 render::RenderStats stats;
                 if(structureRenderer->draw(structure->scene,nullptr,view,&stats).ok()){
                     auto state=g.Save();g.SetClip(RectF(rect.X,rect.Y+22,rect.Width,rect.Height-22));
-                    bool shown=structureRenderer->composite(g,RectF(rect.X,rect.Y+22,rect.Width,rect.Height-22));g.Restore(state);if(shown)return;
+                    bool shown=structureRenderer->composite(g,RectF(rect.X,rect.Y+22,rect.Width,rect.Height-22));g.Restore(state);if(shown){assignmentOverlay(g,rect,hoverTransform);return;}
                 }
             }
         }
 #endif
+        view.transform=hoverTransform;view.widthPx=width;view.heightPx=height;
         auto scene=structure->scene;for(auto& primitive:scene.mutablePrimitives())primitive.source=ObjectRef();r62::render::Batcher batcher;r62::render::BatchStats stats;r62::render::Batch batch;batcher.sync(scene,view,structure->measurer.get(),&stats);batcher.buildBatch(scene,view,false,&batch,&stats);
-        auto saved=g.Save();g.SetClip(RectF(rect.X,rect.Y+22,rect.Width,rect.Height-22));g.TranslateTransform(rect.X,rect.Y+22);olepreview::fillBatch(g,batch,view.transform.scale*view.defaultStrokeWidth);g.Restore(saved);
+        auto saved=g.Save();g.SetClip(RectF(rect.X,rect.Y+22,rect.Width,rect.Height-22));g.TranslateTransform(rect.X,rect.Y+22);olepreview::fillBatch(g,batch,view.transform.scale*view.defaultStrokeWidth);g.Restore(saved);if(interactive)assignmentOverlay(g,rect,hoverTransform);
     }
     void drawConfidence(Graphics& g,float width,float y){
         Font font(L"Microsoft YaHei UI",11,FontStyleRegular,UnitPixel),note(L"Microsoft YaHei UI",10,FontStyleRegular,UnitPixel);
@@ -231,10 +268,14 @@ struct NmrDialog {
         const Color colors[]={Color(0,0,255),Color(204,0,204),Color(221,34,34)};for(int i=0;i<3;++i){SolidBrush brush(colors[i]);studio_i18n::drawString(g,limits[i].c_str(),-1,&font,PointF(16+i*(width-32)/3,y),&brush);}
         SolidBrush ink(Color(70,80,85));studio_i18n::drawString(g,L"σ 是模型分位区间估计的不确定度；颜色不是实验准确率。罕见结构或环境可能超出模型适用范围。",-1,&note,RectF(16,y+22,width-32,34),0,&ink);
     }
-    void paintContent(Graphics& g,int pixelWidth,int pixelHeight,const RECT* dirty=nullptr){
-        if(dirty)g.SetClip(Rect(dirty->left,dirty->top,dirty->right-dirty->left,dirty->bottom-dirty->top));SolidBrush background(Color::White);g.FillRectangle(&background,0,0,pixelWidth,pixelHeight);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);auto saved=g.Save();g.ScaleTransform(float(dpi)/96,float(dpi)/96);float width=float(pixelWidth)*96/dpi,height=float(pixelHeight)*96/dpi;
+    void paintContent(Graphics& g,int pixelWidth,int pixelHeight,const RECT* dirty=nullptr,bool keepChart=false,bool keepStructure=false){
+        if(dirty)g.SetClip(Rect(dirty->left,dirty->top,dirty->right-dirty->left,dirty->bottom-dirty->top));const float factor=dpi/96.f;
+        RectF chartRect,moleculeRect;panes(pixelWidth/factor,pixelHeight/factor,chartRect,moleculeRect);
+        auto preserve=[&](RectF r){g.ExcludeClip(RectF(r.X*factor,r.Y*factor,r.Width*factor,r.Height*factor));};
+        if(keepChart)preserve(chartRect);if(keepStructure)preserve(moleculeRect);
+        SolidBrush background(Color::White);g.FillRectangle(&background,0,0,pixelWidth,pixelHeight);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);auto saved=g.Save();g.ScaleTransform(float(dpi)/96,float(dpi)/96);float width=float(pixelWidth)*96/dpi,height=float(pixelHeight)*96/dpi;
         auto intersects=[&](RectF r){return !dirty||(r.X*dpi/96<dirty->right&&r.GetRight()*dpi/96>dirty->left&&r.Y*dpi/96<dirty->bottom&&r.GetBottom()*dpi/96>dirty->top);};
-        if(!peaks.empty()){RectF chart,molecule;panes(width,height,chart,molecule);if(intersects(chart))drawChart(g,chart);if(intersects(molecule))drawStructure(g,molecule);}
+        if(!peaks.empty()){RectF chart,molecule;panes(width,height,chart,molecule);if(!keepChart&&intersects(chart))drawChart(g,chart);if(!keepStructure&&intersects(molecule))drawStructure(g,molecule);}
         else{Font font(L"Microsoft YaHei UI",14,FontStyleRegular,UnitPixel);SolidBrush ink(Color(70,80,85));auto message=W(loading?"正在进行本地核磁预测，请稍候…":errorMessage.empty()?"请选择谱种开始预测":errorMessage);studio_i18n::drawString(g,message.c_str(),-1,&font,RectF(35,160,width-70,100),0,&ink);}
         if(window){SolidBrush bar(Color(204,212,218));for(int i=0;i<2;++i){auto r=dividerRect(window,i);float f=96.f/dpi;g.FillRectangle(&bar,r.left*f,r.top*f,(r.right-r.left)*f,(r.bottom-r.top)*f);}}
         if(intersects(RectF(0,height-108,width,108))){
@@ -244,17 +285,90 @@ struct NmrDialog {
             g.DrawString(line.c_str(),-1,&tiny,PointF(16,height-62),&ink);
         }g.Restore(saved);
     }
+    // GDI+ paints directly into this top-down DIB. The screen receives only
+    // the dirty rectangle; highlight outlines never enter the retained image.
+    HDC surfaceDC=nullptr;HBITMAP surfaceBitmap=nullptr;HGDIOBJ previousBitmap=nullptr;
+    unsigned char* pixels=nullptr;bool paintingBase=false;
+    std::vector<double> chartKey,structureKey;
+    std::vector<unsigned char> dragPixels;Rect dragCrop;
+    void releaseSurface(){
+        paintBuffer.reset();
+        if(surfaceDC&&previousBitmap)SelectObject(surfaceDC,previousBitmap);
+        if(surfaceBitmap)DeleteObject(surfaceBitmap);if(surfaceDC)DeleteDC(surfaceDC);
+        pixels=nullptr;surfaceDC=nullptr;surfaceBitmap=nullptr;previousBitmap=nullptr;
+        chartKey.clear();structureKey.clear();dragPixels.clear();
+    }
+    void createSurface(HDC dc,int width,int height){
+        releaseSurface();BITMAPINFO info={};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;info.bmiHeader.biPlanes=1;
+        info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+        surfaceDC=CreateCompatibleDC(dc);void* data=nullptr;
+        if(surfaceDC)surfaceBitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&data,nullptr,0);
+        if(data&&surfaceBitmap){
+            previousBitmap=SelectObject(surfaceDC,surfaceBitmap);
+            if(previousBitmap&&previousBitmap!=HGDI_ERROR){
+                pixels=static_cast<unsigned char*>(data);
+                paintBuffer.reset(new Bitmap(width,height,width*4,PixelFormat32bppRGB,pixels));
+                if(paintBuffer->GetLastStatus()==Ok)return;
+            }
+        }
+        releaseSurface();paintBuffer.reset(new Bitmap(width,height,PixelFormat32bppRGB));
+    }
+    void captureStructure(Rect crop){
+        dragPixels.clear();
+        if(!pixels||crop.X<0||crop.Y<0||crop.Width<1||crop.Height<1||
+           crop.GetRight()>int(paintBuffer->GetWidth())||crop.GetBottom()>int(paintBuffer->GetHeight()))return;
+        dragCrop=crop;dragPixels.resize(size_t(crop.Width)*crop.Height*4);
+        GdiFlush();
+        for(int y=0;y<crop.Height;++y)std::memcpy(&dragPixels[size_t(y)*crop.Width*4],
+            pixels+(size_t(y+crop.Y)*paintBuffer->GetWidth()+crop.X)*4,size_t(crop.Width)*4);
+    }
+    void paintDrag(int width){
+        const int dx=int(std::lround((structurePan.x-panStart.x)*dpi/96.)),dy=int(std::lround((structurePan.y-panStart.y)*dpi/96.));
+        const int w=dragCrop.Width,x0=std::max(0,std::min(w,dx)),x1=std::max(x0,std::min(w,w+dx));
+        for(int y=0;y<dragCrop.Height;++y){
+            auto dest=pixels+(size_t(y+dragCrop.Y)*width+dragCrop.X)*4;
+            int srcY=y-dy;
+            if(srcY<0||srcY>=dragCrop.Height||x1==x0){std::memset(dest,255,size_t(w)*4);continue;}
+            std::memset(dest,255,size_t(x0)*4);
+            std::memcpy(dest+x0*4,&dragPixels[(size_t(srcY)*w+x0-dx)*4],size_t(x1-x0)*4);
+            std::memset(dest+x1*4,255,size_t(w-x1)*4);
+        }
+    }
     void paint(HWND h,HDC dc,const RECT* dirty=nullptr){
-        RECT client;GetClientRect(h,&client);const int width=client.right,height=client.bottom;if(width<=0||height<=0)return;
-        if(!paintBuffer||paintBuffer->GetWidth()!=UINT(width)||paintBuffer->GetHeight()!=UINT(height)){
-            paintBuffer.reset(new Bitmap(width,height,PixelFormat32bppRGB));dirty=nullptr;}
-        // Clear and render offscreen, then present the complete frame once. The
-        // destination DC clips this copy to the invalid preview and excludes the
-        // native controls, so neither a white clear nor partial geometry is visible.
-        {Graphics frame(paintBuffer.get());paintContent(frame,width,height,dirty);}
-        Graphics target(dc);if(dirty){Rect r(dirty->left,dirty->top,dirty->right-dirty->left,dirty->bottom-dirty->top);target.DrawImage(paintBuffer.get(),r,r.X,r.Y,r.Width,r.Height,UnitPixel);return;}target.DrawImage(paintBuffer.get(),0,0,width,height);
+        RECT client;GetClientRect(h,&client);int w=client.right,ht=client.bottom;if(w<=0||ht<=0)return;
+        if(!paintBuffer||paintBuffer->GetWidth()!=UINT(w)||paintBuffer->GetHeight()!=UINT(ht)){createSurface(dc,w,ht);dirty=nullptr;}
+        float factor=dpi/96.f;RectF chart,molecule;panes(w/factor,ht/factor,chart,molecule);
+        auto touches=[&](RectF a){return !dirty||(a.X*factor<dirty->right&&a.GetRight()*factor>dirty->left&&a.Y*factor<dirty->bottom&&a.GetBottom()*factor>dirty->top);};
+        double low,high;displayRange(true,low,high);
+        std::vector<double> ck={chart.X,chart.Y,chart.Width,chart.Height,double(dpi),low,high,amplitude,protonMHz,double(hzAxis),double(chartFocus),double(activeTab)};
+        std::vector<double> sk={molecule.X,molecule.Y,molecule.Width,molecule.Height,double(dpi),structureZoom,structurePan.x,structurePan.y,double(legacyPreview)};
+        bool fastDrag=previewDrag==2&&!dragPixels.empty()&&pixels;
+        bool sameC=dirty&&!peaks.empty()&&ck==chartKey,sameS=dirty&&structure&&sk==structureKey;
+        // Rendering a bounding box spanning both panes used to redraw the
+        // molecule, including a GPU readback, even for a hover-only change.
+        if(pixels)GdiFlush();
+        paintingBase=true;
+        {Graphics frame(paintBuffer.get());paintContent(frame,w,ht,dirty,sameC,sameS||fastDrag);}
+        paintingBase=false;
+        if(touches(chart))chartKey=ck;
+        if(touches(molecule)){
+            if(fastDrag){paintDrag(w);structureKey.clear();structureHits.clear();}
+            else structureKey=sk;
+        }
+        auto r=dirty?*dirty:client;
+        if(surfaceDC)BitBlt(dc,r.left,r.top,r.right-r.left,r.bottom-r.top,surfaceDC,r.left,r.top,SRCCOPY);
+        else{Graphics copy(dc);Rect area(r.left,r.top,r.right-r.left,r.bottom-r.top);copy.DrawImage(paintBuffer.get(),area,area.X,area.Y,area.Width,area.Height,UnitPixel);}
+        if(hoverRow>=0){
+            Graphics overlay(dc);overlay.SetClip(Rect(r.left,r.top,r.right-r.left,r.bottom-r.top));overlay.ScaleTransform(factor,factor);
+            overlay.SetSmoothingMode(SmoothingModeAntiAlias);
+            if(touches(chart))drawChartGroupFrame(overlay,chart.X+42,chart.Y+16,chart.GetRight()-20,chart.GetBottom()-32);
+            if(touches(molecule)){Pen border(Color(220,32,122),1.6f);
+                for(const auto& hit:structureHits)if(hit.row==hoverRow)overlay.DrawRectangle(&border,hit.bounds);}
+        }
     }
     void refreshResults(HWND h){
+        resetHover();collectAssignmentBoxes();chartKey.clear();structureKey.clear();
         refreshPredictionStatus(h);studio_i18n::setWindowText(GetDlgItem(h,721),failures[activeTab].empty()?L"核磁预测仅供参考。":W(failures[activeTab]).c_str());studio_i18n::setWindowText(GetDlgItem(h,737),W(conditions()+"；谱图 / 结构：滚轮缩放、拖动平移、双击复位").c_str());
         ListView_DeleteAllItems(list);LVCOLUMNW column={};column.mask=LVCF_TEXT;column.pszText=const_cast<wchar_t*>(fluorine?L"等价 F 数":carbon?L"等价 C 数":L"积分 (H)");studio_i18n::sendMessage(list,LVM_SETCOLUMNW,1,(LPARAM)&column);
         for(size_t i=0;i<peaks.size();++i){auto& p=peaks[i];wchar_t ppm[32],amount[32];swprintf(ppm,32,L"%.3f",p.ppm);swprintf(amount,32,L"%.2f",p.h);wchar_t hz[40];swprintf(hz,40,L"%.2f",p.ppm*nucleusMHz());std::wstring cells[]={ppm,amount,W(p.atom),W(displayedMultiplicity(p)),W(p.reason),hz};LVITEMW item={};item.mask=LVIF_TEXT;item.iItem=int(i);item.pszText=&cells[0][0];studio_i18n::sendMessage(list,LVM_INSERTITEMW,0,(LPARAM)&item);for(int col=1;col<6;++col){item.iSubItem=col;item.pszText=&cells[col][0];studio_i18n::sendMessage(list,LVM_SETITEMTEXTW,i,(LPARAM)&item);}}
@@ -366,12 +480,21 @@ struct NmrDialog {
         updateSimulation(h);
     }
     void updateSimulation(HWND h){
+        chartKey.clear();
         simulated.clear();
         if(simulate){
-            std::string flags="t";if(geminal)flags+="g";if(longRange)flags+="l";if(strongCoupling)flags+="s";if(isotopeSplitting)flags+="i";
+            std::string flags="ta";if(geminal)flags+="g";if(longRange)flags+="l";if(strongCoupling)flags+="s";if(isotopeSplitting)flags+="i";
             std::string result,action="spin;"+std::string(solventKey(solventIndex))+";"+std::to_string(protonMHz)+";"+flags;
             if(chemservice::run(h,source,"text/xml","text/plain",action,&result)){
-                std::istringstream stream(result);SpectrumLine line;while(stream>>line.ppm>>line.area)simulated.push_back(line);
+                std::istringstream stream(result);std::string record;
+                while(std::getline(stream,record)){
+                    std::istringstream fields(record);SpectrumLine line={};std::string owners;
+                    if(!(fields>>line.ppm>>line.area>>owners))continue;
+                    std::replace(owners.begin(),owners.end(),',',' ');
+                    std::istringstream rows(owners);if(!(rows>>line.row)||line.row<0)continue;
+                    int row;while(rows>>row)if(row>=0)line.sharedRows.push_back(row);
+                    simulated.push_back(std::move(line));
+                }
             }else{simulate=false;MessageBoxW(h,W(result).c_str(),L"耦合模拟",MB_OK);}
         }
         InvalidateRect(h,nullptr,TRUE);
@@ -417,7 +540,7 @@ struct NmrDialog {
         if(!d)return DefWindowProcW(h,msg,w,l);
         if(msg==WM_APP+286){d->updateSimulation(h);return 0;}
         if(msg==WM_CREATE){d->window=h;if(!d->source.empty()){d->loadDefaults(apppaths::dataFile(L"interface.ini"));if(d->simulate)PostMessageW(h,WM_APP+286,0,0);}for(int i=0;i<3;++i)d->fractions[i]=std::max(150,std::min(850,int(GetPrivateProfileIntW(L"NMR",dividerKey(i),d->fractions[i],apppaths::dataFile(L"interface.ini").c_str()))));SetWindowLongPtrW(h,GWL_STYLE,GetWindowLongPtrW(h,GWL_STYLE)|WS_CLIPCHILDREN);d->dpi=GetDpiForWindow(h);if(!d->dpi)d->dpi=96;d->font=CreateFontW(-MulDiv(10,d->dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
-            auto child=[&](const wchar_t* kind,const wchar_t* text,DWORD style,int id){HWND c=studio_i18n::createWindowEx(0,kind,text,WS_CHILD|WS_VISIBLE|style,0,0,10,10,h,(HMENU)(INT_PTR)id,GetModuleHandleW(0),0);studio_i18n::sendMessage(c,WM_SETFONT,(WPARAM)d->font,TRUE);return c;};
+            auto child=[&](const wchar_t* kind,const wchar_t* text,DWORD style,int id){if(actionButton(id))style=(style&~BS_TYPEMASK)|BS_OWNERDRAW;HWND c=studio_i18n::createWindowEx(0,kind,text,WS_CHILD|WS_VISIBLE|style,0,0,10,10,h,(HMENU)(INT_PTR)id,GetModuleHandleW(0),0);if(actionButton(id))SetWindowSubclass(c,actionHover,1,reinterpret_cast<DWORD_PTR>(d));studio_i18n::sendMessage(c,WM_SETFONT,(WPARAM)d->font,TRUE);return c;};
             d->tabs=child(WC_TABCONTROLW,L"",WS_TABSTOP,730);const wchar_t* tabNames[]={L"¹H 氢谱",L"¹³C 碳谱",L"¹⁹F 氟谱"};for(int i=0;i<3;++i){TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(tabNames[i]);studio_i18n::sendMessage(d->tabs,TCM_INSERTITEMW,i,(LPARAM)&item);}auto heading=W(d->nucleus()+" NMR 预测");child(L"STATIC",heading.c_str(),0,720);child(L"STATIC",L"",SS_RIGHT,739);child(L"STATIC",L"核磁预测仅供参考。",0,721);child(L"BUTTON",L"设置",WS_TABSTOP,740);child(L"BUTTON",L"二维谱…",WS_TABSTOP,742);child(L"BUTTON",L"耦合模拟…",WS_TABSTOP,743);
             child(L"STATIC",L"溶剂",0,731);auto solvent=child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,732);for(int i=0;i<12;++i)studio_i18n::sendMessage(solvent,CB_ADDSTRING,0,(LPARAM)solventName(i));studio_i18n::sendMessage(solvent,CB_SETCURSEL,d->solventIndex,0);
             child(L"STATIC",L"仪器 ¹H 频率 / MHz",0,733);auto frequency=child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWN|WS_VSCROLL,734);for(auto value:{60,100,200,300,400,500,600,700,800,900,1000,1200}){auto text=std::to_wstring(value);studio_i18n::sendMessage(frequency,CB_ADDSTRING,0,(LPARAM)text.c_str());}studio_i18n::setWindowText(frequency,std::to_wstring(d->protonMHz).c_str());
@@ -425,10 +548,10 @@ struct NmrDialog {
             child(L"BUTTON",L"应用条件",WS_TABSTOP,735);child(L"BUTTON",L"Hz 横轴",WS_TABSTOP|BS_AUTOCHECKBOX,736);child(L"STATIC",L"谱图 / 结构：滚轮缩放、拖动平移、双击复位",0,737);child(L"BUTTON",L"显示全谱",WS_TABSTOP,738);
             auto gain=child(TRACKBAR_CLASSW,L"峰高",WS_TABSTOP|TBS_VERT|TBS_NOTICKS,744);
             SendMessageW(gain,TBM_SETRANGE,TRUE,MAKELPARAM(0,100));SendMessageW(gain,TBM_SETPOS,TRUE,60);
-            d->list=child(WC_LISTVIEWW,L"",WS_TABSTOP|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,724);studio_i18n::sendMessage(d->list,LVM_SETEXTENDEDLISTVIEWSTYLE,0,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_GRIDLINES);
+            d->list=child(WC_LISTVIEWW,L"",WS_TABSTOP|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS,724);SetWindowSubclass(d->list,listHoverProc,1,reinterpret_cast<DWORD_PTR>(d));studio_i18n::sendMessage(d->list,LVM_SETEXTENDEDLISTVIEWSTYLE,0,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_GRIDLINES);
             const wchar_t* titles[]={L"δ (ppm)",d->carbon?L"等价碳数":L"积分 (H)",L"原子序号",L"裂分（示意）",L"预测依据",L"Δν / Hz"};int widths[]={80,80,100,110,440,110};for(int i=0;i<6;++i){LVCOLUMNW col={};col.mask=LVCF_TEXT|LVCF_WIDTH;col.pszText=const_cast<wchar_t*>(titles[i]);col.cx=d->px(widths[i]);studio_i18n::sendMessage(d->list,LVM_INSERTCOLUMNW,i,(LPARAM)&col);}
             child(L"BUTTON",L"复制峰表",WS_TABSTOP,722);child(L"BUTTON",L"导出报告图…",WS_TABSTOP,723);child(L"BUTTON",L"复制报告图",WS_TABSTOP,725);child(L"BUTTON",L"导出 CSV…",WS_TABSTOP,726);child(L"BUTTON",L"关闭",WS_TABSTOP|BS_DEFPUSHBUTTON,IDCANCEL);d->layout(h);d->refreshResults(h);if(d->predictor||d->asyncPredictor)PostMessageW(h,WM_APP+93,0,0);return 0;}
-        if(msg==WM_APP+93){d->loadTab(h,0);return 0;}if(msg==WM_APP+94){d->finishPrediction(h,uint64_t(w));return 0;}if(msg==WM_NOTIFY){auto header=reinterpret_cast<NMHDR*>(l);if(header->hwndFrom==d->tabs&&header->code==TCN_SELCHANGE){d->loadTab(h,int(studio_i18n::sendMessage(d->tabs,TCM_GETCURSEL,0,0)));}else if(header->hwndFrom==d->list&&header->code==LVN_ITEMCHANGED){auto change=reinterpret_cast<NMLISTVIEW*>(l);if((change->uChanged&LVIF_STATE)&&(change->uNewState&LVIS_SELECTED)){d->chartFocus=change->iItem;d->chartZoom=1;d->invalidatePreview(h,1);}}return 0;}
+        if(msg==WM_APP+93){d->loadTab(h,0);return 0;}if(msg==WM_APP+94){d->finishPrediction(h,uint64_t(w));return 0;}if(msg==WM_NOTIFY){auto header=reinterpret_cast<NMHDR*>(l);if(header->hwndFrom==d->list&&header->code==NM_CUSTOMDRAW)return d->drawHoverRow(reinterpret_cast<NMLVCUSTOMDRAW*>(l));if(header->hwndFrom==d->tabs&&header->code==TCN_SELCHANGE){d->loadTab(h,int(studio_i18n::sendMessage(d->tabs,TCM_GETCURSEL,0,0)));}else if(header->hwndFrom==d->list&&header->code==LVN_ITEMCHANGED){auto change=reinterpret_cast<NMLISTVIEW*>(l);if((change->uChanged&LVIF_STATE)&&(change->uNewState&LVIS_SELECTED)){d->chartFocus=change->iItem;d->chartZoom=1;d->invalidatePreview(h,1);}}return 0;}
         if(msg==WM_SETCURSOR||msg==WM_LBUTTONDOWN){
             POINT pt;GetCursorPos(&pt);ScreenToClient(h,&pt);
             if(msg==WM_LBUTTONDOWN)pt={GET_X_LPARAM(l),GET_Y_LPARAM(l)};
@@ -454,7 +577,7 @@ struct NmrDialog {
             return 0;
         }
         if(msg==WM_MOUSEWHEEL&&!d->peaks.empty()){
-            POINT point={GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&point);Vec2 p(point.x*96.0/d->dpi,point.y*96.0/d->dpi);RectF chart,molecule;d->previewRects(h,&chart,&molecule);double factor=std::pow(1.25,double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA);
+            d->setHover(nullptr,-1);POINT point={GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(h,&point);Vec2 p(point.x*96.0/d->dpi,point.y*96.0/d->dpi);RectF chart,molecule;d->previewRects(h,&chart,&molecule);double factor=std::pow(1.25,double(GET_WHEEL_DELTA_WPARAM(w))/WHEEL_DELTA);
             if(insidePreview(chart,p)){
                 double previous=d->chartZoom;
                 d->zoomChart(chart,p.x,factor);
@@ -468,15 +591,21 @@ struct NmrDialog {
         }
         if((msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK)&&!d->peaks.empty()){
             Vec2 p(GET_X_LPARAM(l)*96.0/d->dpi,GET_Y_LPARAM(l)*96.0/d->dpi);RectF chart,molecule;d->previewRects(h,&chart,&molecule);int area=insidePreview(chart,p)?1:insidePreview(molecule,p)&&d->structure?2:0;
-            if(area){if(msg==WM_LBUTTONDBLCLK){if(area==1)d->resetChart();else{d->structureZoom=1;d->structurePan=Vec2();}d->previewDrag=0;if(GetCapture()==h)ReleaseCapture();d->invalidatePreview(h,area);return 0;}
+            if(area){d->setHover(nullptr,-1);if(msg==WM_LBUTTONDBLCLK){if(area==1)d->resetChart();else{d->structureZoom=1;d->structurePan=Vec2();}d->previewDrag=0;if(GetCapture()==h)ReleaseCapture();d->invalidatePreview(h,area);return 0;}
                 if(area==2&&d->paintBuffer){
                     UpdateWindow(h);
                     float scale=d->dpi/96.f;
                     Rect crop(int(molecule.X*scale),int((molecule.Y+22)*scale),int(molecule.Width*scale),int((molecule.Height-22)*scale));
-                    d->dragImage.reset(d->paintBuffer->Clone(crop,PixelFormat32bppRGB));
+                    d->captureStructure(crop);if(d->dragPixels.empty())d->dragImage.reset(d->paintBuffer->Clone(crop,PixelFormat32bppRGB));
                     if(d->dragImage&&d->dragImage->GetLastStatus()!=Ok)d->dragImage.reset();
                 }
                 d->previewDrag=area;d->panPress=p;d->panStart=d->structurePan;double low,high;d->chartRange(true,&low,&high);d->panChartCenter=(low+high)*.5;SetCapture(h);return 0;}
+        }
+        if(msg==WM_MOUSELEAVE&&d->hoverSource==h)d->setHover(nullptr,-1);
+        if(msg==WM_MOUSEMOVE&&!d->previewDrag&&!d->divider){
+            PointF point(GET_X_LPARAM(l)*96.f/d->dpi,GET_Y_LPARAM(l)*96.f/d->dpi);
+            int row=hitRow(d->chartHits,point);
+            d->setHover(h,row>=0?row:hitRow(d->structureHits,point));trackLeave(h);
         }
         if(msg==WM_MOUSEMOVE&&d->previewDrag){
             Vec2 p(GET_X_LPARAM(l)*96.0/d->dpi,GET_Y_LPARAM(l)*96.0/d->dpi),delta=p-d->panPress;RectF chart,molecule;d->previewRects(h,&chart,&molecule);
@@ -484,14 +613,30 @@ struct NmrDialog {
             else if(d->chartZoom>1){double low,high,baseLow,baseHigh;d->chartRange(true,&low,&high);d->baseChartRange(true,&baseLow,&baseHigh);double span=high-low;d->chartCenter=std::max(baseLow+span*.5,std::min(baseHigh-span*.5,d->panChartCenter+delta.x*span/std::max(1.f,chart.Width-62)));}
             if(d->previewDrag==2||d->chartZoom>1)d->invalidatePreview(h,d->previewDrag);return 0;
         }
-        if((msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED)&&d->previewDrag){d->invalidatePreview(h,d->previewDrag);d->dragImage.reset();d->previewDrag=0;if(GetCapture()==h)ReleaseCapture();return 0;}
+        if((msg==WM_LBUTTONUP||msg==WM_CAPTURECHANGED)&&d->previewDrag){d->invalidatePreview(h,d->previewDrag);d->dragImage.reset();d->dragPixels.clear();d->structureKey.clear();d->previewDrag=0;if(GetCapture()==h)ReleaseCapture();return 0;}
         if(msg==WM_CAPTURECHANGED)d->previewDrag=0;
+        if(msg==WM_DRAWITEM){
+            auto item=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+            if(item&&item->CtlType==ODT_BUTTON&&actionButton(item->CtlID)){
+                HIGHCONTRASTW contrast={sizeof(HIGHCONTRASTW)};
+                SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0);
+                if(contrast.dwFlags&HCF_HIGHCONTRASTON){
+                    RECT r=item->rcItem;auto dc=item->hDC;int saved=SaveDC(dc);
+                    DrawFrameControl(dc,&r,DFC_BUTTON,DFCS_BUTTONPUSH|((item->itemState&ODS_SELECTED)?DFCS_PUSHED:0));
+                    wchar_t caption[128]={};GetWindowTextW(item->hwndItem,caption,128);
+                    SelectObject(dc,d->font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,GetSysColor(item->itemState&ODS_DISABLED?COLOR_GRAYTEXT:COLOR_BTNTEXT));
+                    DrawTextW(dc,caption,-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+                    if(item->itemState&ODS_FOCUS){InflateRect(&r,-3,-3);DrawFocusRect(dc,&r);}RestoreDC(dc,saved);
+                }else studio_ui::button(item,false,item->hwndItem==d->hotAction&&!(item->itemState&ODS_DISABLED),d->dpi/96.f,true);
+                return TRUE;
+            }
+        }
         if(msg==WM_ERASEBKGND)return 1;
         if(msg==WM_VSCROLL&&(HWND)l==GetDlgItem(h,744)){
             d->amplitude=pow(2.,(60.-SendMessageW((HWND)l,TBM_GETPOS,0,0))/15.);
             InvalidateRect(h,nullptr,FALSE);return 0;
         }
-        if(msg==WM_SIZE){d->layout(h);return 0;}if(msg==WM_PAINT){PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);d->paint(h,dc,&ps.rcPaint);EndPaint(h,&ps);return 0;}
+        if(msg==WM_SIZE){d->dragPixels.clear();d->layout(h);return 0;}if(msg==WM_PAINT){PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);d->paint(h,dc,&ps.rcPaint);EndPaint(h,&ps);return 0;}
         if(msg==WM_GETMINMAXINFO){auto m=(MINMAXINFO*)l;m->ptMinTrackSize={d->px(850),d->px(610)};return 0;}
         if(msg==WM_COMMAND){if(LOWORD(w)==743)d->couplingSettings(h);if(LOWORD(w)==742)d->exportCorrelation(h);if(LOWORD(w)==740){d->showSettings(h);}if(LOWORD(w)==735)d->applyConditions(h);if(LOWORD(w)==736){d->hzAxis=studio_i18n::sendMessage(GetDlgItem(h,736),BM_GETCHECK,0,0)==BST_CHECKED;d->invalidatePreview(h,1);}if(LOWORD(w)==738){d->resetChart();ListView_SetItemState(d->list,-1,0,LVIS_SELECTED);d->invalidatePreview(h,1);}if(LOWORD(w)==722)d->copy(h);if(LOWORD(w)==723)d->saveReport(h);if(LOWORD(w)==725)d->copyReport(h);if(LOWORD(w)==726)d->saveCSV(h);if(LOWORD(w)==IDCANCEL){if(d->closePage)d->closePage();else DestroyWindow(h);}return 0;}
         if(msg==WM_DESTROY){d->cancelPredictions();d->window=0;return 0;}if(msg==WM_CLOSE){if(d->closePage)d->closePage();else DestroyWindow(h);return 0;}return DefWindowProcW(h,msg,w,l);}
@@ -509,9 +654,22 @@ struct NmrDialog {
                 for(const auto& b:doc.bonds().records())if(b.isAlive()&&(b.beginAtom==entry.first||b.endAtom==entry.first)){Vec2 v=doc.atoms().get(b.beginAtom==entry.first?b.endAtom:b.beginAtom)->position-atom.position;double l=length(v);if(l>0)score+=std::pow(std::max(0.,dot(dir,v*(1/l))),8)*100;}
                 score+=step*.001;if(score<best){best=score;offset=box.min-atom.position+Vec2(0,size*.85);}}
             occupied.push_back(Box(atom.position+offset-Vec2(0,size*.85),atom.position+offset+Vec2(w,height-size*.85)));
-            for(size_t i=0;i<labels.size();++i){auto t=tags.NewElement("tag");t->SetAttribute("name",fluorine?"MoleculeStudio.NMR.19F":carbon?"MoleculeStudio.NMR.13C":"MoleculeStudio.NMR.1H");t->SetAttribute("dx",offset.x);t->SetAttribute("dy",offset.y+size*1.15*i);auto quality=entry.second[i].quality;t->SetAttribute("color",quality=="good"?0x0000ffffu:quality=="medium"?0xcc00ccffu:0xdd2222ffu);auto r=tags.NewElement("s");r->SetAttribute("font",doc.defaultFont().c_str());r->SetAttribute("size",size);r->SetText(labels[i].c_str());t->InsertEndChild(r);root->InsertEndChild(t);}
+            for(size_t i=0;i<labels.size();++i){auto t=tags.NewElement("tag");if(entry.second[i].predictionRow>=0)t->SetAttribute("predictionRow",entry.second[i].predictionRow);t->SetAttribute("name",fluorine?"MoleculeStudio.NMR.19F":carbon?"MoleculeStudio.NMR.13C":"MoleculeStudio.NMR.1H");t->SetAttribute("dx",offset.x);t->SetAttribute("dy",offset.y+size*1.15*i);auto quality=entry.second[i].quality;t->SetAttribute("color",quality=="good"?0x0000ffffu:quality=="medium"?0xcc00ccffu:0xdd2222ffu);auto r=tags.NewElement("s");r->SetAttribute("font",doc.defaultFont().c_str());r->SetAttribute("size",size);r->SetText(labels[i].c_str());t->InsertEndChild(r);root->InsertEndChild(t);}
             tinyxml2::XMLPrinter printer;tags.Print(&printer);bag.set("studio.atom.tags",printer.CStr());
         }
+    }
+    HWND hotAction=nullptr;
+    static bool actionButton(int id){
+        switch(id){case 722:case 723:case 725:case 726:case 738:case 740:case 742:return true;default:return false;}
+    }
+    static LRESULT CALLBACK actionHover(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data){
+        auto d=reinterpret_cast<NmrDialog*>(data);
+        if(msg==WM_MOUSEMOVE&&d->hotAction!=h){
+            HWND old=d->hotAction;d->hotAction=h;trackLeave(h);
+            if(old)InvalidateRect(old,nullptr,FALSE);InvalidateRect(h,nullptr,FALSE);
+        }else if(msg==WM_MOUSELEAVE&&d->hotAction==h){d->hotAction=nullptr;InvalidateRect(h,nullptr,FALSE);}
+        else if(msg==WM_NCDESTROY){if(d->hotAction==h)d->hotAction=nullptr;RemoveWindowSubclass(h,actionHover,id);}
+        return DefSubclassProc(h,msg,w,l);
     }
     HWND createEmbedded(HWND parent){
         embedded=true;WNDCLASSEXW wc={};wc.cbSize=sizeof(wc);wc.style=CS_DBLCLKS;wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(0);wc.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));wc.lpszClassName=L"MoleculeStudioNmrPage";RegisterClassExW(&wc);

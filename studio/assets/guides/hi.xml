@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">संरचना → नाम</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="9.3" face="0" color="4">अणु चुनें और संरचना से नाम बनाकर कैनवास पर जोड़ें।</s>
+      <s font="4" size="9.3" face="0" color="4">अणु चुनें और कैनवास पर नाम जोड़ने के लिए «संरचना ⇄ नाम» पर क्लिक करें।</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">ऑक्सीजन</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">हरे बॉक्स चयन दर्शाते हैं। शिखर सांकेतिक हैं।</s>
+      <s font="4" size="9" face="0" color="8">गुलाबी चौखटे शिखरों को परमाणु लेबल से जोड़ते हैं। तालिका की संबंधित पंक्ति उभरती है।</s>
     </t>
   </quick><manual title="सचित्र मार्गदर्शिका"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

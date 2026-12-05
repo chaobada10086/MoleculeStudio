@@ -370,6 +370,14 @@ Error Document::addBondRecord(const BondRecord& record, ObjectId* out) {
     BondRecord oriented = record;
     orientDative(*this, oriented);
     const ObjectId id = bonds_.push(oriented);
+    // A reused slab slot is a new bond. The deleted bond's imported XML may
+    // still reference another endpoint, even when its numeric signature matches.
+    const ObjectRef ref(ObjectKind::Bond,id);
+    auto previous=objectExtensions_.find(ref);
+    if(previous!=objectExtensions_.end()){
+        noteTouchedExtensions(ref,false);
+        objectExtensions_.erase(previous);
+    }
     bondIndex_[key] = id;
     if (adjacency_.size() < atoms_.size()) adjacency_.resize(atoms_.size());
     adjacency_[record.beginAtom].push_back(id);

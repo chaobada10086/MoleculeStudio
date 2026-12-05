@@ -17,7 +17,7 @@
     require(has(button("chooseArrowTool_Large_Solid"),1,"e  选择箭头工具")&&!has(button("chooseArrowTool_Large_Solid"),2,"e  选择"),"atom e overrides generic arrow shortcut");
     require(has(button("chooseEdittingTool_Text"),2,"t  选择文字工具"),"unshadowed generic tool key falls back over an atom");
     require(has(button("chooseDrawingTool_Circle_Hollow"),1,"无可用快捷键"),"no invented shortcut for a tool without a native binding");
-    require(has(button("@clean"),1,"Ctrl+Shift+K")&&has(button("@structureToName"),1,"Ctrl+Alt+N"),"menu shortcuts also follow the current catalog");
+    require(has(button("@clean"),1,"Ctrl+Shift+K")&&button("@convertName").id=="quickConvertName"&&has(Button("","结构转命名","","@structureToName"),1,"Ctrl+Alt+N"),"menu shortcuts also follow the current catalog");
     size_t drawing=0;std::ofstream report(testOut+"/drawing_shortcuts.tsv");report<<"icon\tno_hotspot\tatom\tbond\n";
     for(const auto& group:tools)for(const auto& tool:group.items){if(tool.cmd.compare(0,6,"choose")!=0)continue;++drawing;report<<tool.label;
         for(int scope=1;scope<=3;++scope){auto context=shortcut_hints::describe(config,tool,scope);require(!context.text.empty()&&!context.badge.empty(),"every drawing icon has all three context descriptions");for(const auto& entry:context.entries){bool effective=tool.cmd=="chooseSelectionTool_Lasso"&&entry.key=="Alt";for(const auto& row:config.rows)if(row.key&&shortcut_hints::keyText(row)==entry.key&&shortcut_hints::effective(config,row.key,row.modifiers,scope)==&row)effective=true;require(effective,"every advertised chord resolves in its advertised context");}report<<'\t'<<context.text;}report<<'\n';

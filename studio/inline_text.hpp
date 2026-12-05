@@ -1,6 +1,7 @@
 #ifndef STUDIO_INLINE_TEXT_HPP
 #define STUDIO_INLINE_TEXT_HPP
 #include "chem_italic.hpp"
+#include "carbonyl_input.hpp"
 #include "chem_completion.hpp"
 #include "engine/ion_labels.hpp"
 #include "engine/bond_hydrogens.hpp"
@@ -25,6 +26,7 @@ struct InlineTextEditor {
     std::function<bool(UINT,WPARAM)> shortcut;
     Session* session=nullptr;HWND owner=0,canvas=0,hwnd=0,acceptButton=0,cancelButton=0,help=0;WNDPROC original=nullptr;
     TextEditHost* host=nullptr;
+    std::string pendingSiteChoices;
     HWND alternateView=nullptr;
     POINT alternatePoint={};
     void setAlternateView(HWND view,POINT point){if(active){alternateView=view;alternatePoint=point;position();}}
@@ -137,7 +139,7 @@ struct InlineTextEditor {
         if(active&&!finish(true).ok())return;
         manualCase=false;ImmAssociateContextEx(canvas,nullptr,IACE_DEFAULT);session->cancel();resizing=false;text=t;atom=a;anchor=p;widthLimit=a==kInvalidObjectId?wrap:0;
         composing=false;spacingFace.clear();measuredStyles.clear();ascentKey.clear();lineHeight=0;format=TextFormat();format.colorRGBA=session->graphicsColor;size=nextSize;family=nextFamily;format.flags=nextFlags;initial.clear();initialColors.clear();
-        if(a!=kInvalidObjectId){format.colorRGBA=0x000000FFu;size=10;if(auto v=session->doc.documentExtensions().findValue("studio.style.LabelSize"))size=std::atof(v->c_str());family=session->doc.defaultFont();if(auto f=session->doc.documentExtensions().findValue("studio.style.LabelFontName"))family=*f;anchor=session->doc.atoms().get(a)->position;TextRun r;r.fontName=family;r.size=size;r.utf8=session->doc.atomLabel(a);if(r.utf8.empty())r.utf8=core::elementSymbol(session->doc.atoms().get(a)->element);initial=studioatom::runs(session->doc,a);if(initial.empty())initial.push_back(r);if(blankStart(a))initial.clear();}
+        if(a!=kInvalidObjectId){format.colorRGBA=0x000000FFu;size=10;if(auto v=session->doc.documentExtensions().findValue("studio.style.LabelSize"))size=std::atof(v->c_str());family=session->doc.defaultFont();if(auto f=session->doc.documentExtensions().findValue("studio.style.LabelFontName"))family=*f;anchor=session->doc.atoms().get(a)->position;TextRun r;r.fontName=family;r.size=size;r.utf8=session->doc.atomLabel(a);if(r.utf8.empty())r.utf8=core::elementSymbol(session->doc.atoms().get(a)->element);initial=studioatom::runs(session->doc,a);if(initial.empty())initial.push_back(r);auto shown=nicknameform::visibleChoice(r.utf8);if(shown!=r.utf8)nicknameform::trimChoiceRuns(initial,shown.size());if(blankStart(a))initial.clear();}
         else if(t!=kInvalidObjectId){auto r=session->doc.texts().get(t);anchor=r->position;size=r->size>0?r->size:size;format=r->format;family=format.fontName.empty()?session->doc.defaultFont():format.fontName;initial=session->doc.runs(t);}
         if(t!=kInvalidObjectId){const auto& bag=static_cast<const Document&>(session->doc).extensions(ObjectRef(ObjectKind::Text,t));if(auto width=bag.findValue("studio.text.width"))widthLimit=std::max(0.,std::atof(width->c_str()));}
         if(t!=kInvalidObjectId||a!=kInvalidObjectId){auto& bag=static_cast<const Document&>(session->doc).extensions(editingObject());if(auto colors=bag.findValue("studio.text.colors")){std::istringstream in(*colors);uint32_t c;while(in>>c)initialColors.push_back(c);}if(auto color=bag.findValue("studio.color"))format.colorRGBA=uint32_t(std::strtoull(color->c_str(),0,10));}
@@ -246,11 +248,20 @@ struct InlineTextEditor {
             if(appliedWrap!=0){studio_i18n::sendMessage(hwnd,EM_SETTARGETDEVICE,0,0);appliedWrap=0;}
         }else if(appliedWrap!=1){studio_i18n::sendMessage(hwnd,EM_SETTARGETDEVICE,0,1);appliedWrap=1;}
         position();resetScroll();loading=false;studio_i18n::sendMessage(hwnd,EM_REQUESTRESIZE,0,0);}
+    int caretLineWidth() const{
+        CHARRANGE sel={};SendMessageW(hwnd,EM_EXGETSEL,0,(LPARAM)&sel);
+        LONG line=LONG(SendMessageW(hwnd,EM_EXLINEFROMCHAR,0,sel.cpMax));
+        LONG start=LONG(SendMessageW(hwnd,EM_LINEINDEX,line,0));
+        POINTL first={},last={};
+        SendMessageW(hwnd,EM_POSFROMCHAR,(WPARAM)&first,start);
+        SendMessageW(hwnd,EM_POSFROMCHAR,(WPARAM)&last,sel.cpMax);
+        return int(std::abs(last.x-first.x))+3;
+    }
     bool notify(NMHDR* hdr){if(hdr->hwndFrom!=hwnd)return false;
         // EN_CHANGE arrives as WM_COMMAND on the parent (handled there);
         // EN_SELCHANGE and EN_REQUESTRESIZE arrive here as WM_NOTIFY.
         if(hdr->code==EN_SELCHANGE&&active&&!loading){if(host)host->textEditSelectionChanged();return true;}
-        if(hdr->code==EN_REQUESTRESIZE&&active&&!loading){auto r=(REQRESIZE*)hdr;contentWidth=std::max(12,int(r->rc.right-r->rc.left));contentHeight=std::max(fullTextHeight(),int(r->rc.bottom-r->rc.top));if(widthLimit>0)contentWidth=std::max(12,int(std::lround(widthLimit*session->view().scale*session->view().dpiScale)));loading=true;position();resetScroll();loading=false;InvalidateRect(hwnd,0,FALSE);}return true;}
+        if(hdr->code==EN_REQUESTRESIZE&&active&&!loading){auto r=(REQRESIZE*)hdr;contentWidth=std::max(12,int(r->rc.right-r->rc.left));if(widthLimit<=0&&atom==kInvalidObjectId)contentWidth=std::max(contentWidth,caretLineWidth());contentHeight=std::max(fullTextHeight(),int(r->rc.bottom-r->rc.top));if(widthLimit>0)contentWidth=std::max(12,int(std::lround(widthLimit*session->view().scale*session->view().dpiScale)));loading=true;position();resetScroll();loading=false;InvalidateRect(hwnd,0,FALSE);}return true;}
     // Content changed (from the parent's EN_CHANGE): one coalesced re-layout
     // per pump cycle, however many input messages produced the change. The
     // heavy work — preview sync, re-wrap, scroll reset — runs in WM_APP+51.
@@ -331,7 +342,39 @@ struct InlineTextEditor {
         if(accept&&autoLayout){originalRuns=runs(false);for(const auto& run:originalRuns)originalPlain+=run.utf8;std::ostringstream colors;for(auto color:runColors)colors<<color<<' ';originalColors=colors.str();}
         std::string choice;
         auto typedLabel=U(value());
+        if(accept&&atom!=kInvalidObjectId&&session->doc.incidentBonds(atom).size()==1&&nicknameform::acetylInput(typedLabel)){
+            typedLabel="COMe";choice=typedLabel;
+        }
+        bool keepQuestionable=false;
+        if(accept&&!diagramCaption&&atom!=kInvalidObjectId&&!studio::validation::ignored(session->doc,atom)){
+            const auto issue=studio::validation::attachedFormula(session->doc,atom,typedLabel);
+            if(issue.exceeded()){
+                std::string detail=typedLabel+"：计入连接骨架的键后，"+elementSymbol(issue.element)+" 的键级总和是 "+
+                    std::to_string(issue.used)+"，超过普通中性写法的 "+std::to_string(issue.limit)+"。";
+                if(issue.element==14&&issue.used==5&&condensed::lower(typedLabel)=="sime3cl")
+                    detail+="\n若要画三甲基硅基，请用 SiMe3；若要保留氯并连接骨架，可用 SiMe2Cl。";
+                detail+="\n\n仍要保留这个标签吗？选择“否”可返回修改。";
+                if(studio_i18n::messageBox(owner,W(detail).c_str(),L"键端结构式检查",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES){
+                    closing=false;SetFocus(hwnd);return Error(ErrorCode::Unsupported,"请修改键端结构式");
+                }
+                keepQuestionable=true;
+            }
+        }
+        std::string siteChoices,listCaption;
+        if(accept&&!keepQuestionable&&choice.empty()&&atom!=kInvalidObjectId&&typedLabel!=previousPlain&&session->doc.incidentBonds(atom).size()==1){
+            std::vector<std::string> tokens;std::string unknown;
+            composedgroups::Branches singleGroup;
+            if(!composedgroups::parse(typedLabel,singleGroup)&&enumchoices::split(value(),tokens,unknown)&&tokens.size()>1){
+                if(!enumchoices::resolve(owner,tokens,siteChoices,listCaption)){
+                    closing=false;SetFocus(hwnd);return Error(ErrorCode::Unsupported,"已取消候选选择");
+                }
+                select(0,LONG(value().size()));auto normalized=W(listCaption);
+                studio_i18n::sendMessage(hwnd,EM_REPLACESEL,TRUE,(LPARAM)normalized.c_str());
+                typedLabel=listCaption;
+            }
+        }
         const auto choiceKey=chemcompletion::foldCase(typedLabel);
+        const auto family=chemcompletion::choiceFamily(typedLabel);
         // Exact element spelling always identifies the atom. For lowercase input
         // retain established group spellings such as cn -> CN.
         int typedElement=diagramCaption?0:elementNumber(typedLabel);
@@ -342,15 +385,46 @@ struct InlineTextEditor {
             if(known.empty()||known==symbol)typedElement=elementNumber(symbol);
         }
         if(typedElement&&!keepCase)choice=elementSymbol(typedElement);
-        auto ambiguity=chemcompletion::ambiguousGroups().find(choiceKey);
-        bool sharedExact=typedElement&&ambiguity!=chemcompletion::ambiguousGroups().end()&&ambiguity->second.count(typedLabel)&&ambiguity->second.count("#"+typedLabel);
-        if(accept&&!diagramCaption&&chemcompletion::enabled()&&ambiguity!=chemcompletion::ambiguousGroups().end()&&
-           (sharedExact||chemcompletion::multipleMeanings(typedLabel)||(!chemcompletion::exactAmbiguous(typedLabel)&&!elementNumber(typedLabel)))&&!chemcompletion::state().disabled.count(choiceKey)){
-            choice=groupchoice::choose(owner,choiceKey,false,atom!=kInvalidObjectId&&!session->doc.incidentBonds(atom).empty());
+
+        bool reuseChoice=atom!=kInvalidObjectId&&previousPlain!=typedLabel&&nicknameform::visibleChoice(previousPlain)==typedLabel;
+        if(atom!=kInvalidObjectId&&typedLabel==previousPlain&&!family.empty()){
+            const auto& attributes=session->doc.extensions(ObjectRef(ObjectKind::Atom,atom));
+            reuseChoice=attributes.findValue("studio.nickname.fragment")||attributes.findValue("studio.compound.fragment");
+        }
+        if(reuseChoice){choice=previousPlain;typedElement=0;}
+        if(accept&&siteChoices.empty()&&!reuseChoice&&!diagramCaption&&!family.empty()&&(atom!=kInvalidObjectId||chemcompletion::enabled())){
+            choice=groupchoice::choose(owner,family,false,atom!=kInvalidObjectId&&!session->doc.incidentBonds(atom).empty());
             if(choice.empty()){closing=false;SetFocus(hwnd);return Error(ErrorCode::Unsupported,"已取消官能团选择");}
             typedElement=0;
             if(choice[0]=='#'){choice.erase(0,1);typedElement=elementNumber(choice);}
             }
+        std::string branchTemplate;
+        if(accept&&siteChoices.empty()&&choice.empty()&&atom!=kInvalidObjectId&&session->doc.incidentBonds(atom).size()==1){
+            composedgroups::Branches spec;
+            if(composedgroups::parse(typedLabel,spec)&&(spec.carbonyl||!nickdata::find(chemcompletion::normalize(typedLabel)))){
+                if(spec.carbonyl&&!diagramCaption)choice=spec.spelling;
+                if(previousPlain==typedLabel){
+                    if(auto old=session->doc.extensions(ObjectRef(ObjectKind::Atom,atom)).findValue("studio.nickname.fragment"))branchTemplate=*old;
+                }
+                if(branchTemplate.empty()){
+                    std::map<std::string,std::string> decisions;
+                    for(auto& group:spec.groups){
+                        auto key=chemcompletion::choiceFamily(group);
+                        if(key.empty()||group=="H"||group=="F"||group=="Cl"||group=="Br"||group=="I"||group=="=O")continue;
+                        auto& selected=decisions[key];
+                        if(selected.empty())selected=groupchoice::choose(owner,key,false,true,false,true);
+                        if(selected.empty()){closing=false;SetFocus(hwnd);return Error(ErrorCode::Unsupported,"已取消取代基选择");}
+                        group=selected=="MeS"?"SMe":selected;
+                        if(!nickdata::find(group))group=nicknameform::oriented(group,false);
+                        if(!nickdata::find(group)){
+                            closing=false;studio_i18n::setWindowText(help,L"该选项没有可连接的取代基结构");SetFocus(hwnd);
+                            return Error(ErrorCode::Unsupported,"该选项没有可连接的取代基结构");
+                        }
+                    }
+                    if(!decisions.empty())branchTemplate=composedgroups::fragment(spec);
+                }
+            }
+        }
         if(accept&&!autoLayout&&!choice.empty()){select(0,LONG(value().size()));auto replacement=W(choice);studio_i18n::sendMessage(hwnd,EM_REPLACESEL,TRUE,(LPARAM)replacement.c_str());}
         bool matchedCaption=false;
         if(accept&&autoLayout){
@@ -405,7 +479,14 @@ struct InlineTextEditor {
         if(accept&&!typedElement&&a!=kInvalidObjectId&&!choice.empty()&&groupchoice::standaloneChoice(choice)&&!session->doc.incidentBonds(a).empty()){
             p=session->doc.atoms().alive(a)->position+Vec2(0,2*session->doc.defaultBondLength());a=kInvalidObjectId;
         }
-        if(accept){if(a!=kInvalidObjectId){e=session->submit(Command("原位原子标签",kInvalidateStructure|kInvalidateAppearance|kInvalidateGeometry,[a,plain,r,colors,autoLayout,automaticChanged,originalPlain,originalRuns,originalColors,previousPlain,typedElement](CommandContext& c){if(studio::diazo::requested(plain)&&studio::diazo::eligible(c.document,a)){auto e=studio::diazo::append(c.document,a,studio::diazo::axis(c.document,a),studio::diazo::externalValence(c.document,a));return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}const bool keepCompact=studioions::compact(c.document,a)&&c.document.atomLabel(a)==plain&&c.document.atoms().alive(a)->semantics.nodeType==uint8_t(NodeType::Nickname);auto outcome=typedElement?chemistry::setElementCommand(a,typedElement).execute(c):keepCompact?CommandResult::success():nicknames::labelCommand(a,plain).execute(c);auto e=outcome.error;if(e.ok()){c.document.setAtomLabel(a,plain);studioatom::set(c.document,a,r);auto& bag=c.document.extensions(ObjectRef(ObjectKind::Atom,a));if(autoLayout&&!chemcompletion::knownSpelling(plain).empty())bag.erase("pst.attr.MoleculeStudioLiteralLabel");else bag.set("pst.attr.MoleculeStudioLiteralLabel","1");if(automaticChanged)textbackup::save(c.document,ObjectRef(ObjectKind::Atom,a),originalPlain,originalRuns,originalColors,true);else if(previousPlain!=plain)bag.erase(textbackup::key());bag.erase("studio.color.override");bag.set("studio.text.colors",colors);bag.set("studio.text.colors.edited","1");if(typedElement){
+        if(accept&&!diagramCaption&&(typedLabel=="=o"||typedLabel=="=O")&&(a!=kInvalidObjectId||t==kInvalidObjectId)){
+            auto site=std::make_shared<ObjectId>(a);
+            e=session->submit(Command("添加羰基",kInvalidateStructure|kInvalidateSemantics|kInvalidateAppearance|kInvalidateGeometry,[site,p](CommandContext& c){
+                auto e=carbonylinput::apply(c.document,*site,p);
+                return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
+            }),"添加羰基");
+            if(e.ok())a=*site;
+        }else if(accept&&siteChoices.empty()){if(a!=kInvalidObjectId){e=session->submit(Command("原位原子标签",kInvalidateStructure|kInvalidateAppearance|kInvalidateGeometry,[a,plain,r,colors,autoLayout,automaticChanged,originalPlain,originalRuns,originalColors,previousPlain,typedElement,branchTemplate](CommandContext& c){if(studio::diazo::requested(plain)&&studio::diazo::eligible(c.document,a)){auto e=studio::diazo::append(c.document,a,studio::diazo::axis(c.document,a),studio::diazo::externalValence(c.document,a));return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}const bool keepCompact=studioions::compact(c.document,a)&&c.document.atomLabel(a)==plain&&c.document.atoms().alive(a)->semantics.nodeType==uint8_t(NodeType::Nickname);auto outcome=typedElement?chemistry::setElementCommand(a,typedElement).execute(c):keepCompact?CommandResult::success():nicknames::labelCommand(a,plain).execute(c);auto e=outcome.error;if(e.ok()){c.document.setAtomLabel(a,plain);studioatom::set(c.document,a,r);auto& bag=c.document.extensions(ObjectRef(ObjectKind::Atom,a));if(!branchTemplate.empty())bag.set("studio.nickname.fragment",branchTemplate);if(previousPlain!=plain)bag.erase("pst.attr.MoleculeStudioCandidates");if(autoLayout&&!chemcompletion::knownSpelling(plain).empty())bag.erase("pst.attr.MoleculeStudioLiteralLabel");else bag.set("pst.attr.MoleculeStudioLiteralLabel","1");if(automaticChanged)textbackup::save(c.document,ObjectRef(ObjectKind::Atom,a),originalPlain,originalRuns,originalColors,true);else if(previousPlain!=plain)bag.erase(textbackup::key());bag.erase("studio.color.override");bag.set("studio.text.colors",colors);bag.set("studio.text.colors.edited","1");if(typedElement){
                     for(auto key:{"studio.nickname.fragment","studio.compound.fragment","studio.compound.saved","studio.compound.anchor","studio.mechanism.ion.base","studio.mechanism.compact.valence","studio.hydrogens.manual","studio.query.description"})bag.erase(key);
                     auto sem=c.document.atoms().alive(a)->semantics;sem.implicitHydrogens=-1;
                     e=c.document.setAtomSemantics(a,sem);
@@ -435,7 +516,8 @@ struct InlineTextEditor {
                     return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
                 }),"输入多原子离子");a=*id;t=kInvalidObjectId;
             }
-            else if(!diagramCaption&&autoLayout&&(bridgedata::find(plain)||compounddata::hydride(plain)||studio::compact_radicals::find(plain)||(chemcompletion::exactAmbiguous(plain)&&(nickdata::find(plain)||plain=="MeS")))){
+            else if(!diagramCaption&&(((!choice.empty()||autoLayout)&&nicknameform::visibleChoice(plain)!=plain&&(nickdata::find(plain)||compounddata::find(plain)))||
+                (autoLayout&&(bridgedata::find(plain)||compounddata::hydride(plain)||studio::compact_radicals::find(plain)||(chemcompletion::exactAmbiguous(plain)&&(nickdata::find(plain)||plain=="MeS")))))){
                 auto id=std::make_shared<ObjectId>(kInvalidObjectId);
                 e=session->submit(Command("输入可拉出氢的试剂",kInvalidateStructure|kInvalidateSemantics|kInvalidateAppearance|kInvalidateGeometry,[id,p,sz,plain,r,t,automaticChanged,originalPlain,originalRuns,originalColors](CommandContext& c){
                     auto e=c.document.addAtom(p+Vec2(sz*.35,-sz*.35),6,id.get());
@@ -459,7 +541,7 @@ struct InlineTextEditor {
             }
         }
         if(!e.ok()){closing=false;studio_i18n::setWindowText(help,W("未保存："+e.message).c_str());if(completed)completed(e,accept);SetFocus(hwnd);PostMessageW(owner,WM_APP+31,0,0);return e;}
-        active=false;ImmAssociateContext(canvas,nullptr);ShowWindow(hwnd,SW_HIDE);for(auto control:{help,acceptButton,cancelButton})ShowWindow(control,SW_HIDE);session->input.setFocus(interaction::InputFocus::Canvas);bool textTool=session->entries[session->activeIndex].owner=="T09";if(textTool)session->activateCommand("chooseSelectionTool_Marquee");session->selected.clear();if(a!=kInvalidObjectId&&session->doc.atoms().alive(a))session->selected.push_back(ObjectRef(ObjectKind::Atom,a));if(t!=kInvalidObjectId&&session->doc.texts().alive(t))session->selected.push_back(ObjectRef(ObjectKind::Text,t));SetFocus(canvas);InvalidateRect(canvas,0,FALSE);PostMessageW(owner,WM_APP+31,0,0);closing=false;if(completed)completed(e,accept);return e;
+        active=false;ImmAssociateContext(canvas,nullptr);ShowWindow(hwnd,SW_HIDE);for(auto control:{help,acceptButton,cancelButton})ShowWindow(control,SW_HIDE);session->input.setFocus(interaction::InputFocus::Canvas);bool textTool=session->entries[session->activeIndex].owner=="T09";if(textTool)session->activateCommand("chooseSelectionTool_Marquee");session->selected.clear();if(a!=kInvalidObjectId&&session->doc.atoms().alive(a))session->selected.push_back(ObjectRef(ObjectKind::Atom,a));if(t!=kInvalidObjectId&&session->doc.texts().alive(t))session->selected.push_back(ObjectRef(ObjectKind::Text,t));SetFocus(canvas);InvalidateRect(canvas,0,FALSE);PostMessageW(owner,WM_APP+31,0,0);closing=false;if(completed)completed(e,accept);if(!siteChoices.empty()){pendingSiteChoices=std::move(siteChoices);PostMessageW(owner,WM_APP+185,WPARAM(a),0);}return e;
     }
     // Selecting a face/size for the text being edited must not change the default
     // for future captions: ChemDraw keeps the document's caption style as the
@@ -530,7 +612,7 @@ struct InlineTextEditor {
         if(m==WM_IME_ENDCOMPOSITION){self->composing=false;self->noteContentChange();if(self->host)self->host->textEditCompositionChanged(false);}
         if(m==WM_CHAR&&!self->active)return 0;
         if(m==WM_CHAR&&w==L'\r'&&self->suppressReturnChar){self->suppressReturnChar=false;return 0;}
-        if(m==WM_KEYDOWN&&!self->composing){self->suppressReturnChar=false;if(w==VK_ESCAPE){self->finish(true);return 0;}if(w==VK_RETURN){if(self->atom!=kInvalidObjectId||GetKeyState(VK_SHIFT)>=0||GetKeyState(VK_CONTROL)<0)self->finish(true);else{studio_i18n::sendMessage(h,EM_REPLACESEL,TRUE,(LPARAM)L"\r");self->suppressReturnChar=true;}return 0;}}
+        if(m==WM_KEYDOWN&&!self->composing){self->suppressReturnChar=false;if(w==VK_ESCAPE){self->finish(true);return 0;}if(w==VK_RETURN){if(self->atom!=kInvalidObjectId||GetKeyState(VK_SHIFT)>=0||GetKeyState(VK_CONTROL)<0){self->suppressReturnChar=true;self->finish(true);}else{studio_i18n::sendMessage(h,EM_REPLACESEL,TRUE,(LPARAM)L"\r");self->suppressReturnChar=true;}return 0;}}
         // Content changes arrive as EN_CHANGE (one per change, coalesced in
         // notify()); the per-keystroke resize path that used to live here ran
         // twice per keystroke and made held-backspace stutter.

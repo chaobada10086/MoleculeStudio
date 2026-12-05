@@ -3,7 +3,7 @@
 #include "group_preview.hpp"
 #include "drawing_settings.hpp"
 namespace groupchoice {
-struct Dialog {std::string key,result;bool settings,attached,expanding;
+struct Dialog {std::string key,result;bool settings,attached,expanding,substituent;
     std::vector<std::string> options;
     std::unique_ptr<Session> preview;
     std::vector<std::unique_ptr<Session>> pictures;
@@ -18,13 +18,19 @@ inline std::wstring description(const std::string& label){
     if(label.size()>1&&label[0]=='#')return W(label.substr(1)+"   元素 · 原子序数 "+std::to_string(elementNumber(label.substr(1))));
     if(label=="MeS")return L"MeS / SMe   甲硫基（–SCH₃）";
     if(label=="Mes")return L"Mes   2,4,6-三甲基苯基";
-    if(auto b=bridgedata::find(label))return W(label+"   双端连接基   "+b->formula);
-    if(auto n=nickdata::find(label)){
-        for(auto& info:groupreference::descriptions)if(label==info.key)return W(label+"   "+info.value+"   "+n->formula);
-        return W(label+"   "+n->formula);
+    const auto visible=nicknameform::visibleChoice(label);
+    auto title=visible;
+    if(visible!=label){
+        auto detail=label.substr(visible.size()+1,label.size()-visible.size()-2);
+        if(detail!="CAS"&&detail!="PDF")title+=" · "+detail;
     }
-    if(auto c=compounddata::find(label))return W(label+"   "+c->title+"   "+c->formula);
-    return W(label);
+    if(auto b=bridgedata::find(label))return W(title+"   双端连接基   "+b->formula);
+    if(auto n=nickdata::find(label)){
+        for(auto& info:groupreference::descriptions)if(label==info.key)return W(title+"   "+info.value+"   "+n->formula);
+        return W(title+"   "+n->formula);
+    }
+    if(auto c=compounddata::find(label))return W(title+"   "+c->title+"   "+c->formula);
+    return W(title);
 }
 inline std::unique_ptr<Session> pictureFor(const std::string& name){
     std::unique_ptr<Session> picture;
@@ -69,6 +75,12 @@ inline bool standaloneChoice(const std::string& name){
     auto c=compounddata::find(name);return c&&compounddata::canonical(name)==name;
 
 }
+inline bool canSubstitute(const std::string& name){
+    return name.front()=='#'||name=="MeS"||nickdata::find(name)||nickdata::find(nicknameform::oriented(name,false))||customgroups::find(name);
+}
+inline bool available(const Dialog& d,const std::string& label){
+    return !(d.expanding&&(label.front()=='#'||standaloneChoice(label)))&&(!d.substituent||canSubstitute(label));
+}
 inline void fill(HWND h,Dialog& d){
     auto draft=d.drafts.find(d.key);
     std::string saved=d.key.empty()?"":chemcompletion::readKey(pref(d.key).c_str());
@@ -85,7 +97,7 @@ inline void fill(HWND h,Dialog& d){
         d.options.push_back(label);
         auto title=description(label);SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)title.c_str());
         d.pictures.push_back(pictureFor(label));
-        if(!(d.expanding&&standaloneChoice(label))&&(label==choice||selected<0))selected=index;
+        if(available(d,label)&&(label==choice||selected<0))selected=index;
         ++index;
     }
     RECT area;auto pane=GetDlgItem(h,1104);GetWindowRect(pane,&area);MapWindowPoints(nullptr,h,(POINT*)&area,2);
@@ -95,11 +107,11 @@ inline void fill(HWND h,Dialog& d){
         auto card=CreateWindowW(L"BUTTON",description(d.options[i]).c_str(),WS_CHILD|WS_VISIBLE|WS_TABSTOP|BS_OWNERDRAW|BS_NOTIFY,
             area.left+i%cols*width,area.top+i/cols*height,width-3,height-3,h,(HMENU)(INT_PTR)(1200+i),GetModuleHandleW(nullptr),nullptr);
         SendMessageW(card,WM_SETFONT,SendMessageW(h,WM_GETFONT,0,0),FALSE);
-        EnableWindow(card,!(d.expanding&&standaloneChoice(d.options[i])));
+        EnableWindow(card,available(d,d.options[i]));
     }
     EnableWindow(GetDlgItem(h,IDOK),selected>=0);
     SendMessageW(combo,CB_SETCURSEL,selected,0);
-    bool remember=draft!=d.drafts.end()?draft->second.second:std::find(d.options.begin(),d.options.end(),saved)!=d.options.end();
+    bool remember=draft!=d.drafts.end()?draft->second.second:(selected>=0&&saved==d.options[selected]);
     CheckDlgButton(h,1103,remember?BST_CHECKED:BST_UNCHECKED);updatePreview(h,d);
 }
 inline void rememberDraft(HWND h,Dialog& d){
@@ -176,7 +188,7 @@ inline INT_PTR CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         item.rcItem.bottom=std::max(1L,box.bottom-footer);
         d->preview.swap(d->pictures[i]);drawPreview(*d,item);d->preview.swap(d->pictures[i]);
         RECT caption=box;caption.top=item.rcItem.bottom;FillRect(dc,&caption,(HBRUSH)GetStockObject(WHITE_BRUSH));
-        auto title=description(d->options[i]);if(d->attached&&standaloneChoice(d->options[i]))title+=L"（独立分子）";
+        auto title=description(d->options[i]);if(d->attached&&standaloneChoice(d->options[i]))title+=L" · 独立分子";
         SelectObject(dc,(HFONT)SendMessageW(h,WM_GETFONT,0,0));SetBkMode(dc,TRANSPARENT);DrawTextW(dc,title.c_str(),-1,&caption,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
         bool selected=SendDlgItemMessageW(h,1102,CB_GETCURSEL,0,0)==LRESULT(i);
         FrameRect(dc,&box,GetSysColorBrush(selected?COLOR_HIGHLIGHT:COLOR_3DSHADOW));if(selected){InflateRect(&box,-1,-1);FrameRect(dc,&box,GetSysColorBrush(COLOR_HIGHLIGHT));}
@@ -199,7 +211,7 @@ inline INT_PTR CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         auto it=d->options.begin()+selected;
         d->result=*it;
         rememberDraft(h,*d);
-        if(!saveDrafts(*d)){
+        if((d->settings||IsDlgButtonChecked(h,1103)==BST_CHECKED)&&!saveDrafts(*d)){
             MessageBoxW(h,L"无法保存歧义官能团选择",L"MoleculeStudio",MB_OK);return TRUE;
         }
         EndDialog(h,IDOK);return TRUE;
@@ -207,9 +219,14 @@ inline INT_PTR CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(msg==WM_CLOSE||(msg==WM_COMMAND&&LOWORD(w)==IDCANCEL)){EndDialog(h,IDCANCEL);return TRUE;}
     return FALSE;
 }
-inline std::string choose(HWND owner,const std::string& key,bool settings=false,bool attached=false,bool prompt=false){
-    auto saved=chemcompletion::readKey(pref(key).c_str());
-    if(!settings&&!prompt&&chemcompletion::ambiguousGroups().at(key).count(saved))return saved;
-    Dialog d{key,"",settings,attached,prompt};return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(601),owner,proc,(LPARAM)&d)==IDOK?d.result:"";
+inline std::string choose(HWND owner,const std::string& key,bool settings=false,bool attached=false,bool prompt=false,bool substituent=false){
+    Dialog d{key,"",settings,attached,prompt,substituent};
+    if(!settings){
+        const auto saved=chemcompletion::readKey(pref(key).c_str());
+        const auto& groups=chemcompletion::ambiguousGroups();
+        const auto family=groups.find(key);
+        if(family!=groups.end()&&family->second.count(saved)&&available(d,saved))return saved;
+    }
+    return DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(601),owner,proc,(LPARAM)&d)==IDOK?d.result:"";
 }
 }

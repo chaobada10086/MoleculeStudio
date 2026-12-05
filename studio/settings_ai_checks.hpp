@@ -83,6 +83,23 @@ void App::settingsAiCheck(const std::string& dir){
         showAI();ai.set(711,"停靠布局测试");ai.set(723,"模型 · very-long-model-identifier-for-layout-testing");
         ai.set(709,"已附加图片：剪贴板图片");ai.set(715,"正在修正反应式绘图参数…");ai.set(729,"耗时 1:16");
         ai.toggleDock();require(ai.docked&&GetParent(ai.hwnd)==h,"dock attached");
+        hover.clear();
+        for(int i:{0,1,2,1,0}){
+            const auto& tab=ribbonTabs[i];
+            const int x=int((tab.r.X+tab.r.Width/2)*scale),y=int((tab.r.Y+tab.r.Height/2)*scale);
+            ValidateRect(h,nullptr);
+            auto before=ribbonTab;
+            SendMessageW(h,WM_MOUSEMOVE,0,MAKELPARAM(x,y));
+            HRGN damage=CreateRectRgn(0,0,0,0);
+            GetUpdateRgn(h,damage,FALSE);
+            bool local=PtInRegion(damage,x,y)&&!PtInRegion(damage,width/2,top-2);
+            DeleteObject(damage);
+            require(hover==tab.id&&before==ribbonTab&&local,"docked tab hover repaints only the tabs and hint");
+            UpdateWindow(h);SendMessageW(h,WM_MOUSEMOVE,0,MAKELPARAM(x+1,y));
+            require(!GetUpdateRect(h,nullptr,FALSE),"motion within a tab has no extra paint");
+        }
+        SendMessageW(h,WM_MOUSELEAVE,0,0);
+        require(hover.empty()&&ai.get(711)=="停靠布局测试","leaving the tab preserves docked draft");
         for(double dpi:{1.,1.5,2.}){
             ai.dockScale=float(dpi);ai.updateFont();MoveWindow(ai.hwnd,0,0,int(312*dpi),int(620*dpi),TRUE);ai.layout();
             auto ctl=[&](int id){RECT r;GetWindowRect(GetDlgItem(ai.hwnd,id),&r);MapWindowPoints(nullptr,ai.hwnd,(POINT*)&r,2);return r;};

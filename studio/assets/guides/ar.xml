@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">البنية ← الاسم</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="9.3" face="0" color="4">حدد الجزيء ثم حوّل بنيته إلى اسم يظهر على اللوحة.</s>
+      <s font="4" size="9.3" face="0" color="4">حدّد الجزيء وانقر على «البنية ⇄ الاسم» لإضافة اسمه إلى اللوحة.</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">الأكسجين</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">تبين المستطيلات الخضراء التحديد. القمم مرسومة للتوضيح.</s>
+      <s font="4" size="9" face="0" color="8">تربط الإطارات الوردية القمم بتسميات الذرات ويُميّز الصف المقابل في الجدول.</s>
     </t>
   </quick><manual title="الدليل المصوّر"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

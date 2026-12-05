@@ -63,6 +63,26 @@ void App::groupDirectionCheck(const std::string& dir){
             }
         }
     }
+    const struct {const char* stored;const char* right;const char* left;} acylCases[]={
+        {"C=OMe","COMe","MeCO"},{"C(=O)Me","COMe","MeCO"},{"Me=OC","COMe","MeCO"},{"COMe","COMe","MeCO"},
+        {"C(=O)OMe","CO2Me","MeO2C"},{"C=OOEt","CO2Et","EtO2C"},{"C(=O)NMe2","CONMe2","Me2NCO"},
+        {"OC(=O)Me","OAc","AcO"},{"C(=O)SMe","COSMe","MeSCO"},{"C(=O)Cl","COCl","ClCO"}};
+    for(const auto& spec:acylCases){
+        const char* stored=spec.stored;
+        for(bool left:{false,true}){
+            Session sample;ObjectId parent,tip,bond;
+            sample.doc.addAtom(Vec2(),6,&parent);sample.doc.addAtom(Vec2(left?-30:30,-15),6,&tip);
+            sample.doc.addBond(parent,tip,&bond);sample.doc.setAtomLabel(tip,stored);
+            RingGeometry rings(sample.doc);auto labels=molecular::labels(sample.doc,sample.glyphs,rings);
+            std::vector<std::pair<double,char>> ordered;
+            for(const auto& glyph:labels.at(tip).layout.glyphs)ordered.emplace_back(glyph.x,char(glyph.codepoint));
+            std::sort(ordered.begin(),ordered.end());std::string drawn;for(const auto& g:ordered)drawn+=g.second;
+            require(drawn==(left?spec.left:spec.right),std::string("carbonyl at angled bond: ")+stored);
+        }
+    }
+    require(!nicknameform::acetylInput("C(O)Me")&&!nicknameform::acetylInput("C(=O)OMe")&&
+            !nicknameform::acetylInput("CoMe")&&!nicknameform::acetylInput("CCOMe"),
+            "keep alcohols, esters, cobalt spellings and explicit carbon chains distinct");
     {std::ofstream report(dir+"/problems.txt");for(size_t i=0;i<problems.size()&&i<40;++i)report<<problems[i]<<"\n";report<<"total="<<problems.size()<<"\n";}
     if(!problems.empty())throw std::runtime_error("connection order: "+std::to_string(problems.size())+" cases, see problems.txt");
     for(const auto& pair:std::vector<std::pair<std::string,std::string>>{{"OH","HO"},{"CN","NC"}}){
@@ -103,6 +123,68 @@ void App::groupDirectionCheck(const std::string& dir){
                 "H is to the right of O above a vertical bond, including old label layout");
         require(std::abs(layout.anchor.x+glyphs[1].x+glyphs[1].advance*.5)<1.5,
                 "the vertical bond is aligned to O");
+    }
+    {
+        Session sample;ObjectId carbon,tip,edge;
+        sample.doc.addAtom(Vec2(0,0),6,&carbon);
+        sample.doc.addAtom(Vec2(-15,-26),6,&tip);
+        sample.doc.addBond(carbon,tip,&edge);
+        const auto label=chemcompletion::knownSpelling("pph3br");
+        require(label=="PPh3Br","normalize a composed abbreviation");
+        require(sample.submit(nicknames::labelCommand(tip,label),"label").ok(),"set composed label");
+        sample.doc.setAtomLabel(tip,label);
+        auto mass=studio::analyze(sample.doc,{ObjectRef(ObjectKind::Atom,tip)});
+        require(mass.valid&&mass.plain=="C19H18BrP"&&std::abs(mass.averageMass-357.23)<.05,"phosphonium bromide composition");
+        RingGeometry rings(sample.doc);
+        auto labels=molecular::labels(sample.doc,sample.glyphs,rings);
+        std::vector<std::pair<double,char>> glyphs;
+        for(const auto& g:labels.at(tip).layout.glyphs)glyphs.emplace_back(g.x,char(g.codepoint));
+        std::sort(glyphs.begin(),glyphs.end());std::string drawn;
+        for(const auto& g:glyphs)drawn+=g.second;
+        require(drawn=="BrPh3P","phosphorus touches a slanted bond");
+        require(nicknameform::oriented("BrPh3P",false)=="PPh3Br","reverse input");
+        require(chemcompletion::knownSpelling("p(oet)2ph")=="P(OEt)2Ph","parenthesized fragment");
+        require(condensed::parse("P(Ph0)2").formula.empty(),"reject invalid count");
+    }
+    if(std::getenv("MOLECULE_STUDIO_CONDENSED_CHECK")){
+        const bool oldCompletion=chemcompletion::enabled(),oldLayout=chemcompletion::formulaLayout();
+        chemcompletion::enabled()=true;chemcompletion::formulaLayout()=true;
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());
+        ObjectId carbon,tip,edge;
+        s.doc.addAtom(Vec2(0,0),6,&carbon);s.doc.addAtom(Vec2(-15,-26),6,&tip);
+        s.doc.addBond(carbon,tip,&edge);s.refresh();
+        openText(kInvalidObjectId,tip);textEditor.select(0,-1);
+        SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"pph3br");
+        require(finishText(true)&&s.doc.atomLabel(tip)=="PPh3Br","type composite in the inline editor");
+        std::string scripts;
+        for(const auto& run:studioatom::runs(s.doc,tip))
+            scripts+=std::string(run.utf8.size(),(run.flags&kSubscript)?'-':'0');
+        require(scripts=="000-00","only the phenyl count is subscript");
+        require(studio::analyze(s.doc,{ObjectRef(ObjectKind::Atom,tip)}).plain=="C19H18BrP","mass after committing");
+        auto path=dir+"/composite.cdxml";
+        require(s.save(path,true).ok(),"save composed group");
+        Session reopened;require(reopened.open(path).ok(),"reopen composed group");
+        require(studio::analyze(reopened.doc,reopened.all()).plain=="C19H18BrP","mass after reopening");
+        require(condensed::parse("N(Ac)2").formula=="C4H6NO2","acetyl fragment composition");
+        textEditor.begin(kInvalidObjectId,kInvalidObjectId,Vec2());
+        SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"abc");
+        auto pump=[](){MSG msg;while(PeekMessageW(&msg,0,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}};
+        pump();POINTL first={},last={};
+        SendMessageW(edit,EM_POSFROMCHAR,(WPARAM)&first,3);
+        for(int i=0;i<8;++i){SendMessageW(edit,WM_CHAR,L' ',1);pump();}
+        RECT viewport;GetClientRect(edit,&viewport);
+        SendMessageW(edit,EM_POSFROMCHAR,(WPARAM)&last,11);
+        require(last.x>first.x+8&&last.x<viewport.right,"spaces advance the visible caret");
+        require(finishText(true),"commit spaces");
+        require(s.doc.plainText(s.selected.front().id)=="abc        ","committed caption retains spaces");
+        chemcompletion::enabled()=oldCompletion;chemcompletion::formulaLayout()=oldLayout;
+        std::ofstream(dir+"/condensed-editing.txt")<<"PASS\n";
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
+    for(const auto& item:groupreference::choices){
+        const std::string value=item.value;auto pos=value.rfind('(');
+        if(pos==std::string::npos||value.back()!=')')continue;
+        require(nicknameform::visibleChoice(value)==value.substr(0,pos),"qualified nickname: "+value);
     }
     // Formula typography of the completed label.
     struct Case{const char* typed;int segments;int chargeSegment;const char* expectTail;};

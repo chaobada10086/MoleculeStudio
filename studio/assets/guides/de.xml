@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">Struktur → Name</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="5.42" face="0" color="4">Molekül auswählen und über Struktur zu Name einen Namen auf der Zeichenfläche hinzufügen.</s>
+      <s font="4" size="5.42" face="0" color="4">Molekül auswählen und auf „Struktur ⇄ Name“ klicken, um den Namen einzufügen.</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">Sauerstoff</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">Grüne Rahmen markieren die Auswahl. Die Peaks sind schematisch.</s>
+      <s font="4" size="9" face="0" color="8">Rosa Rahmen verbinden Peaks mit Atombeschriftungen. Die zugehörige Tabellenzeile ist hervorgehoben.</s>
     </t>
   </quick><manual title="Bildanleitung"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

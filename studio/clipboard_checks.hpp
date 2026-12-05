@@ -21,6 +21,65 @@ void App::clipboardCheck(const std::string& dir){
     auto reset=[&](){s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();};
     shortcuts.reset();require(shortcuts.match('Y',kModControl,0)->command=="@redo","Ctrl+Y binding");require(shortcuts.match('Z',kModControl|kModShift,0)->command=="@redo","Ctrl+Shift+Z binding");
     auto pasteCheck=[&](const char* message){reset();auto before=s.doc.digest();require(shortcut('V',kModControl),"Ctrl+V dispatch");require(s.all().size()==1&&s.selected.size()==1&&s.selected[0].kind==ObjectKind::Path,message);auto after=s.doc.digest();require(shortcut('Z',kModControl)&&s.doc.digest()==before,"undo image paste");require(shortcut('Y',kModControl)&&s.doc.digest()==after,"Ctrl+Y restores image");};
+    // A ChemDraw CDX text object may carry an ANSI fallback and Unicode
+    // runs with different byte offsets. Exercise the normal Ctrl+V route.
+    {
+        std::string root="VjCD0100";cdxbinary::put(root,0x01020304,4);root.append(10,0);
+        for(auto obj:{0x8000,0x8001,0x8006}){cdxbinary::put(root,obj,2);cdxbinary::put(root,obj,4);}
+        std::string point(8,0);cdxbinary::field(root,0x200,point);
+        std::string expected="苯乙烯 α → 한글 𠮷?";
+        auto styled=[](const std::string& caption){
+            std::string b;cdxbinary::put(b,2,2);
+            for(int run=0;run<2;++run){
+                cdxbinary::put(b,run?caption.size():0,2);cdxbinary::put(b,3,2);
+                cdxbinary::put(b,run?32:0,2);cdxbinary::put(b,240,2);cdxbinary::put(b,0,2);
+            }
+            return b+caption+"2";
+        };
+        for(bool unicodeFirst:{false,true}){
+            auto cdx=root;
+            if(unicodeFirst)cdxbinary::field(cdx,0x709,styled(expected));
+            cdxbinary::field(cdx,0x700,styled("???"));
+            if(!unicodeFirst)cdxbinary::field(cdx,0x709,styled(expected));
+            cdx.append(6,0);reset();put(cdxbinary::format(),cdx.data(),cdx.size());
+            require(shortcut('V',kModControl)&&s.selected.size()==1,"paste external CDX text");
+            auto runs=s.doc.runs(s.selected.front().id);
+            require(runs.size()==2&&runs[0].utf8==expected&&runs[1].utf8=="2"&&(runs[1].flags&kSubscript),"CDX Unicode and byte-indexed subscript");
+        }
+    }
+    // Switch face, size and script between adjacent multibyte runs. Verify
+    // document runs on paste and after persistence in both editable formats.
+    {
+        const char* fonts[]={"宋体","Times New Roman","Arial","微软雅黑","Consolas","黑体"};
+        struct Span {const char* text;int font,face,size;uint16_t flags;};
+        const Span spans[]={
+            {"硫酸根 SO",0,0,14,0},{"4",1,32,9,kSubscript},{"2−",2,64,11,kSuperscript},
+            {" 与 ",3,0,13,0},{"13",4,65,10,kSuperscript|kBold},{"CH",5,2,16,kItalic},
+            {"3",3,36,8,kSubscript|kUnderline},{"；Fe",1,0,12,0},{"3+",0,66,10,kSuperscript|kItalic}
+        };
+        std::ostringstream xml;xml<<"<CDXML><fonttable>";
+        for(int i=0;i<6;++i)xml<<"<font id='"<<i+3<<"' charset='utf-8' name='"<<fonts[i]<<"'/>";
+        xml<<"</fonttable><page id='1'><t id='2' p='60 70'>";
+        for(const auto& span:spans)xml<<"<s font='"<<span.font+3<<"' face='"<<span.face<<"' size='"<<span.size<<"'>"<<span.text<<"</s>";
+        xml<<"</t></page></CDXML>";
+        std::string cdx,why;require(cdxbinary::fromXml(xml.str(),cdx,why),"encode mixed-font clipboard");
+        reset();put(cdxbinary::format(),cdx.data(),cdx.size());
+        require(shortcut('V',kModControl)&&s.selected.size()==1,"paste mixed-font CDX");
+        auto checkSpans=[&](Session& doc){
+            auto refs=doc.all();require(refs.size()==1&&refs.front().kind==ObjectKind::Text,"one editable mixed-font caption");
+            const auto& runs=doc.doc.runs(refs.front().id);
+            require(runs.size()==sizeof(spans)/sizeof(spans[0]),"retain all style boundaries");
+            for(size_t i=0;i<runs.size();++i){
+                const auto& span=spans[i];const auto& run=runs[i];
+                require(run.utf8==span.text&&run.fontName==fonts[span.font]&&run.size==span.size&&run.flags==span.flags,"retain script, font and size on the correct characters");
+            }
+        };
+        checkSpans(s);
+        for(const char* name:{"/mixed-scripts.cdxml","/mixed-scripts.r62doc"}){
+            std::string path=dir+name;require(s.save(path,path.find(".cdxml")!=std::string::npos).ok(),"save mixed-font caption");
+            Session reopened;require(reopened.open(path).ok(),"reopen mixed-font caption");checkSpans(reopened);
+        }
+    }
     const int width=120,height=80;Bitmap sample(width,height,PixelFormat32bppARGB);
     {Graphics g(&sample);g.Clear(Color(0,0,0,0));SolidBrush fill(Color(255,30,150,210));g.FillRectangle(&fill,10,10,50,50);}
     UINT n=0,size=0;GetImageEncodersSize(&n,&size);std::vector<BYTE> codecs(size);auto enc=(ImageCodecInfo*)codecs.data();GetImageEncoders(n,size,enc);CLSID png={};bool found=false;for(UINT i=0;i<n;++i)if(wcscmp(enc[i].MimeType,L"image/png")==0){png=enc[i].Clsid;found=true;}require(found,"PNG encoder");

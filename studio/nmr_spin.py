@@ -6,7 +6,7 @@ from rdkit import Chem
 from rdkit.Chem import AllChem, rdMolTransforms
 
 
-def transitions(shifts, couplings):
+def transitions(shifts, couplings, rows=None):
     """Isotropic spin-1/2 Hamiltonian and transverse transition intensities (Hz)."""
     n=len(shifts)
     size=1<<n
@@ -27,22 +27,33 @@ def transitions(shifts, couplings):
     energies,vectors=np.linalg.eigh(h)
     intensity=np.triu((vectors.T@detect@vectors)**2,1)
     a,b=np.where(intensity>1e-7)
-    return list(zip(energies[b]-energies[a],intensity[a,b]*n/intensity.sum()))
+    lines=list(zip(energies[b]-energies[a],intensity[a,b]*n/intensity.sum()))
+    if rows is None:
+        return lines
+    # Resolve the transverse transition moment into the same signal groups as
+    # the peak table. Mixed transitions can have comparable contributions.
+    moments={}
+    for spin,row in enumerate(rows):
+        amplitude=(vectors.T@vectors[basis^(1<<spin),:])[a,b]*.5
+        moments[row]=moments.get(row,0)+amplitude
+    weights=np.array([v*v for v in moments.values()])
+    dominant=weights>=.5*weights.max(axis=0)
+    owners=list(moments)
+    return [(f,w,tuple(owners[i] for i in np.flatnonzero(dominant[:,j])))
+            for j,(f,w) in enumerate(lines)]
 
 
 def spectrum(mol, solvent, mhz, flags, predictor):
     if not 40<=mhz<=1500: raise ValueError('仪器频率超出范围')
     tagged=Chem.Mol(mol)
-    for a in tagged.GetAtoms(): a.SetIntProp('_STUDIO_CDX_ID',a.GetIdx()+1)
-    base=Chem.Mol(tagged)
-    for a in base.GetAtoms(): a.SetIsotope(0)
-    base=Chem.RemoveHs(base)
-    report=predictor(base,'1H',solvent)
+    report=predictor(tagged,'1H',solvent)
+    parent_index={a.GetIntProp('_STUDIO_CDX_ID') if a.HasProp('_STUDIO_CDX_ID') else a.GetIdx()+1:a.GetIdx()
+                  for a in tagged.GetAtoms()}
     parent_shifts=defaultdict(list)
-    for line in report.splitlines():
-        if line.startswith('peak\t'):
-            fields=line.split('\t')
-            for raw in fields[3].split(','): parent_shifts[int(raw)-1].append(float(fields[1]))
+    for row,line in enumerate(line for line in report.splitlines() if line.startswith('peak\t')):
+        fields=line.split('\t')
+        for raw in fields[3].split(','):
+            parent_shifts[parent_index[int(raw)]].append((float(fields[1]),row))
     work=Chem.AddHs(tagged)
     params=AllChem.ETKDGv3();params.randomSeed=737
     if AllChem.EmbedMolecule(work,params)<0: raise ValueError('无法建立用于估算 J 的三维构象')
@@ -52,11 +63,12 @@ def spectrum(mol, solvent, mhz, flags, predictor):
     if not hs: raise ValueError('结构中没有可观察的氢')
     if len(hs)>160: raise ValueError('请选取不超过 160 个质子的结构')
     parents=[a.GetNeighbors()[0].GetIdx() for a in hs]
-    counts=defaultdict(int);shifts=[]
+    counts=defaultdict(int);shifts=[];signal_rows=[]
     for p in parents:
         values=parent_shifts[p]
         if not values: raise ValueError('无法映射预测的质子位移')
-        shifts.append(values[counts[p]%len(values)]*mhz);counts[p]+=1
+        ppm,row=values[counts[p]%len(values)]
+        shifts.append(ppm*mhz);signal_rows.append(row);counts[p]+=1
     m=len(hs);J=np.zeros((m,m));rows=[]
     distances=Chem.GetDistanceMatrix(work)
     for i in range(m):
@@ -80,7 +92,9 @@ def spectrum(mol, solvent, mhz, flags, predictor):
         exact='s' in flags and len(group)<=8
         isotope_near='i' in flags and any(any(n.GetIsotope() for n in work.GetAtomWithIdx(parents[i]).GetNeighbors()) or work.GetAtomWithIdx(parents[i]).GetIsotope() for i in group)
         if exact and not isotope_near:
-            lines+=transitions(np.array(shifts)[group],J[np.ix_(group,group)]);continue
+            block=transitions(np.array(shifts)[group],J[np.ix_(group,group)],
+                              [signal_rows[i] for i in group] if 'a' in flags else None)
+            lines.extend(block);continue
         fallback|='s' in flags
         for i in group:
             patterns=[(abs(J[i,j]),2) for j in group if J[i,j] and abs(shifts[i]-shifts[j])>.001]
@@ -95,8 +109,12 @@ def spectrum(mol, solvent, mhz, flags, predictor):
                 for pos,w in sticks.items():
                     for branch in range(k):new[round((pos+(branch-(k-1)/2)*spacing)*10)/10]+=w/k
                 sticks=new
-            lines.extend((shifts[i]+pos,w) for pos,w in sticks.items())
+            for pos,w in sticks.items():
+                line=(shifts[i]+pos,w)
+                lines.append(line+((signal_rows[i],),) if 'a' in flags else line)
     if 't' in flags:
+        if 'a' in flags:
+            return '\n'.join(f'{f/mhz:.8f} {w:.9g} '+','.join(map(str,rows)) for f,w,rows in lines)
         return '\n'.join(f'{f/mhz:.8f} {w:.9g}' for f,w in lines)
     freq,intensity=np.asarray(lines).T
     lo,hi=freq.min()-mhz*.25,freq.max()+mhz*.25

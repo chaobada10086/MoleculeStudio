@@ -292,7 +292,7 @@ void replayPreservedAttributes(std::ostringstream& out, const core::Document& do
     if (!ref.valid()) return;
     const core::ExtensionBag& bag = document.extensions(ref);
     std::set<std::string> written;written.insert("MoleculeStudioPerspectiveFront");written.insert("MoleculeStudioPerspectiveZ");
-    if(ref.kind==ObjectKind::Atom){written.insert("xyz");written.insert("MoleculeStudioHydrogens");
+    if(ref.kind==ObjectKind::Atom){written.insert("MoleculeStudioGroupIdentity");written.insert("xyz");written.insert("MoleculeStudioHydrogens");
         if(!mechanism::genericRole(document,ref.id).empty()){written.insert("IgnoreWarnings");written.insert("GenericNickname");written.insert("Warning");}}
     written.insert("MoleculeStudioAnnotationFrame");for(const auto& field:studio_annotation_io::parameters)written.insert(field.attribute);
     auto custom=[&](const char* name,const std::string& value){attribute(out,name,value);written.insert(name);};
@@ -398,6 +398,11 @@ void emitAtom(Writer& writer, const core::AtomRecord& atom) {
     }
     if(document.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("studio.hydrogens.manual")&&atom.semantics.implicitHydrogens>=0){int h=atom.semantics.implicitHydrogens;label=std::string(core::elementSymbol(atom.element))+(h?"H"+(h>1?std::to_string(h):std::string()):std::string());attribute(out,"MoleculeStudioHydrogens","1");}
     std::vector<core::TextRun> runs = studioatom::runs(document,atom.id);
+    auto visibleChoice=nicknameform::visibleChoice(label);
+    if(visibleChoice!=label){
+        attribute(out,"MoleculeStudioGroupIdentity",label);
+        label=visibleChoice;nicknameform::trimChoiceRuns(runs,label.size());
+    }
     std::string labelFont=document.defaultFont();if(auto f=document.documentExtensions().findValue("studio.style.LabelFontName"))labelFont=*f;
     double labelSize=10;if(auto v=document.documentExtensions().findValue("studio.style.LabelSize")){double n=std::atof(v->c_str());if(std::isfinite(n)&&n>0)labelSize=n;}
     std::string drawn;for(const auto& run:runs)drawn+=run.utf8;if(!runs.empty()&&drawn==integration::molecular::displayedLabel(document,atom))label=drawn;

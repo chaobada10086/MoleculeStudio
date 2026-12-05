@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">Estrutura → nome</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="7.95" face="0" color="4">Selecione a molécula e converta a estrutura em um nome na tela.</s>
+      <s font="4" size="7.95" face="0" color="4">Selecione a molécula e clique em «Estrutura ⇄ Nome» para adicionar o nome ao desenho.</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">Oxygen</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">Os quadros verdes indicam a seleção. Os picos são esquemáticos.</s>
+      <s font="4" size="9" face="0" color="8">Molduras rosas associam picos e rótulos atômicos. A linha correspondente fica realçada.</s>
     </t>
   </quick><manual title="Guia ilustrado"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

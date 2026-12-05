@@ -13,6 +13,7 @@ namespace studio_i18n {
 #include "ui_language_elements.hpp"
 #include "ui_language_model.hpp"
 #include "ui_language_curves.hpp"
+#include "ui_language_structure.hpp"
 inline std::wstring& pathOverride(){static std::wstring p;return p;}
 inline std::wstring path(){if(!pathOverride().empty())return pathOverride();return apppaths::dataFile(L"interface.ini");}
 inline const wchar_t* code(int i){static const wchar_t* v[]={L"zh-CN",L"zh-TW",L"en",L"ja",L"ko",L"fr",L"de",L"es",L"ru",L"pt",L"it",L"ar",L"hi",L"id",L"vi"};return v[i>=0&&i<15?i:0];}
@@ -1614,6 +1615,7 @@ L"旋转 90°\037旋轉 90°\037Rotate 90°\037回転 90°\03790° 회전\037Tou
 L"前移一层\037前移一層\037Bring forward\0371層を移動する。\037한 층을 움직이게 됩니다.\037Mettre un couche.\0371 Schicht bewegt.\037moverse una capa.\037Перемещение одного слоя.\037movendo uma camada.\037trasferimento di una striscia.\037تحريك طبقة واحدة.\037एक परत को स्थानांतरित करें।\037Menggerakkan satu lapisan.\037chuyển một lớp.\036"
 L"后移一层\037後移一層\037Send backward\037層を動かす。\037한층을 움직이게 됩니다.\037Mouvement d’une couche.\037Ein Schicht bewegt.\037Movimiento de una capa.\037Перемещение слоя.\037Movendo uma camada.\037Moverne una strata.\037تحريك طبقة واحدة\037एक परत को स्थानांतरित करें।\037Menggerakkan satu lapisan.\037di chuyển một lớp\036"
 L"\\AI 套件\037\\AI 套件\037The package.\037パッケージです。\037패키지에 대한\037Le paquet !\037Das Paket .\037El paquete .\037И пакеты .\037O pacote .\037Il pacchetto .\037الحزمة .\037पैकेज के लिए।\037dan paketnya .\037gói của\036"
+L"结构 ⇄ 名称\037結構 ⇄ 名稱\037Structure ⇄ Name\037構造 ⇄ 名称\037구조 ⇄ 이름\037Structure ⇄ Nom\037Struktur ⇄ Name\037Estructura ⇄ Nombre\037Struttura ⇄ Nome\037Estrutura ⇄ Nome\037Структура ⇄ Название\037البنية ⇄ الاسم\037संरचना ⇄ नाम\037Struktur ⇄ Nama\037Cấu trúc ⇄ Tên\036"
 L"结构转命名\037結構轉命名\037Structure → name\037構造 → 名称\037구조 → 이름\037Structure → nom\037Struktur → Name\037Estructura → nombre\037Структура → название\037Estrutura → nome\037Struttura → nome\037البنية ← الاسم\037संरचना → नाम\037Struktur → nama\037Cấu trúc → tên\036"
 L"命名转结构\037命名轉結構\037Name → structure\037名称 → 構造\037이름 → 구조\037Nom → structure\037Name → Struktur\037Nombre → estructura\037Название → структура\037Nome → estrutura\037Nome → struttura\037الاسم ← البنية\037नाम → संरचना\037Nama → struktur\037Tên → cấu trúc\036"
 L"结构整理\037結構整理\037Clean up structure\037構造を整える\037구조 정리\037Nettoyer la structure\037Struktur bereinigen\037Limpiar estructura\037Упорядочить структуру\037Limpar estrutura\037Sistema struttura\037ترتيب البنية\037संरचना व्यवस्थित करें\037Rapikan struktur\037Chuẩn hóa cấu trúc\036"
@@ -2538,7 +2540,7 @@ inline const std::map<std::wstring,Row>& catalog(){
   static std::vector<std::vector<std::wstring>> storage;std::map<std::wstring,Row> result;
   auto parse=[&](const wchar_t* blob){const wchar_t* p=blob;const wchar_t* start=p;std::vector<std::wstring> fields;
    for(;*p;++p){if(*p==0x1f||*p==0x1e){fields.emplace_back(start,p);start=p+1;if(*p==0x1e){storage.push_back(std::move(fields));fields.clear();}}}};
-  parse(curveTranslationBlob());parse(modelTranslationBlob());parse(settingsTranslationBlob());parse(elementTranslationBlob());parse(drawingTranslationBlob());parse(extraTranslationBlob());parse(translationBlob());
+  parse(structureTranslationBlob());parse(curveTranslationBlob());parse(modelTranslationBlob());parse(settingsTranslationBlob());parse(elementTranslationBlob());parse(drawingTranslationBlob());parse(extraTranslationBlob());parse(translationBlob());
   for(auto& values:storage){if(values.size()!=15)continue;Row row={};for(int i=0;i<15;++i)row.text[i]=values[i].c_str();result.emplace(values[0],row);}return result;
  }();return data;
 }

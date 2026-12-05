@@ -552,28 +552,34 @@ core::Error layoutRichText(const std::vector<core::TextRun>& runs,
         Line cur;
         double width = 0.0;
         bool haveContent = false;
-        size_t pendingSpaceBegin = 0, pendingSpaceEnd = 0;
-        bool havePendingSpace = false;
+        double pendingWidth = 0;
+        size_t pendingStart = 0, pendingEnd = 0;
+        auto flushSpaces = [&](){
+            for(size_t k=pendingStart;k<pendingEnd;++k)cur.units.push_back(k);
+            width+=pendingWidth;
+            pendingWidth=0;pendingStart=pendingEnd;
+        };
         for (size_t ti = 0; ti < tokens.size(); ++ti) {
             const Token& t = tokens[ti];
             if (t.kind == kTokenBreak) {
                 // A hard line break (LF).  It closes the current line even when
                 // the line is empty, which is what makes a blank line visible in
                 // a multi-line caption instead of being collapsed away.
+                flushSpaces();
                 cur.hardBreak = true;
                 lines.push_back(cur);
                 cur = Line();
                 width = 0.0;
                 haveContent = false;
-                havePendingSpace = false;
+                pendingWidth=0;pendingStart=pendingEnd;
                 continue;
             }
             if (t.kind == kTokenSpace) {
-                if (haveContent) { pendingSpaceBegin = t.begin; pendingSpaceEnd = t.end; havePendingSpace = true; }
+                pendingStart=t.begin;pendingEnd=t.end;pendingWidth=t.width;
                 continue;
             }
             const bool canBreak = haveContent && options.widthLimit > 0.0 &&
-                                  (width + (havePendingSpace ? (units[t.begin - 1].width) : 0.0) + t.width) >
+                                  (width + pendingWidth + t.width) >
                                   options.widthLimit;
             if (canBreak) {
                 cur.hardBreak = false;
@@ -581,21 +587,16 @@ core::Error layoutRichText(const std::vector<core::TextRun>& runs,
                 cur = Line();
                 width = 0.0;
                 haveContent = false;
-                havePendingSpace = false;
+                pendingWidth=0;pendingStart=pendingEnd;
             }
-            if (havePendingSpace && haveContent) {
-                for (size_t k = pendingSpaceBegin; k < pendingSpaceEnd; ++k) {
-                    cur.units.push_back(k);
-                    width += units[k].width;
-                }
-            }
-            havePendingSpace = false;
+            flushSpaces();
             for (size_t k = t.begin; k < t.end; ++k) {
                 cur.units.push_back(k);
                 width += units[k].width;
             }
             haveContent = true;
         }
+        flushSpaces();
         cur.hardBreak = true;
         lines.push_back(cur);
     }

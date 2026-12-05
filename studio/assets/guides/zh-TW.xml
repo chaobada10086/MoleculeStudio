@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">結構轉命名</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="9.3" face="0" color="4">選取分子，點選結構轉命名，在畫布上產生名稱。</s>
+      <s font="4" size="9.3" face="0" color="4">選取分子，點選「結構 ⇄ 名稱」，在畫布上生成名稱。</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">氧</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">綠色方框標示選區；譜峰為示意。</s>
+      <s font="4" size="9" face="0" color="8">粉紅色方框標出對應的譜峰與原子標註，峰表會醒目顯示對應列。</s>
     </t>
   </quick><manual title="圖解教學"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

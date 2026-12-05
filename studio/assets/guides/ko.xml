@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">구조 → 이름</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="6.88" face="0" color="4">분자를 선택한 뒤 구조를 이름으로 변환하여 캔버스에 이름을 추가하세요.</s>
+      <s font="4" size="6.88" face="0" color="4">분자를 선택하고 ‘구조 ⇄ 이름’을 클릭하면 캔버스에 이름이 추가됩니다.</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">산소</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">녹색 상자는 선택 영역이며 피크는 모식도입니다.</s>
+      <s font="4" size="9" face="0" color="8">분홍 테두리가 피크와 원자 표지를 연결하며 해당 표 행이 강조됩니다.</s>
     </t>
   </quick><manual title="그림 가이드"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

@@ -11,6 +11,8 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
 
+[assembly: System.Reflection.AssemblyFileVersion("1.1.6.0")]
+
 class OfflineInstall : Form {
     TextBox destination = new TextBox { Left=24, Top=65, Width=540 };
     CheckBox ai = new CheckBox { Left=24, Top=110, Width=230, Text="AI 助手（可选）", Checked=true };

@@ -34,7 +34,7 @@ inline std::vector<Row> collect(Session& session,const std::vector<ObjectRef>& s
     const Document& doc=session.doc;auto chosen=studioio::expanded(doc,selected);
     std::set<ObjectId> seeds,seen;std::vector<Row> rows;
     for(auto ref:chosen){if(ref.kind==ObjectKind::Atom&&doc.atoms().alive(ref.id))seeds.insert(ref.id);
-        if(ref.kind==ObjectKind::Text&&doc.texts().alive(ref.id)&&compounddata::find(doc.plainText(ref.id))){Row row;row.refs={ref};rows.push_back(row);}}
+        if(ref.kind==ObjectKind::Text&&doc.texts().alive(ref.id)&&!studio::captionFormula(doc.plainText(ref.id)).empty()){Row row;row.refs={ref};rows.push_back(row);}}
     for(auto seed:seeds)if(seen.insert(seed).second){Row row;std::vector<ObjectId> queue{seed};
         for(size_t i=0;i<queue.size();++i){auto id=queue[i];row.refs.emplace_back(ObjectKind::Atom,id);
             for(auto bid:doc.incidentBonds(id)){auto b=doc.bonds().alive(bid);auto next=b->beginAtom==id?b->endAtom:b->beginAtom;if(seen.insert(next).second)queue.push_back(next);}}

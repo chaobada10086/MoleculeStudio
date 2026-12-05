@@ -6,6 +6,7 @@ import itertools
 import math
 import json
 import tempfile
+from functools import lru_cache
 import re
 import subprocess
 import sys
@@ -137,13 +138,20 @@ def formula_nicknames():
     return result
 
 
-def expand_known_nicknames(root):
-    """Fill omitted nickname definitions in a calculation-only XML copy."""
+@lru_cache(maxsize=1)
+def calculation_nicknames():
     catalog_path=BASE/'nicknames.json'
     if not catalog_path.exists(): raise ValueError('缺少本地缩写结构库，请修复程序安装')
     catalog=json.loads(catalog_path.read_text(encoding='utf-8'))
     formulas=formula_nicknames()
     for label,fragment in formulas.items():catalog.setdefault(label,fragment)
+    return catalog, formulas
+
+
+def expand_known_nicknames(root, extra_catalog=None):
+    """Fill omitted nickname definitions in a calculation-only XML copy."""
+    catalog, formulas = calculation_nicknames()
+    if extra_catalog: catalog = {**catalog, **extra_catalog}
     used={int(e.get('id')) for e in root.iter() if e.get('id') and e.get('id').isdigit()}
     next_id=1
     def allocate():
@@ -154,7 +162,7 @@ def expand_known_nicknames(root):
         changed=False
         for node in list(root.iter('n')):
             if node.find('fragment') is not None: continue
-            label=''.join(s.text or '' for t in node.findall('t') for s in t.iter('s')).strip()
+            label=node.get('MoleculeStudioGroupIdentity') or ''.join(s.text or '' for t in node.findall('t') for s in t.iter('s')).strip()
             if label not in catalog: continue
             if label not in formulas and node.get('NodeType','Element')=='Element' and int(node.get('Element','6')) not in (0,6): continue
             fragment=ET.fromstring(catalog[label]); ids={int(e.get('id')):allocate() for e in fragment.iter() if e.get('id')}
@@ -748,7 +756,30 @@ def simple_proton_splitting(mol, entries, per_parent, symmetry):
     return hints[0][0], min((h[1] for h in hints), key=lambda shift: abs(shift-center))
 
 
-def predict_ml_nmr(mol, nucleus, solvent=None):
+def nmr_sample(source, mime):
+    """Return the signal-bearing molecule and, for an ionic salt, the full drawing."""
+    whole = one_molecule(source, mime, allow_disconnected=True)
+    if len(Chem.GetMolFrags(whole)) == 1:
+        return whole, None
+    ion_charges = {9:-1, 17:-1, 35:-1, 53:-1, 3:1, 11:1, 19:1, 37:1, 55:1, 12:2, 20:2}
+    analytes, counterions = [], []
+    for part in Chem.GetMolFrags(whole, asMols=True):
+        atom = part.GetAtomWithIdx(0)
+        if (part.GetNumAtoms() == 1 and ion_charges.get(atom.GetAtomicNum()) == atom.GetFormalCharge()
+                and not atom.GetTotalNumHs() and not atom.GetNumRadicalElectrons()):
+            counterions.append(atom.GetFormalCharge())
+        else:
+            analytes.append(part)
+    if len(analytes) == 1 and counterions:
+        analyte = analytes[0]
+        charge = Chem.GetFormalCharge(analyte)
+        if (any(a.GetAtomicNum() == 6 for a in analyte.GetAtoms()) and charge + sum(counterions) == 0
+                and all(charge * ion < 0 for ion in counterions)):
+            return analyte, whole
+    raise ValueError('请仅选中一个完整分子后重试；当前选区包含多个组分')
+
+
+def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
     if solvent in (None, "", "unknown"):
         solvent = "cdcl3"
     # Isolated, CPU-only Python runtime. Bundled checkpoints are verified by CSP5;
@@ -818,11 +849,14 @@ def predict_ml_nmr(mol, nucleus, solvent=None):
         split = nucleus=='1H' and len(entries)==2 and mol.GetAtomWithIdx(parent).GetAtomicNum()==6 and abs(entries[0]['shift_ppm']-entries[1]['shift_ppm'])>.12
         for i,row in enumerate(entries): groups[(symmetry[parent], i if split else 0)].append(row)
     low,high={'1H':(.25,.6),'13C':(3.,8.),'19F':(5.,15.)}[nucleus]
-    records=['NMR'+nucleus+'\t1', 'formula\t'+rdMolDescriptors.CalcMolFormula(mol), f'coverage\t{len(rows)}\t{target_count}', 'engine\t'+model+' 0.3.1 / CPU',
+    sample = salt if salt is not None else mol
+    records=['NMR'+nucleus+'\t1', 'formula\t'+rdMolDescriptors.CalcMolFormula(sample), f'coverage\t{len(rows)}\t{target_count}', 'engine\t'+model+' 0.3.1 / CPU',
              'mapping\t'+str(int(all(a.HasProp('_STUDIO_CDX_ID') for a in mol.GetAtoms()))),
              'solvent\t'+(result.solvent_key or 'unknown'),
              'warning\t单个三维构象；'+('溶剂未指定' if solvent is None else '溶剂条件：'+solvent)+'；'+('一阶裂分示意：相邻氢统一假定 J=7 Hz，未预测真实耦合；不含偕偶合、长程耦合和强耦合。' if nucleus=='1H' else '仅显示化学位移，不模拟 J 耦合。'),
              'warning\tσ 来源于模型分位区间，不代表实验准确率；罕见或训练集之外的环境仍可能失准。']
+    if salt is not None:
+        records.append('warning\t分子式包含反离子；位移、积分和覆盖数对应有机离子。')
     if solvent in ('d2o','cd3od'):
         records.append('warning\t未模拟 H/D 交换：OH/NH 等可交换氢的预测峰可能在该溶剂的实验谱中消失。')
     records.extend('warning\t'+str(w).replace('\t',' ').replace('\n',' ') for w in result.warnings)
@@ -839,8 +873,8 @@ def predict_ml_nmr(mol, nucleus, solvent=None):
         extra=f"\t{hint[0]}\t{hint[1]:.6f}" if hint else ''
         peaks.append((ppm,f"peak\t{ppm:.4f}\t{len(entries):.4f}\t{','.join(map(str,ids))}\t{mult}\t{reason}\t{quality}{extra}"))
     records.extend(line for _,line in sorted(peaks,reverse=True))
-    if all(a.HasProp('_STUDIO_CDX_ID') for a in mol.GetAtoms()):
-        try: records.append('structure\t'+nmr_structure(mol))
+    if all(a.HasProp('_STUDIO_CDX_ID') for a in sample.GetAtoms()):
+        try: records.append('structure\t'+nmr_structure(sample))
         except ValueError: records.append('warning\t重新布局未通过立体化学校验，保留原绘图用于标注。')
     return '\n'.join(records)+'\n'
 
@@ -1532,6 +1566,365 @@ def stereo_labels(source):
     records.append('skipped\t%d' % skipped)
     return '\n'.join(records) + '\n'
 
+def inspect_drawing(source, operation):
+    from rdkit.Chem.MolStandardize import rdMolStandardize
+    root = ET.fromstring(source)
+    visible_ids = {int(n.get('id')) for n in root.iter('n') if n.get('MoleculeStudioStereoOriginal')}
+    expand_known_nicknames(root)
+    if any(n.find('fragment') is not None for n in root.iter('n')):
+        seed_ids = {n.get('id') for n in root.iter('n') if n.get('MoleculeStudioInspectSeed')}
+        for n in root.iter('n'):
+            owner = n.get('MoleculeStudioStereoOriginal')
+            if owner:
+                for child in n.iter('n'): child.set('MoleculeStudioStereoOriginal',owner)
+        root = ET.fromstring(expand_display(ET.tostring(root,encoding='unicode')))
+        for n in root.iter('n'):
+            if n.get('id') in seed_ids: n.set('MoleculeStudioInspectSeed','1')
+    mol = one_molecule(ET.tostring(root,encoding='unicode'), allow_disconnected=operation == 'stereo',
+                       preserve_hydrogens=operation == 'equivalent')
+    # Resolve embedded fragment atoms back to the visible contracted label.
+    owners = {}
+    selected = {}
+    for node in root.iter('n'):
+        owner = node.get('MoleculeStudioStereoOriginal')
+        if owner:
+            for child in node.iter('n'):
+                owners[int(child.get('id'))] = 'a' + owner
+        if node.get('MoleculeStudioInspectSeed'):
+            selected['a'] = int(node.get('id'))
+    atoms = [a.GetIntProp('_STUDIO_CDX_ID') for a in mol.GetAtoms()]
+    edges = {}
+    for b in root.iter('b'):
+        pair = frozenset((int(b.get('B')), int(b.get('E'))))
+        edges[pair] = b
+        if b.get('MoleculeStudioInspectSeed'):
+            selected['b'] = pair
+    def endpoints(b):
+        return frozenset((atoms[b.GetBeginAtomIdx()], atoms[b.GetEndAtomIdx()]))
+    def bond_ref(b):
+        edge = edges.get(endpoints(b))
+        if edge is not None and edge.get('MoleculeStudioStereoOriginal'):
+            return 'b' + edge.get('MoleculeStudioStereoOriginal')
+        return None
+    def row(title, refs):
+        visible = list(dict.fromkeys(x for x in refs if x))
+        return title + '\t' + ' '.join(visible) if visible else ''
+    if operation == 'equivalent':
+        ranks = list(Chem.CanonicalRankAtoms(mol, breakTies=False))
+        if not selected:
+            classes = collections.defaultdict(list)
+            for atom_id, rank in zip(atoms, ranks):
+                ref = owners.get(atom_id)
+                if atom_id in visible_ids and ref and ref not in classes[rank]:
+                    classes[rank].append(ref)
+            groups = [refs for refs in classes.values() if len(refs) > 1]
+            return '\n'.join(row(f'第 {i} 组 · {len(refs)} 个等价原子', refs)
+                             for i, refs in enumerate(groups, 1))
+        if 'a' in selected and selected['a'] in atoms:
+            rank = ranks[atoms.index(selected['a'])]
+            return row('对称等价原子', [owners.get(atoms[i]) for i,r in enumerate(ranks) if r == rank and atoms[i] in visible_ids])
+        seed = next((b for b in mol.GetBonds() if endpoints(b) == selected.get('b')), None)
+        if seed is None: raise ValueError('请选择一个已展开的原子或一根键')
+        def signature(b):
+            copy = Chem.Mol(mol)
+            for i in (b.GetBeginAtomIdx(), b.GetEndAtomIdx()):
+                copy.GetAtomWithIdx(i).SetAtomMapNum(1)
+            return Chem.MolToSmiles(copy, isomericSmiles=True)
+        key = signature(seed)
+        return row('对称等价键', [bond_ref(b) for b in mol.GetBonds() if b.GetBondType()==seed.GetBondType() and signature(b)==key])
+    if operation == 'stereo':
+        rows, tetra, double = [], set(), set()
+        for info in Chem.FindPotentialStereo(mol, cleanIt=False, flagPossible=True):
+            if info.type == Chem.StereoType.Atom_Tetrahedral:
+                tetra.add(atoms[info.centeredOn])
+                ref = owners.get(atoms[info.centeredOn])
+                title = '四面体构型未指定'
+            elif info.type == Chem.StereoType.Bond_Double:
+                double.add(endpoints(mol.GetBondWithIdx(info.centeredOn)))
+                ref = bond_ref(mol.GetBondWithIdx(info.centeredOn))
+                title = '双键 E/Z 未指定'
+            else: continue
+            if ref and info.specified == Chem.StereoSpecified.Unspecified:
+                rows.append(row(title+' · '+ref[1:], [ref]))
+        for b in edges.values():
+            display = b.get('Display','')
+            ref = b.get('MoleculeStudioStereoOriginal')
+            if ref and b.get('Order')=='2' and (display=='Wavy' or b.get('BS') in ('E','Z')) and frozenset((int(b.get('B')),int(b.get('E')))) not in double:
+                rows.append(row('双键标记需要核对：未识别到 E/Z 位点 · '+ref, ['b'+ref]))
+            if display not in ('WedgeBegin','WedgeEnd','WedgedHashBegin','WedgedHashEnd'): continue
+            origin = int(b.get('B' if display.endswith('Begin') else 'E'))
+            if origin not in tetra and b.get('MoleculeStudioStereoOriginal'):
+                ref = 'b'+b.get('MoleculeStudioStereoOriginal')
+                rows.append(row('楔键窄端未识别为四面体中心 · '+ref[1:], [ref, owners.get(origin)]))
+        return '\n'.join(rows)
+    enumerator = rdMolStandardize.TautomerEnumerator()
+    result = enumerator.Enumerate(mol)
+    if str(result.status) != 'Completed':
+        raise ValueError('互变异构枚举达到计算上限，请缩小选区')
+    if len(result)<2: return ''
+    # Canonical tautomer products collapse symmetry-equivalent alternatives.
+    # The enumerator tracks every site touched, including the equivalent ones.
+    changed = set(result.modifiedAtoms)
+    region_edges = set(result.modifiedBonds)
+    neighbours = collections.defaultdict(set)
+    for i in set(region_edges):
+        b = mol.GetBondWithIdx(i)
+        a,c = b.GetBeginAtomIdx(),b.GetEndAtomIdx()
+        neighbours[a].add(c); neighbours[c].add(a); changed.update((a,c))
+    rows = []
+    while changed:
+        stack = [min(changed)]; region = set()
+        while stack:
+            i = stack.pop()
+            if i in region: continue
+            region.add(i); stack.extend(neighbours[i]-region)
+        changed -= region
+        refs = [owners.get(atoms[i]) for i in sorted(region)]
+        refs += [bond_ref(mol.GetBondWithIdx(i)) for i in sorted(set(region_edges))
+                 if mol.GetBondWithIdx(i).GetBeginAtomIdx() in region]
+        rows.append(row('互变区域 '+str(len(rows)+1), refs))
+    return '\n'.join(filter(None,rows))
+
+
+@lru_cache(maxsize=1)
+def enumeration_spellings():
+    catalog, _ = calculation_nicknames()
+    symbols = [Chem.GetPeriodicTable().GetElementSymbol(i) for i in range(1,119)]
+    spellings = collections.defaultdict(set)
+    for label in itertools.chain(catalog, symbols, ('D','T')):
+        spellings[label.casefold()].add(label)
+    return spellings
+
+
+def split_site_choices(text):
+    # Match the longest library name before treating its punctuation as a separator.
+    names = enumeration_spellings()
+    values = []
+    i = 0
+    while i < len(text):
+        if not text[i].isalnum():
+            i += 1
+            continue
+        prefix = ''
+        for kind in ('element:', 'group:'):
+            if text.startswith(kind, i):
+                prefix = kind
+                i += len(kind)
+                break
+        for end in range(min(len(text),i+96), i, -1):
+            if end < len(text) and text[end].isalnum(): continue
+            token = text[i:end]
+            options = names.get(token.casefold())
+            if not options: continue
+            if token not in options:
+                if len(options) != 1: raise ValueError('取代基拼写有歧义：'+token)
+                token = next(iter(options))
+            values.append(prefix+token)
+            i = end
+            break
+        else:
+            start = i
+            while i < len(text) and text[i].isalnum(): i += 1
+            if i < len(text) and text[i]=='(':
+                depth = 0
+                while i < len(text):
+                    ch = text[i]
+                    i += 1
+                    depth += (ch=='(') - (ch==')')
+                    if not depth: break
+                if depth: raise ValueError('取代基名称中的括号不匹配')
+            if start==i: raise ValueError('取代基名称为空')
+            values.append(prefix+text[start:i])
+    if text.count('(')!=text.count(')') and '(' in text:
+        raise ValueError('取代基名称中的括号不匹配')
+    return values
+
+
+def enumeration_products(source, include_template=False):
+    import copy
+    root = ET.fromstring(source)
+    catalog, _ = calculation_nicknames()
+    symbols = {Chem.GetPeriodicTable().GetElementSymbol(i):i for i in range(1,119)}
+    variables = {}
+    extra_catalog = {}
+    for n in root.iter('n'):
+        key = n.get('MoleculeStudioSiteName')
+        if not key: continue
+        raw = n.get('MoleculeStudioSiteChoices','')
+        if raw.lstrip().startswith('<choices'):
+            entries = ET.fromstring(raw).findall('v')
+            values = [entry.text for entry in entries]
+            for entry in entries:
+                if entry.get('fragment'):
+                    extra_catalog[entry.text.removeprefix('group:')] = entry.get('fragment')
+        else:
+            values = split_site_choices(raw)
+        if not values or len(set(values)) != len(values): raise ValueError(key+' 的候选为空或重复')
+        if any(c in key for c in '\r\n<>'): raise ValueError('位点名称不能写入 SDF 字段')
+        if key in variables and variables[key]!=values: raise ValueError(key+' 的定义不一致')
+        for v in values:
+            if v in symbols and v in catalog and v!='Li':
+                raise ValueError(v+' 同时是元素和缩写；请输入 element:'+v+' 或 group:'+v)
+            token = v.split(':',1)[-1]
+            if v.startswith('group:'): valid = token in catalog or token in extra_catalog
+            elif v.startswith('element:'): valid = token in symbols
+            else: valid = v in symbols or v in ('D','T') or v in catalog
+            if not valid: raise ValueError('未知取代基：'+v)
+        variables[key] = values
+    count = math.prod(map(len,variables.values()))
+    if not variables or count>500: raise ValueError('请选择带 R 位点或元素列表的母核，每次最多导出 500 个组合')
+    for number, options in enumerate(itertools.product(*variables.values()),1):
+        choices = dict(zip(variables,options))
+        drawing = copy.deepcopy(root)
+        for n in drawing.iter('n'):
+            key = n.get('MoleculeStudioSiteName')
+            if not key: continue
+            choice = choices[key]
+            value = choice.split(':',1)[-1]
+            for child in list(n):
+                if child.tag in ('fragment','t'): n.remove(child)
+            for attr in ('NodeType','GenericNickname','ElementList','Element','NumHydrogens','Isotope','MoleculeStudioGroupIdentity','AtomNumber','MoleculeStudioSiteName','MoleculeStudioSiteChoices'):
+                n.attrib.pop(attr,None)
+            if (value in symbols or value in ('D','T')) and not choice.startswith('group:'):
+                n.set('Element',str(symbols.get(value,1)))
+                if value in ('D','T'): n.set('Isotope','2' if value=='D' else '3')
+            else:
+                if sum(n.get('id') in (b.get('B'),b.get('E')) for b in drawing.iter('b'))!=1:
+                    raise ValueError(key+' 的取代基需要一个连接键')
+                n.set('NodeType','Nickname')
+                ET.SubElement(ET.SubElement(n,'t'),'s').text=value
+        if extra_catalog or include_template: expand_known_nicknames(drawing,extra_catalog)
+        mol = one_molecule(ET.tostring(drawing,encoding='unicode'))
+        mol.SetProp('_Name','MoleculeStudio '+str(number))
+        yield (mol, choices, drawing) if include_template else (mol, choices)
+
+
+def enumerate_sdf(source):
+    records = []
+    for mol, choices in enumeration_products(source):
+        fields = ''.join('>  <'+key+'>\n'+value+'\n\n' for key,value in ((k,v.split(':',1)[-1]) for k,v in choices.items()))
+        records.append(Chem.MolToMolBlock(mol)+'\n'+fields+'$$$$\n')
+    return ''.join(records)
+
+
+def tautomer_candidates(source):
+    from rdkit.Chem.MolStandardize import rdMolStandardize
+    mol = one_molecule(source)
+    result = rdMolStandardize.TautomerEnumerator().Enumerate(mol)
+    if str(result.status) != 'Completed':
+        raise ValueError('互变异构枚举达到计算上限，请缩小选区')
+    original = identity(mol)
+    candidates = [(identity(product), product) for product in result]
+    candidates = [(key, product) for key, product in candidates if key != original]
+    if not candidates:
+        raise ValueError('这个分子没有可生成的其他互变异构体')
+    # Prefer a local proton transfer; canonical SMILES breaks symmetry ties.
+    def distance(item):
+        key, product = item
+        changes = sum(a.GetTotalNumHs() != b.GetTotalNumHs() for a, b in zip(mol.GetAtoms(), product.GetAtoms()))
+        changes += sum(a.GetBondType() != b.GetBondType() for a, b in zip(mol.GetBonds(), product.GetBonds()))
+        return changes, key
+    return [key for key, _ in sorted(candidates,key=distance)]
+
+
+def alternate_tautomer(source):
+    return to_cdxml(Chem.MolFromSmiles(tautomer_candidates(source)[0]))
+
+
+def align_enumeration_product(mol, template):
+    # Fix every outer atom, including the real connecting atom inside a nickname.
+    # The remaining atoms of each substituent can then grow around the fixed scaffold.
+    positions = {}
+    lengths = []
+    for frag in template.findall('.//page/fragment'):
+        outer = {}
+        for node in frag.findall('n'):
+            if not node.get('p'): continue
+            point = tuple(map(float, node.get('p').split()))
+            ident = node.get('id')
+            outer[ident] = point
+            nested = node.find('fragment')
+            while nested is not None:
+                end = nested.find("n[@NodeType='ExternalConnectionPoint']")
+                if end is None: break
+                ext = end.get('id')
+                bond = next((b for b in nested.findall('b') if ext in (b.get('B'), b.get('E'))), None)
+                if bond is None: break
+                ident = bond.get('E') if bond.get('B') == ext else bond.get('B')
+                anchor = nested.find(f"n[@id='{ident}']")
+                nested = anchor.find('fragment') if anchor is not None else None
+            positions[int(ident)] = point
+        for b in frag.findall('b'):
+            if b.get('B') in outer and b.get('E') in outer:
+                length = math.dist(outer[b.get('B')], outer[b.get('E')])
+                if length > 1e-6: lengths.append(length)
+    matched = {a.GetIdx(): positions[a.GetIntProp('_STUDIO_CDX_ID')] for a in mol.GetAtoms()
+               if a.HasProp('_STUDIO_CDX_ID') and a.GetIntProp('_STUDIO_CDX_ID') in positions}
+    if not matched:
+        raise ValueError('无法定位枚举母核的原子坐标')
+    from statistics import median
+    unit = 1.5 / (median(lengths) if lengths else float(template.get('BondLength', 30)))
+    cx, cy = map(lambda seq: sum(seq)/len(seq), zip(*matched.values()))
+    coords = {i: Point2D((x-cx)*unit, (cy-y)*unit) for i,(x,y) in matched.items()}
+    if len(coords) == mol.GetNumAtoms():
+        conf = Chem.Conformer(mol.GetNumAtoms())
+        conf.Set3D(False)
+        for i, pt in coords.items(): conf.SetAtomPosition(i, (pt.x, pt.y, 0))
+        mol.RemoveAllConformers()
+        mol.AddConformer(conf)
+    else:
+        rdDepictor.Compute2DCoords(mol, canonOrient=False, coordMap=coords)
+
+
+def enumeration_drawing(source):
+    import copy
+    template = ET.fromstring(source)
+    root = ET.Element('CDXML')
+    for name in ('BondLength','BondSpacing','LineWidth','BoldWidth','HashSpacing','MarginWidth',
+                 'ChainAngle','LabelFont','LabelSize','LabelFace','CaptionFont','CaptionSize','CaptionFace'):
+        if name in template.attrib: root.set(name, template.get(name))
+    for name in ('fonttable','colortable'):
+        table = template.find(name)
+        if table is not None: root.append(copy.deepcopy(table))
+    page = ET.SubElement(root, 'page', {'id':'1'})
+    length = float(root.get('BondLength', 30))
+    scale = length / 30
+    entries = []
+    next_id = 2
+    for mol, _, product in enumeration_products(source, include_template=True):
+        align_enumeration_product(mol, product)
+        fragment = ET.fromstring(to_cdxml(mol, preserve_coordinates=True)).find('page/fragment')
+        for run in fragment.iter('s'):
+            run.set('font',root.get('LabelFont','3'))
+            run.set('size',root.get('LabelSize','10'))
+            run.set('face',str(int(root.get('LabelFace','0')) | 96))
+        remap = {}
+        for item in fragment.iter():
+            if 'id' in item.attrib:
+                remap[item.get('id')] = str(next_id)
+                item.set('id', str(next_id))
+                next_id += 1
+        for bond in fragment.iter('b'):
+            for side in ('B', 'E'):
+                bond.set(side, remap[bond.get(side)])
+        nodes = [(node, *(float(n)*scale for n in node.get('p').split())) for node in fragment.iter('n')]
+        xs, ys = zip(*[(x,y) for _,x,y in nodes])
+        entries.append((nodes, min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)))
+        page.append(fragment)
+    columns = min(5, math.ceil(math.sqrt(len(entries)))) if len(entries)>3 else len(entries)
+    top = 0
+    for i in range(0,len(entries),columns):
+        row = entries[i:i+columns]
+        height = max(e[4] for e in row)
+        left = 0
+        for nodes, xmin, ymin, width, h in row:
+            for node,x,y in nodes:
+                node.set('p', f'{left+x-xmin:.6f} {top+y-ymin+(height-h)/2:.6f}')
+            left += width+2.2*length+float(root.get('LabelSize',10))
+        top += height+1.8*length+float(root.get('LabelSize',10))
+    return ET.tostring(root,encoding='unicode')
+
+
 def convert_molecule(mol, out_mime):
     if out_mime == 'chemical/x-daylight-smiles':
         return Chem.MolToSmiles(mol, isomericSmiles=True)
@@ -1558,6 +1951,14 @@ def run(source, in_mime, out_mime, action):
     if action=='clean':return clean_structure(source)
     # Stereo annotation reads the drawn wedges/coordinates and returns R/S/E/Z
     # labels with the positions the app draws them at (document units).
+    if action in ('inspect-stereo','inspect-equivalent','inspect-tautomer'):
+        return inspect_drawing(source,action.split('-')[1])
+    if action=='tautomer-list':return '\n'.join(tautomer_candidates(source))
+    if action=='tautomer-previews':
+        return '\x1e'.join(to_cdxml(Chem.MolFromSmiles(key)) for key in source.splitlines() if key)
+    if action=='generate-tautomer':return alternate_tautomer(source)
+    if action=='enumerate-drawing':return enumeration_drawing(source)
+    if action=='enumerate-sdf':return enumerate_sdf(source)
     if action=='stereolabels':return stereo_labels(source)
     if action=='expand':return expand_display(source)
     if action=='convert':
@@ -1570,14 +1971,16 @@ def run(source, in_mime, out_mime, action):
     if action.startswith('spin;'):
         from nmr_spin import spectrum
         _,solvent,mhz,flags=action.split(';')
-        return spectrum(one_molecule(source,in_mime), solvent,float(mhz),flags,predict_ml_nmr)
+        analyte, _ = nmr_sample(source,in_mime)
+        return spectrum(analyte, solvent,float(mhz),flags,predict_ml_nmr)
     if action.startswith('import3d;'):
         return import_model(source,action.split(';')[1],';planar' in action)
     if action.startswith('export3d;'):
         return export_model(source,action.split(';')[1])
     if action.startswith('correlation;'):
         _,experiment,solvent=action.split(';')
-        return correlation_map(one_molecule(source,in_mime),experiment,solvent)
+        analyte, _ = nmr_sample(source,in_mime)
+        return correlation_map(analyte,experiment,solvent)
     if action.split(';',1)[0] in ('nmr1h','nmr13c','nmr19f'):
         parts=action.split(';'); solvent='cdcl3'
         if len(parts)>2 or (len(parts)==2 and not parts[1].startswith('solvent=')):
@@ -1585,9 +1988,44 @@ def run(source, in_mime, out_mime, action):
         if len(parts)==2:
             solvent=parts[1][len('solvent='):]
             if solvent in ('', 'unknown'): solvent='cdcl3'
-        mol=one_molecule(source,in_mime)
-        return predict_ml_nmr(mol,{'nmr1h':'1H','nmr13c':'13C','nmr19f':'19F'}[parts[0]],solvent)
+        analyte, salt = nmr_sample(source,in_mime)
+        nucleus = {'nmr1h':'1H','nmr13c':'13C','nmr19f':'19F'}[parts[0]]
+        if (nucleus == '19F' and salt is not None and all(a.GetAtomicNum() != 9 for a in analyte.GetAtoms())
+                and any(a.GetAtomicNum() == 9 for a in salt.GetAtoms())):
+            raise ValueError('氟仅存在于游离氟离子中，当前模型不预测其化学位移')
+        return predict_ml_nmr(analyte, nucleus, solvent, salt)
     raise ValueError('不支持的本地化学操作')
+
+
+def cleanup_worker(parent_pid, name, prefix):
+    import _winapi
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+    kernel.OpenEventW.restype = wintypes.HANDLE
+    kernel.SetEvent.argtypes = (wintypes.HANDLE,)
+    parent = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, int(parent_pid))
+    request = kernel.OpenEventW(_winapi.SYNCHRONIZE, False, name + '-request')
+    done = kernel.OpenEventW(2, False, name + '-done')  # EVENT_MODIFY_STATE
+    if not request or not done:
+        raise ctypes.WinError(ctypes.get_last_error())
+    source, result = Path(prefix + '.in'), Path(prefix + '.out')
+    try:
+        while _winapi.WaitForMultipleObjects([parent, request], False, _winapi.INFINITE) == 1:
+            try:
+                response = '0' + clean_structure(source.read_text(encoding='utf-8-sig'))
+            except Exception as exc:
+                response = '1' + str(exc)
+            result.write_bytes(response.encode('utf-8'))
+            if not kernel.SetEvent(done):
+                raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        for handle in (done, request, parent):
+            _winapi.CloseHandle(handle)
+        source.unlink(missing_ok=True)
+        result.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

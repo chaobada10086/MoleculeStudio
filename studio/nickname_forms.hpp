@@ -15,9 +15,36 @@
 // Both spellings are recognised, so a label typed in either order is oriented
 // correctly on either side.  Only the drawn glyph order changes; the stored
 // label text, the atom and its semantics are untouched.
+#include "condensed_group.hpp"
+#include "group_reference.hpp"
 #include <map>
+#include "center_branches.hpp"
+#include <set>
 #include <string>
 namespace nicknameform {
+// Qualifiers used only to distinguish dictionary entries in the chooser.
+inline std::string visibleChoice(const std::string& label){
+    if(label.empty()||label.back()!=')')return label;
+    auto open=label.rfind('(');if(open==std::string::npos)return label;
+    // Remove only a dictionary variant suffix. Formula parentheses remain chemical text.
+    for(const auto& pair:groupreference::choices)if(label==pair.value)return label.substr(0,open);
+    return label;
+}
+template<class Runs> inline void trimChoiceRuns(Runs& runs,size_t length){
+    size_t keep=0;
+    for(auto& run:runs){
+        if(!length)break;
+        if(run.utf8.size()>length)run.utf8.resize(length);
+        length-=run.utf8.size();++keep;
+    }
+    runs.resize(keep);
+}
+// These bond-end inputs all denote attachment through the acetyl carbonyl carbon.
+inline bool acetylInput(const std::string& label){
+    auto key=condensed::lower(label);
+    return label=="ccome"||label=="COMe"||label=="MeCO"||label=="come"||label=="meco"||
+        key=="c(=o)me"||key=="c=ome"||key=="me(=o)c"||key=="me=oc";
+}
 struct Pair{const char* left;const char* right;};
 inline const Pair pairs[]={
     // oxygen-linked groups
@@ -37,8 +64,8 @@ inline const Pair pairs[]={
     // carbonyls and haloalkyls
     {"CHO","OHC"},{"COOH","HOOC"},{"CO2H","HO2C"},{"CO2Me","MeO2C"},{"CO2Et","EtO2C"},
     {"COOMe","MeOOC"},{"COOEt","EtOOC"},{"COOtBu","tBuOOC"},{"COOCH3","H3COOC"},
-    {"CONH2","H2NOC"},{"CONHMe","MeHNOC"},{"CONMe2","Me2NOC"},{"CON3","N3OC"},
-    {"COCl","ClOC"},{"COBr","BrOC"},{"COCH3","H3COC"},{"COCF3","F3COC"},
+    {"CONH2","H2NCO"},{"CONHMe","MeHNCO"},{"CONMe2","Me2NCO"},{"CON3","N3CO"},
+    {"COCl","ClCO"},{"COBr","BrCO"},{"COMe","MeCO"},{"COCH3","CH3CO"},{"COCF3","CF3CO"},
     {"CF3","F3C"},{"CHF2","F2CH"},{"CH2F","FCH2"},{"CH2OH","HOCH2"},{"CH2NH2","H2NCH2"},
     // alkyl / aryl formulas
     {"CH3","H3C"},{"C2H5","H5C2"},{"C3H7","H7C3"},{"C4H9","H9C4"},{"C5H11","H11C5"},
@@ -63,7 +90,16 @@ inline const std::map<std::string,Forms>& index(){
 // bondOnRight: the neighbouring atom sits to the right, so the label is drawn to
 // the left of the bond and its connecting atom must be the last character.
 inline std::string oriented(const std::string& label,bool bondOnRight){
-    auto it=index().find(label);if(it==index().end())return label;
+    if(const auto* acyl=centerbranches::compactAcyl(label))return bondOnRight?acyl->reversed:acyl->spelling;
+    auto it=index().find(label);
+    if(it==index().end()){
+        centerbranches::Branches branches;
+        if(centerbranches::parse(label,branches)&&branches.spelling==label)
+            return bondOnRight==branches.centerFirst?branches.reversed:label;
+        const auto group=condensed::parse(label);
+        if(!group.canOrient||group.spelling!=label)return label;
+        return bondOnRight==group.centerFirst?group.reversed:label;
+    }
     return bondOnRight?it->second.right:it->second.left;
 }
 inline bool known(const std::string& label){return index().find(label)!=index().end();}

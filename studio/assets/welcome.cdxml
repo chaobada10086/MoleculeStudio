@@ -1726,7 +1726,7 @@
       <s font="4" size="13" face="1" color="5">结构转命名</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="9.3" face="0" color="4">选中分子，点击结构转命名，在画布上生成名称。</s>
+      <s font="4" size="9.3" face="0" color="4">选中分子，点击「结构 ⇄ 名称」，在画布上生成名称。</s>
     </t>
     <fragment id="1172">
       <n id="1173" p="559.00 872.90" />
@@ -2481,7 +2481,7 @@
     <graphic id="1701" GraphicType="Oval" BoundingBox="1451.90 1034.80 1454.10 1037.00" LineWidth="1.2" color="5" />
     <graphic id="1702" GraphicType="Oval" BoundingBox="1455.90 1034.80 1458.10 1037.00" LineWidth="1.2" color="5" />
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">绿色方框表示选区；谱峰为示意。</s>
+      <s font="4" size="9" face="0" color="8">粉色方框关联谱峰与原子标注；峰表高亮对应行。</s>
     </t>
   </page>
 </CDXML>

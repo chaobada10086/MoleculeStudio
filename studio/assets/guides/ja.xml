@@ -675,7 +675,7 @@
       <s font="4" size="13" face="1" color="5">構造 → 名称</s>
     </t>
     <t id="1171" p="531.00 844.00" Justification="Left" color="4" MoleculeStudioGuideWidth="237">
-      <s font="4" size="7.85" face="0" color="4">分子を選び、構造から命名してキャンバスに名称を追加します。</s>
+      <s font="4" size="7.85" face="0" color="4">分子を選択し「構造 ⇄ 名称」をクリックすると、名称がキャンバスに追加されます。</s>
     </t>
     <t id="1181" p="689.00 868.90" Justification="Left" color="5" MoleculeStudioGuideWidth="61">
       <s font="3" size="13" face="1" color="5">ethanol</s>
@@ -981,7 +981,7 @@
       <s font="4" size="9.3" face="0" color="8">酸素</s>
     </t>
     <t id="1703" p="823.00 1075.00" Justification="Left" color="8" MoleculeStudioGuideWidth="750">
-      <s font="4" size="9" face="0" color="8">緑の枠は選択範囲を示します。ピークは模式図です。</s>
+      <s font="4" size="9" face="0" color="8">ピンクの枠はピークと原子ラベルの対応を示し、表の該当行も強調されます。</s>
     </t>
   </quick><manual title="図解ガイド"><t id="101" p="28.00 32.00" Justification="Left" color="5">
       <s font="3" size="13" face="1" color="5">MoleculeStudio</s>

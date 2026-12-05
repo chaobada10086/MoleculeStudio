@@ -171,11 +171,12 @@ inline std::string displayedLabel(const Document& doc,const AtomRecord& a){
     }
     bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="H"||label=="D"||label=="T");
     if(hydrogenAlias)label=a.semantics.isotope==2?"D":"T";
-    return label;
+    return nicknameform::visibleChoice(label);
 }
 inline std::vector<TextRun> labelRuns(const Document& doc,const AtomRecord& a,const std::string& label,const std::string& labelFont){
     auto runs=studioatom::runs(doc,a.id);std::string content;for(auto& r:runs)content+=r.utf8;
-    if(content!=label)runs.clear();
+    if(content!=label&&nicknameform::visibleChoice(content)==label)nicknameform::trimChoiceRuns(runs,label.size());
+    else if(content!=label)runs.clear();
     if(runs.empty()){
         TextRun r;r.flags=kFormula;r.utf8=label;r.size=setting(doc,"LabelSize",10);r.fontName=labelFont;
         // A hydride count is never a charge magnitude. Keep it explicitly
@@ -258,6 +259,13 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
            degree[a.id]!=0)continue;
         bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="D"||label=="T");
         if(label.empty())continue;
+        bool acyl=false;
+        if(degree[a.id]==1&&!doc.extensions(ObjectRef(ObjectKind::Atom,a.id)).findValue("pst.attr.MoleculeStudioLiteralLabel")){
+            centerbranches::Branches spec;
+            if(nicknameform::acetylInput(label)){label="COMe";acyl=true;}
+            else if(centerbranches::explicitAcyl(label,spec)){label=spec.spelling;acyl=true;}
+            else if(const auto* compact=centerbranches::compactAcyl(label)){label=compact->spelling;acyl=true;}
+        }
         auto runs=labelRuns(doc,a,label,labelFont);
         const bool metalAttached=studio::metal_labels::active(doc,a.id);
         if(metalAttached)runs=studio::metal_labels::scripted(runs);
@@ -309,7 +317,7 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
         Vec2 baseline=a.position+shift+Vec2(-attachedWidth*.5-isotopeWidth,size*.3904);
         const auto& ext=doc.extensions(ObjectRef(ObjectKind::Atom,a.id));
         auto saved=ext.findValue("studio.label.offset"),savedText=ext.findValue("studio.label.text");
-        bool native=saved&&savedText&&*savedText==label;
+        bool native=!acyl&&saved&&savedText&&*savedText==label;
         const bool literal=ext.findValue("pst.attr.MoleculeStudioLiteralLabel")!=nullptr;
         bool rightBlocked=false;
         auto connected=terminalAny.find(a.id);
@@ -318,7 +326,8 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
             auto other=doc.atoms().alive(b.beginAtom==a.id?b.endAtom:b.beginAtom);
             if(other){
                 const auto direction=other->position-a.position;
-                rightBlocked=direction.x>length(direction)*.5;
+                const bool composite=condensed::parse(label).canOrient&&nicknameform::index().count(label)==0;
+                rightBlocked=direction.x>length(direction)*(composite?.2:.5);
             }
         }
         const bool shortTerminalGroup=connected!=terminalAny.end()&&
@@ -391,7 +400,7 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
         // CO2Me <-> MeO2C). Only glyph order changes; the stored label text and
         // the atom semantics are untouched.
         if(!native&&!literal&&placed.layout.glyphs.size()==label.size()){
-            auto form=nicknameform::oriented(label,rightBlocked);
+            auto form=(connected!=terminalAny.end()||nicknameform::known(label))?nicknameform::oriented(label,rightBlocked):label;
             if(form!=label&&form.size()==label.size()){
                 auto& gs=placed.layout.glyphs;
                 // The two spellings must be a permutation of the same characters;

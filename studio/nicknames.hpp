@@ -2,6 +2,7 @@
 #define STUDIO_NICKNAMES_HPP
 #include "chem_completion.hpp"
 #include "chem_italic.hpp"
+#include "composed_groups.hpp"
 #include "engine/atom_runs.hpp"
 #include "engine/compact_radicals.hpp"
 #include "engine/diazo.hpp"
@@ -33,7 +34,10 @@ inline Error apply(Document& d,ObjectId id,const std::string& label){if(studio::
         auto e=d.setElement(id,hydride?hydride->element:phosphine?15:6);if(e.ok())e=d.setAtomSemantics(id,sem);if(e.ok())e=d.setAtomLabel(id,label);
         auto& ext=d.extensions(ObjectRef(ObjectKind::Atom,id));ext.erase("studio.nickname.fragment");ext.erase("studio.hydrogens.manual");ext.erase("studio.query.description");ext.set("studio.compound.fragment",compound->fragment);return e;
     }
-    if(!n&&!a&&!custom&&!bridgedata::find(label))return Error(ErrorCode::Unsupported,"未知缩写");const auto oldLabel=d.atomLabel(id);auto sem=atom->semantics;sem.nodeType=uint8_t(NodeType::Nickname);sem.showLabel=true;sem.aromatic=false;sem.isotope=0;sem.implicitHydrogens=-1;auto e=d.setElement(id,6);if(e.ok())e=d.setAtomSemantics(id,sem);if(e.ok())e=d.setAtomLabel(id,label);auto& ext=d.extensions(ObjectRef(ObjectKind::Atom,id));ext.erase("studio.compound.fragment");ext.erase("studio.nickname.fragment");ext.erase("studio.hydrogens.manual");ext.erase("studio.query.description");if(n)ext.set("studio.nickname.fragment",n->fragment);else if(a)ext.set("studio.nickname.fragment",a->fragment);else if(custom)ext.set("studio.nickname.fragment",custom->fragment);
+    std::string composed;
+    if(!n&&!a&&!custom&&!bridgedata::find(label)&&d.incidentBonds(id).size()==1)
+        composed=composedgroups::fragment(label);
+    if(composed.empty()&&!n&&!a&&!custom&&!bridgedata::find(label))return Error(ErrorCode::Unsupported,"未知缩写");const auto oldLabel=d.atomLabel(id);auto sem=atom->semantics;sem.nodeType=uint8_t(NodeType::Nickname);sem.showLabel=true;sem.aromatic=false;sem.isotope=0;sem.implicitHydrogens=-1;auto e=d.setElement(id,6);if(e.ok())e=d.setAtomSemantics(id,sem);if(e.ok())e=d.setAtomLabel(id,label);auto& ext=d.extensions(ObjectRef(ObjectKind::Atom,id));ext.erase("studio.compound.fragment");ext.erase("studio.nickname.fragment");ext.erase("studio.hydrogens.manual");ext.erase("studio.query.description");if(n)ext.set("studio.nickname.fragment",n->fragment);else if(a)ext.set("studio.nickname.fragment",a->fragment);else if(custom)ext.set("studio.nickname.fragment",custom->fragment);else if(!composed.empty()){ext.erase("studio.cdxml.NodeType");ext.set("studio.nickname.fragment",composed);}
     if(e.ok()&&chemcompletion::formulaLayout()&&label.find('-')!=std::string::npos&&(oldLabel!=label||studioatom::runs(d,id).empty())){
         const auto italic=chemitalic::maskUtf8(label);
         std::vector<TextRun> runs;
@@ -45,7 +49,13 @@ inline Error apply(Document& d,ObjectId id,const std::string& label){if(studio::
         if(runs.size()>1)studioatom::set(d,id,runs);
     }
     return e;}
-inline Command labelCommand(ObjectId id,const std::string& label){if(studio::diazo::requested(label))return Command("输入重氮基",kInvalidateStructure|kInvalidateGeometry|kInvalidateSemantics|kInvalidateAppearance,[id,label](CommandContext& c){auto e=apply(c.document,id,label);return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);});if(label!="MeS"&&!bridgedata::find(label)&&!nickdata::find(label)&&!nickdata::findAlias(label)&&!customgroups::find(label)&&!compounddata::find(label)){auto base=chemistry::setLabelTextCommand(id,label,{},nullptr);return Command("原子标签",kInvalidateStructure|kInvalidateAppearance|kInvalidateSemantics,[id,base](CommandContext& c)mutable{auto result=base.execute(c);if(result.ok()){auto& bag=c.document.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.nickname.fragment");bag.erase("studio.compound.fragment");bag.erase("studio.hydrogens.manual");bag.erase("studio.query.description");}return result;});}return Command("缩写标签",kInvalidateAppearance|kInvalidateSemantics,[id,label](CommandContext& c){auto e=apply(c.document,id,label);return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);});}
+inline Command labelCommand(ObjectId id,const std::string& label){if(studio::diazo::requested(label))return Command("输入重氮基",kInvalidateStructure|kInvalidateGeometry|kInvalidateSemantics|kInvalidateAppearance,[id,label](CommandContext& c){auto e=apply(c.document,id,label);return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);});if(label!="MeS"&&!bridgedata::find(label)&&!nickdata::find(label)&&!nickdata::findAlias(label)&&!customgroups::find(label)&&!compounddata::find(label)){auto base=chemistry::setLabelTextCommand(id,label,{},nullptr);return Command("原子标签",kInvalidateStructure|kInvalidateAppearance|kInvalidateSemantics,[id,base,label](CommandContext& c)mutable{
+            composedgroups::Branches spec;
+            if(c.document.incidentBonds(id).size()==1&&composedgroups::parse(label,spec)){
+                auto e=apply(c.document,id,label);
+                return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
+            }
+            auto result=base.execute(c);if(result.ok()){auto& bag=c.document.extensions(ObjectRef(ObjectKind::Atom,id));bag.erase("studio.nickname.fragment");bag.erase("studio.compound.fragment");bag.erase("studio.hydrogens.manual");bag.erase("studio.query.description");}return result;});}return Command("缩写标签",kInvalidateAppearance|kInvalidateSemantics,[id,label](CommandContext& c){auto e=apply(c.document,id,label);return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);});}
 }
 namespace customgroups {
 inline void saveSelection(Session& s,const std::string& name){

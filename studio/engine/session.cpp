@@ -1662,11 +1662,8 @@ render::OverlayScene Session::overlay(){
 Error Session::open(const std::string& path){
     Document scratch;std::string bytes;Error e=persistence::readFileBytes(path,&bytes);if(!e.ok())return e;
     if(bytes.compare(0,8,"VjCD0100")==0){std::string xml,why;if(!cdxbinary::toXml(bytes,xml,why))return Error(ErrorCode::InvalidArgument,"ChemDraw CDX 解码失败："+why);bytes=std::move(xml);}
-    // ChemDraw XML may arrive as UTF-16 from Windows editors.
-    if(bytes.size()>2 && ((unsigned char)bytes[0]==0xFF||(unsigned char)bytes[0]==0xFE)){
-        bool little=(unsigned char)bytes[0]==0xFF;std::wstring wide;for(size_t i=2;i+1<bytes.size();i+=2){unsigned a=(unsigned char)bytes[i],b=(unsigned char)bytes[i+1];wide.push_back(wchar_t(little?(a|(b<<8)):(b|(a<<8))));}
-        int n=WideCharToMultiByte(CP_UTF8,0,wide.data(),int(wide.size()),0,0,0,0);bytes.resize(n);WideCharToMultiByte(CP_UTF8,0,wide.data(),int(wide.size()),&bytes[0],n,0,0);
-        auto enc=bytes.find("UTF-16");if(enc==std::string::npos)enc=bytes.find("utf-16");if(enc!=std::string::npos)bytes.replace(enc,6,"UTF-8");
+    if(bytes.size()>=2&&(bytes[0]=='<'||bytes[0]==0||(unsigned char)bytes[0]>=0xfe||bytes.compare(0,3,"\xef\xbb\xbf")==0)){
+        e=cdxmlencoding::normalize(bytes);if(!e.ok())return e;
     }
     if(bytes.find("<CDXML")!=std::string::npos){bytes=studio_projection_io::normalize(studio_projection_export::strip(bytes));persistence::repairUnreferencedArrowIds(bytes);e=persistence::readCdxml(bytes,scratch);if(e.ok()){studioio::readPage(bytes,scratch);e=studioio::readArrows(bytes,scratch);}}
     else {std::istringstream in(bytes);e=loadSafeNative(scratch,in);}

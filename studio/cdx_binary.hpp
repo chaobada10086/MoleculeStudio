@@ -15,6 +15,9 @@
 // are length-delimited and skipped; malformed lengths fail before import.
 namespace cdxbinary {
 #include "cdx_schema.hpp"
+inline bool isStudioMetadata(const std::string& name){
+    return name=="MoleculeStudioCandidates"||name=="MoleculeStudioGroupIdentity"||name.compare(0,24,"MoleculeStudioProjection")==0;
+}
 inline UINT format(){static UINT f=RegisterClipboardFormatW(L"ChemDraw Interchange Format");return f;}
 inline std::string number(double x){std::ostringstream o;o.precision(12);o<<x;return o.str();}
 inline const Property* property(unsigned tag){for(const auto& p:properties)if(p.tag==tag)return &p;return nullptr;}
@@ -31,7 +34,7 @@ inline const Property* property(const std::string& name){
 }
 inline const char* objectName(unsigned tag){for(const auto& p:objects)if(p.tag==tag)return p.name;return nullptr;}
 inline unsigned objectTag(const std::string& name){for(const auto& p:objects)if(name==p.name && (p.tag&0x8000))return p.tag;return 0;}
-inline std::string decodeText(const std::string& b,unsigned cp){if(b.empty())return {};if(!IsValidCodePage(cp))cp=1252;int n=MultiByteToWideChar(cp,0,b.data(),int(b.size()),nullptr,0);if(n<=0)throw std::runtime_error("CDX text encoding");std::wstring w(n,0);MultiByteToWideChar(cp,0,b.data(),int(b.size()),&w[0],n);n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string s(n,0);if(n)WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),&s[0],n,nullptr,nullptr);return s;}
+inline std::string decodeText(const std::string& b,unsigned cp){if(b.empty())return {};if(!IsValidCodePage(cp))cp=1252;int n=MultiByteToWideChar(cp,cp==CP_UTF8?MB_ERR_INVALID_CHARS:0,b.data(),int(b.size()),nullptr,0);if(n<=0)throw std::runtime_error("CDX text encoding");std::wstring w(n,0);MultiByteToWideChar(cp,cp==CP_UTF8?MB_ERR_INVALID_CHARS:0,b.data(),int(b.size()),&w[0],n);n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string s(n,0);if(n)WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),&s[0],n,nullptr,nullptr);return s;}
 struct Reader {
     const std::string& b;size_t at=0;
     explicit Reader(const std::string& bytes):b(bytes){}
@@ -59,9 +62,9 @@ struct Decoder {
         struct Run{unsigned start,font,face,size,color;};std::vector<Run> runs;
         for(unsigned i=0;i<n;++i){Run a;a.start=r.u(2);a.font=r.u(2);a.face=r.u(2);a.size=r.u(2);a.color=r.u(2);runs.push_back(a);}
         std::string raw=r.take(r.remaining());
-        if(tag!=0x700){e->SetAttribute(name,decodeText(raw,n?codepage(runs[0].font):1252).c_str());return;}
-        if(!n){auto* s=xml.NewElement("s");s->SetText(decodeText(raw,1252).c_str());e->InsertEndChild(s);return;}
-        for(unsigned i=0;i<n;++i){auto a=runs[i];size_t end=i+1<n?runs[i+1].start:raw.size();if(a.start>end||end>raw.size()||(i==0&&a.start!=0))throw std::runtime_error("Invalid CDX text offset");auto* s=xml.NewElement("s");s->SetAttribute("font",a.font);s->SetAttribute("face",a.face);s->SetAttribute("size",number(a.size/20.0).c_str());s->SetAttribute("color",a.color);s->SetText(decodeText(raw.substr(a.start,end-a.start),codepage(a.font)).c_str());e->InsertEndChild(s);}
+        if(tag!=0x700 && tag!=0x709){e->SetAttribute(name,decodeText(raw,n?codepage(runs[0].font):1252).c_str());return;}
+        if(!n){auto* s=xml.NewElement("s");s->SetText(decodeText(raw,tag==0x709?CP_UTF8:1252).c_str());e->InsertEndChild(s);return;}
+        for(unsigned i=0;i<n;++i){auto a=runs[i];size_t end=i+1<n?runs[i+1].start:raw.size();if(a.start>end||end>raw.size()||(i==0&&a.start!=0))throw std::runtime_error("Invalid CDX text offset");auto* s=xml.NewElement("s");s->SetAttribute("font",a.font);s->SetAttribute("face",a.face);s->SetAttribute("size",number(a.size/20.0).c_str());s->SetAttribute("color",a.color);s->SetText(decodeText(raw.substr(a.start,end-a.start),tag==0x709?CP_UTF8:codepage(a.font)).c_str());e->InsertEndChild(s);}
     }
     void prop(tinyxml2::XMLElement* e,unsigned tag,const std::string& data){
         Reader r(data);
@@ -72,7 +75,7 @@ struct Decoder {
             e->SetAttribute("Name",decodeText(styled?data.substr(2):data,1252).c_str());return;
         }
         if(tag==0x80a||tag==0x80b){style(e,r,tag==0x80a?"Label":"Caption");return;}
-        if(tag==0x700){text(e,tag,data,"Text");return;}
+
         if(tag==0x100){r.u(2);unsigned n=r.u(2);auto* table=xml.NewElement("fonttable");for(unsigned i=0;i<n;++i){unsigned id=r.u(2),cp=r.u(2),len=r.u(2);auto name=decodeText(r.take(len),cp);charsets[id]=cp;auto* f=xml.NewElement("font");f->SetAttribute("id",id);f->SetAttribute("charset",cp==65001?"utf-8":cp==936?"gb2312":cp==950?"big5":cp==932?"shift-jis":cp==1252?"iso-8859-1":number(cp).c_str());f->SetAttribute("name",name.c_str());table->InsertEndChild(f);}e->InsertEndChild(table);return;}
         if(tag==0x300){unsigned n=r.u(2);auto* table=xml.NewElement("colortable");for(unsigned i=0;i<n;++i){auto* c=xml.NewElement("color");for(auto key:{"r","g","b"})c->SetAttribute(key,number(r.u(2)/65535.0).c_str());table->InsertEndChild(c);}e->InsertEndChild(table);return;}
         if(tag==0x000e){if(data.size()%6)throw std::runtime_error("Invalid CDX represented property");while(r.remaining()){auto owner=r.u(4),attribute=r.u(2);auto prop=property(attribute);if(!prop)continue;auto rep=xml.NewElement("represent");rep->SetAttribute("object",owner);rep->SetAttribute("attribute",prop->name);e->InsertEndChild(rep);}return;}
@@ -114,10 +117,22 @@ struct Decoder {
     }
     void contents(Reader& r,tinyxml2::XMLElement* parent,unsigned depth){
         if(depth>128)throw std::runtime_error("CDX nesting too deep");
-        std::string tagValue;bool hasTagValue=false;
-        for(;;){unsigned tag=r.u(2);if(!tag){if(hasTagValue)objectValue(parent,tagValue);return;}if(++count>2000000)throw std::runtime_error("CDX object limit");
-            if(tag&0x8000){unsigned id=r.u(4);const char* name=objectName(tag);auto* child=xml.NewElement(name?name:"unsupportedCDXObject");child->SetAttribute("id",id);if(tag==0x801d){for(auto flag:{"ShowOrigin","ShowSolventFront","ShowBorders","ShowSideTicks"})child->SetAttribute(flag,"no");}parent->InsertEndChild(child);contents(r,child,depth+1);if(tag==0x8011){auto label=child->Attribute("Name");std::string metadata=label?label:"";auto equal=metadata.find('=');if(equal!=std::string::npos&&metadata.compare(0,24,"MoleculeStudioProjection")==0){parent->SetAttribute(metadata.substr(0,equal).c_str(),metadata.substr(equal+1).c_str());parent->DeleteChild(child);}}}
-            else{size_t n=r.u(2);if(n==65535)n=r.u(4);auto data=r.take(n);if(tag==0xd05&&std::string(parent->Name())=="objecttag"){tagValue=std::move(data);hasTagValue=true;}else prop(parent,tag,data);}
+        std::string tagValue,styledText;bool hasTagValue=false;
+        unsigned textTag=0;
+        for(;;){unsigned tag=r.u(2);if(!tag){
+                if(textTag)text(parent,textTag,styledText,"Text");
+                if(hasTagValue)objectValue(parent,tagValue);
+                return;
+            }if(++count>2000000)throw std::runtime_error("CDX object limit");
+            if(tag&0x8000){unsigned id=r.u(4);const char* name=objectName(tag);auto* child=xml.NewElement(name?name:"unsupportedCDXObject");child->SetAttribute("id",id);if(tag==0x801d){for(auto flag:{"ShowOrigin","ShowSolventFront","ShowBorders","ShowSideTicks"})child->SetAttribute(flag,"no");}parent->InsertEndChild(child);contents(r,child,depth+1);if(tag==0x8011){auto label=child->Attribute("Name");std::string metadata=label?label:"";auto equal=metadata.find('=');if(equal!=std::string::npos&&isStudioMetadata(metadata.substr(0,equal))){parent->SetAttribute(metadata.substr(0,equal).c_str(),metadata.substr(equal+1).c_str());parent->DeleteChild(child);}}}
+            else{size_t n=r.u(2);if(n==65535)n=r.u(4);auto data=r.take(n);
+                // ChemDraw includes both a legacy rendition (possibly "???") and
+                // Unicode with its own byte-indexed style table, in either order.
+                if(tag==0x700||tag==0x709){
+                    if(tag>=textTag){textTag=tag;styledText=std::move(data);}
+                    continue;
+                }
+                if(tag==0xd05&&std::string(parent->Name())=="objecttag"){tagValue=std::move(data);hasTagValue=true;}else prop(parent,tag,data);}
         }
     }
     std::string read(const std::string& data){
@@ -131,14 +146,16 @@ inline bool toXml(const std::string& bytes,std::string& xml,std::string& error){
 
 struct Encoder {
     tinyxml2::XMLDocument xml;unsigned nextId=1;std::map<unsigned,unsigned> charsets;
-    std::string stringBytes(const std::string& utf8,unsigned cp){
-        if(cp==65001)return utf8;int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,utf8.data(),int(utf8.size()),nullptr,0);if(n<=0&&!utf8.empty())throw std::runtime_error("Invalid UTF-8");std::wstring w(n,0);if(n)MultiByteToWideChar(CP_UTF8,0,utf8.data(),int(utf8.size()),&w[0],n);BOOL lost=FALSE;n=WideCharToMultiByte(cp,0,w.data(),int(w.size()),nullptr,0,nullptr,&lost);std::string b(n,0);if(n)WideCharToMultiByte(cp,0,w.data(),int(w.size()),&b[0],n,nullptr,&lost);if(lost)throw std::runtime_error("CDX font charset cannot encode text");return b;
+    std::string stringBytes(const std::string& utf8,unsigned cp,bool legacyFallback=false){
+        if(cp==65001)return utf8;int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,utf8.data(),int(utf8.size()),nullptr,0);if(n<=0&&!utf8.empty())throw std::runtime_error("Invalid UTF-8");std::wstring w(n,0);if(n)MultiByteToWideChar(CP_UTF8,0,utf8.data(),int(utf8.size()),&w[0],n);BOOL lost=FALSE;n=WideCharToMultiByte(cp,0,w.data(),int(w.size()),nullptr,0,nullptr,&lost);std::string b(n,0);if(n)WideCharToMultiByte(cp,0,w.data(),int(w.size()),&b[0],n,nullptr,&lost);if(lost&&!legacyFallback)throw std::runtime_error("CDX font charset cannot encode text");return b;
     }
-    std::string text(tinyxml2::XMLElement* e){
+    std::string text(tinyxml2::XMLElement* e,bool unicode){
         std::string runs,raw;unsigned count=0;
         for(auto* s=e->FirstChildElement("s");s;s=s->NextSiblingElement("s")){
             unsigned font=s->UnsignedAttribute("font",3);if(raw.size()>65535)throw std::runtime_error("CDX text run too long");put(runs,raw.size(),2);put(runs,font,2);put(runs,s->UnsignedAttribute("face"),2);put(runs,(unsigned)std::lround(s->DoubleAttribute("size",10)*20),2);put(runs,s->UnsignedAttribute("color"),2);
-            raw+=stringBytes(s->GetText()?s->GetText():"",charsets.count(font)?charsets[font]:1252);++count;
+            std::string value=s->GetText()?s->GetText():"";
+            raw+=unicode?value:stringBytes(value,charsets.count(font)?charsets[font]:1252,true);
+            ++count;
         }
         if(count>65535)throw std::runtime_error("Too many CDX text runs");std::string b;put(b,count,2);return b+runs+raw;
     }
@@ -195,9 +212,12 @@ struct Encoder {
         // Tables must precede text so the reader can decode style-run encodings.
         if(auto* table=e->FirstChildElement("fonttable")){std::string b;unsigned n=0;for(auto* f=table->FirstChildElement("font");f;f=f->NextSiblingElement("font"))++n;put(b,1,2);put(b,n,2);for(auto* f=table->FirstChildElement("font");f;f=f->NextSiblingElement("font")){unsigned id=f->UnsignedAttribute("id");charsets[id]=65001;std::string name=f->Attribute("name")?f->Attribute("name"):"Arial";put(b,id,2);put(b,65001,2);put(b,name.size(),2);b+=name;}field(out,0x100,b);}
         if(auto* table=e->FirstChildElement("colortable")){std::string b;unsigned n=0;for(auto* c=table->FirstChildElement("color");c;c=c->NextSiblingElement("color"))++n;put(b,n,2);for(auto* c=table->FirstChildElement("color");c;c=c->NextSiblingElement("color"))for(auto key:{"r","g","b"})put(b,(unsigned)std::lround(std::max(0.0,std::min(1.0,c->DoubleAttribute(key)))*65535),2);field(out,0x300,b);}
-        if(tag==0x8006)field(out,0x700,text(e));
-        for(auto* a=e->FirstAttribute();a;a=a->Next())if(std::string(a->Name()).compare(0,24,"MoleculeStudioProjection")==0){put(out,0x8011,2);put(out,nextId++,4);field(out,8,std::string(a->Name())+"="+a->Value());put(out,0,2);}
-        for(auto* c=e->FirstChildElement();c;c=c->NextSiblingElement())if(objectTag(c->Name())){std::string label=c->Attribute("Name")?c->Attribute("Name"):"";auto equal=label.find('=');if(std::string(c->Name())=="objecttag"&&label.compare(0,24,"MoleculeStudioProjection")==0&&equal!=std::string::npos&&e->Attribute(label.substr(0,equal).c_str()))continue;object(c,out,depth+1);}
+        if(tag==0x8006){
+            field(out,0x700,text(e,false));
+            field(out,0x709,text(e,true));
+        }
+        for(auto* a=e->FirstAttribute();a;a=a->Next())if(isStudioMetadata(a->Name())){put(out,0x8011,2);put(out,nextId++,4);field(out,8,std::string(a->Name())+"="+a->Value());put(out,0,2);}
+        for(auto* c=e->FirstChildElement();c;c=c->NextSiblingElement())if(objectTag(c->Name())){std::string label=c->Attribute("Name")?c->Attribute("Name"):"";auto equal=label.find('=');if(std::string(c->Name())=="objecttag"&&equal!=std::string::npos&&isStudioMetadata(label.substr(0,equal))&&e->Attribute(label.substr(0,equal).c_str()))continue;object(c,out,depth+1);}
         put(out,0,2);
     }
     std::string write(const std::string& input){if(xml.Parse(input.data(),input.size())!=tinyxml2::XML_SUCCESS||!xml.FirstChildElement("CDXML"))throw std::runtime_error("Invalid CDXML");auto* root=xml.RootElement();scan(root);std::string b="VjCD0100";put(b,0x01020304,4);b.append(10,0);object(root,b);return b;}

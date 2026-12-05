@@ -188,6 +188,7 @@ void App::completionCheck(const std::string& dir){
     commit("Ph3P","Ph3P","00-0","phenyl groups stay mixed case in phosphine");
     commit("ph3p","Ph3P","00-0","lower-case triphenylphosphine in phenyl-first order");
     commit("pph3","PPh3","000-","lower-case triphenylphosphine in phosphorus-first order");
+    commit("pph3br","PPh3Br","000-00","composed phosphonium bromide at the bond endpoint");
     commit("Ph3","Ph3","000","unlisted phenyl count stays as authored");
     commit("PH3","PH3","00-","phosphorus hydride is distinct from phenyl");
     commit("ph3","PH3","00-","common hydride is recognized from lowercase");

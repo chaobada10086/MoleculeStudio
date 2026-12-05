@@ -4,6 +4,7 @@
 #include "engine/inset_ring.hpp"
 #include "next/integration/session.hpp"
 #include "next/chemistry/valence.hpp"
+#include "condensed_group.hpp"
 #include <queue>
 #include <map>
 #include <cctype>
@@ -75,11 +76,19 @@ inline bool addFormulaText(const std::string& formula,std::map<std::string,int>&
 }
 // Evaluate whole connected structures touched by selection, not a chemically
 // capped fragment. Never guess abbreviation expansion or unknown valence.
+inline std::string captionFormula(const std::string& label){
+    if(const auto* compound=compounddata::find(label))return compound->formula;
+    const auto group=condensed::parse(label);
+    return group.spelling==label?group.formula:std::string();
+}
 inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
     Formula r;std::set<ObjectId> seeds,seen,texts;std::set<ObjectRef> groups;
     std::function<void(ObjectRef)> add=[&](ObjectRef x){
         if(x.kind==ObjectKind::Atom&&d.atoms().alive(x.id))seeds.insert(x.id);
-        if(x.kind==ObjectKind::Text&&d.texts().alive(x.id)&&compounddata::find(d.plainText(x.id)))texts.insert(x.id);
+        if(x.kind==ObjectKind::Text&&d.texts().alive(x.id)){
+            const auto label=d.plainText(x.id);
+            if(!captionFormula(label).empty())texts.insert(x.id);
+        }
         if(x.kind==ObjectKind::Bond){auto b=d.bonds().alive(x.id);if(b){seeds.insert(b->beginAtom);seeds.insert(b->endAtom);}}
         if(x.kind==ObjectKind::Group&&groups.insert(x).second){auto g=d.groups().alive(x.id);if(g)for(auto y:g->members)add(y);}
     };for(auto x:refs)add(x);
@@ -119,7 +128,15 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
         return analyze(expanded,all);
     }catch(const std::exception& e){r.note=e.what();return r;}}
     r.atoms=seen.size();std::map<std::string,int> counts;double mass=0,exact=0;bool exactOk=true;int charge=0;
-    for(auto id:texts){const auto* compound=compounddata::find(d.plainText(id));size_t heavy=0;if(!compound||!addFormulaText(compound->formula,counts,mass,heavy)){r.note="化合物分子式数据不可用";return r;}if(!addFormulaExact(compound->formula,exact))exactOk=false;int intrinsicCharge=0;formulaComposition(compound->formula,&intrinsicCharge);charge+=intrinsicCharge;r.atoms+=heavy;}
+    for(auto id:texts){
+        const auto label=d.plainText(id);
+        const auto formula=captionFormula(label);
+        size_t heavy=0;
+        if(formula.empty()||!addFormulaText(formula,counts,mass,heavy)){r.note="化合物分子式数据不可用";return r;}
+        if(!addFormulaExact(formula,exact))exactOk=false;
+        int intrinsicCharge=0;formulaComposition(formula,&intrinsicCharge);
+        charge+=intrinsicCharge;r.atoms+=heavy;
+    }
     std::map<ObjectId,int> insetOrders;
     for(auto id:seen)if(std::abs(int(d.atoms().alive(id)->semantics.charge))==1)studio_inset::dienylOrders(d,id,insetOrders);
     for(auto id:seen){const auto* a=d.atoms().alive(id);if(!a)continue;auto sem=a->semantics;const std::string label=d.atomLabel(id);
@@ -139,6 +156,16 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
             if(const auto* compound=compounddata::find(label)){size_t heavy=0;if(!addFormulaText(compound->formula,counts,mass,heavy)){r.note="化合物分子式数据不可用";return r;}if(!addFormulaExact(compound->formula,exact))exactOk=false;if(heavy)r.atoms+=heavy-1;int intrinsicCharge=0;formulaComposition(compound->formula,&intrinsicCharge);charge+=sem.charge+intrinsicCharge;continue;}
         }
         if(auto alias=elementalH<0&&!(sem.nodeType==uint8_t(NodeType::Element)&&label==elementSymbol(a->element))?nickdata::findAlias(label=="MeS"?"SMe":label):nullptr){size_t heavy=0;if(!addFormulaText(alias->formula,counts,mass,heavy)){r.note="缩写分子式数据不可用";return r;}if(!addFormulaExact(alias->formula,exact))exactOk=false;if(heavy>0)r.atoms+=heavy-1;continue;}
+        if(elementalH<0&&!sem.isotope&&!sem.radical){
+            auto group=condensed::parse(label);
+            if(!group.formula.empty()){
+                size_t heavy=0;
+                if(!addFormulaText(group.formula,counts,mass,heavy))return r;
+                if(!addFormulaExact(group.formula,exact))exactOk=false;
+                if(heavy)r.atoms+=heavy-1;
+                charge+=sem.charge;continue;
+            }
+        }
         bool countedCarbonRadical=sem.implicitHydrogens>=0&&sem.radical>=uint8_t(Radical::Singlet)&&sem.radical<=uint8_t(Radical::Triplet);
         if(sem.nodeType!=uint8_t(NodeType::Element)||(!label.empty()&&label!=core::elementSymbol(a->element)&&elementalH<0)||(sem.radical&&!countedCarbonRadical&&elementalH<0)){r.note="含未解析标签或未明确氢数的自由基，暂不计算";return r;}
         int sum=0,arom=0,degree=0;for(auto bid:d.incidentBonds(id)){auto b=d.bonds().alive(bid);if(!b)continue;++degree;

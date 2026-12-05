@@ -1,6 +1,75 @@
 #pragma once
 inline void expandGroupCheck(App& a,const std::string& dir){
  auto check=[](bool b,const char* why){if(!b)throw std::runtime_error(why);};
+ for(const std::string raw:{"coet","coEt","COet","etco"}){
+    const auto* group=centerbranches::compactAcyl(raw);
+    check(group&&group->spelling=="COEt"&&group->reversed=="EtCO"&&group->groups==std::vector<std::string>{"=O","Et"},
+          "recognize a condensed propionyl group in either direction");
+    check(chemcompletion::knownSpelling(raw)=="COEt","propionyl input completion");
+ }
+ for(const std::string raw:{"Co","CoEt","EtCo","CoCl2","Co2+","co"})
+    check(!centerbranches::compactAcyl(raw),"preserve cobalt element, compounds and charges");
+ check(chemcompletion::knownSpelling("ccl2br")=="CCl2Br"&&chemcompletion::knownSpelling("sicl2br")=="SiCl2Br",
+       "lowercase mixed halides at a bond end");
+ check(nicknameform::oriented("CCl2Br",true)=="BrCl2C"&&chemcompletion::knownSpelling("brcl2c")=="BrCl2C",
+       "reverse tokens without reversing element symbols or separating counts");
+ check(!condensed::terminalHalides("ccl4br").label.canOrient&&!condensed::terminalHalides("Bi").label.canOrient,
+       "reject overfilled centers and preserve exact element symbols");
+ {
+    Document d;ObjectId center=kInvalidObjectId;
+    check(carbonylinput::apply(d,center,Vec2(30,30)).ok(),"blank chemical site creates carbonyl");
+    check(d.stats().aliveAtoms==2&&d.stats().aliveBonds==1,"one carbon and one oxygen");
+    auto edge=d.incidentBonds(center).front();const auto* b=d.bonds().alive(edge);
+    auto oxygen=b->beginAtom==center?b->endAtom:b->beginAtom;
+    check(d.atoms().alive(oxygen)->element==8&&b->order==BondOrder::Double,"oxygen double bond");
+    check(carbonylinput::apply(d,center,Vec2()).ok()&&d.stats().aliveAtoms==2,"reenter carbonyl");
+    d.setBondOrder(edge,BondOrder::Single);auto site=oxygen;
+    check(carbonylinput::apply(d,site,Vec2()).ok()&&d.bonds().alive(edge)->order==BondOrder::Double,"upgrade terminal oxygen");
+    d.setBondOrder(edge,BondOrder::Single);
+    for(int i=1;i<=2;++i){ObjectId substituent,link;d.addAtom(Vec2(i*30,60),6,&substituent);d.addBond(center,substituent,&link);}
+    const auto before=d.digest();
+    check(!carbonylinput::apply(d,center,Vec2()).ok()&&d.digest()==before,"three existing bonds leave no room for added oxo");
+ }
+ std::ofstream composedReport(dir+"/composed-roundtrips.tsv");
+ for(const auto& label:{"PPh3Br","BrPh3P","P(Ph)2EtCl","N(Et)2MeI","SiMe2Ph","(CH2)3Ph","P(=O)(OEt)2",
+                        "CCl2Br","SiCl2Br","GeCl2Br","BClBr","NClBr","PClBr","SBr","CCl2Me","GeCl2Et","Si(OMe)2Ph","COEt","C(=O)OMe","C(=O)OEt","C(=O)Ph","C(=O)NMe2","C(=O)Cl","C(=O)SMe","OC(=O)Me","SiMe2CF3","B(OMe)2"}){
+    Document d;ObjectId host,tip,edge;d.addAtom(Vec2(-30,0),6,&host);d.addAtom(Vec2(),6,&tip);d.addBond(host,tip,&edge);
+    d.setAtomLabel(tip,label); // A document from before structural definitions were stored.
+    centerbranches::Branches acyl;const std::string expected=centerbranches::explicitAcyl(label,acyl)?acyl.spelling:label;
+    auto plan=functional_groups::prepareExpansion(d,tip,false);std::vector<ObjectRef> made;
+    functional_groups::applyExpansion(d,plan,made);
+    Document saved;check(persistence::readCdxml(persistence::writeCdxmlToString(d),saved).ok(),"reopen composed structure");
+    std::set<ObjectId> atoms;for(const auto& a:saved.atoms().records())if(a.isAlive())atoms.insert(a.id);
+    auto matches=functional_groups::findMatches(saved,atoms);
+    if(matches.empty()||matches.front().name!=expected)throw std::runtime_error(std::string("cannot refold ")+label);
+    functional_groups::collapse(saved,matches.front());
+    check(saved.stats().aliveAtoms==2&&saved.stats().aliveBonds==1,"restore just the composed group");
+    Document reopened;check(persistence::readCdxml(persistence::writeCdxmlToString(saved),reopened).ok(),"read folded group");
+    auto folded=std::find_if(reopened.atoms().records().begin(),reopened.atoms().records().end(),[&](const AtomRecord& a){return a.isAlive()&&reopened.atomLabel(a.id)==expected;});
+    check(folded!=reopened.atoms().records().end(),"preserve condensed spelling");
+    auto again=functional_groups::prepareExpansion(reopened,folded->id,false);
+    check(again.graph->stats().aliveAtoms==plan.graph->stats().aliveAtoms,"preserve group and counterion on second expansion");
+    auto savedTip=matches.front().anchor;
+    auto repeated=functional_groups::prepareExpansion(saved,savedTip,false);made.clear();
+    functional_groups::applyExpansion(saved,repeated,made);
+    Document fromDisk;check(persistence::readCdxml(persistence::writeCdxmlToString(saved),fromDisk).ok(),"read twice-expanded group");
+    check(fromDisk.stats().aliveBonds==saved.stats().aliveBonds&&fromDisk.stats().aliveAtoms==saved.stats().aliveAtoms,
+          "preserve each branch bond after reusing imported atom and bond slots");
+    composedReport<<label<<"\tOK\n";
+ }
+ composedReport.close();
+ {
+    Document d;ObjectId host,tip,edge;d.addAtom(Vec2(),6,&host);d.addAtom(Vec2(25,-10),6,&tip);d.addBond(host,tip,&edge);
+    check(nicknames::apply(d,tip,"CO2Me").ok(),"methyl ester fixture");
+    auto stage=functional_groups::prepareExpansion(d,tip,true);std::vector<ObjectRef> added;
+    functional_groups::applyExpansion(d,stage,added);
+    Document saved;check(persistence::readCdxml(persistence::writeCdxmlToString(d),saved).ok(),"reopen staged ester");
+    std::set<ObjectId> parts;for(const auto& a:saved.atoms().records())if(a.isAlive())parts.insert(a.id);
+    auto matches=functional_groups::findMatches(saved,parts);
+    check(!matches.empty()&&matches.front().name=="CO2Me","refold staged ester after nested atom IDs change");
+    check(!functional_groups::sameStagedDefinition(nickdata::find("OEt")->fragment,nickdata::find("OMe")->fragment),
+          "different alkoxy graphs must remain distinct");
+ }
  if(!studioions::find("MeS")||studioions::find("Mes")||studioions::find("MES")||chemcompletion::ambiguousGroups().at("mes").size()!=3)throw std::runtime_error("Mes spelling collision");
  for(const std::string label:{"MeS","Mes","legacy"}){
     Document d;ObjectId ring[6],left,right,b;

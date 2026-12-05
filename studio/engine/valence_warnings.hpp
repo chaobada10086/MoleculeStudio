@@ -2,6 +2,7 @@
 #include "next/core/document.hpp"
 #include "next/core/commands.hpp"
 #include "hydride_labels.hpp"
+#include "../center_branches.hpp"
 #include <algorithm>
 #include <vector>
 
@@ -57,12 +58,56 @@ struct Assessment {
     int element=0,used=0,limit=-1;
     bool exceeded()const{return limit>=0&&used>limit;}
 };
+// Interpret only recognisable, neutral, attached centre/ligand formulas.
+inline Assessment attachedFormula(const Document& doc,ObjectId site,std::string label){
+    Assessment result;
+    if(label.size()<3||label.size()>96)return result;
+    int external=0;
+    for(auto id:doc.incidentBonds(site)){
+        auto b=doc.bonds().alive(id);
+        if(!b||b->semantics!=BondSemantics::Normal||b->order<BondOrder::Single||b->order>BondOrder::Quadruple)return result;
+        external+=int(b->order);
+    }
+    if(!external)return result;
+    for(size_t i=0;i+2<label.size();++i)
+        if((unsigned char)label[i]==0xe2&&(unsigned char)label[i+1]==0x82&&(unsigned char)label[i+2]>=0x80&&(unsigned char)label[i+2]<=0x89)
+            label.replace(i,3,1,char('0'+(unsigned char)label[i+2]-0x80));
+    const auto folded=condensed::lower(label);
+    // A registered one-port group may use shorthand with a different topology.
+    if(external==1&&nickdata::find(label))return result;
+    centerbranches::Branches valid;
+    if(centerbranches::parse(label,valid)){
+        if(external==1||valid.chain)return result;
+        if(!valid.linker.empty()){
+            result.element=valid.linker=="NH"?7:valid.linker=="S"?16:8;
+            result.limit=maximumValence(result.element,0);result.used=external+1+(valid.linker=="NH");return result;
+        }
+        result.element=elementNumber(valid.center);result.limit=maximumValence(result.element,valid.halide.empty()?0:1);
+        result.used=external;for(const auto& group:valid.groups)result.used+=group=="=O"?2:1;
+        return result;
+    }
+    for(const auto& model:condensed::attachmentCenters()){
+        std::string key=condensed::lower(model.symbol);if(label.size()<=key.size())continue;
+        for(bool first:{true,false}){
+            if(folded.compare(first?0:label.size()-key.size(),key.size(),key))continue;
+            centerbranches::Branches parsed;
+            if(!centerbranches::branches(first?label.substr(key.size()):label.substr(0,label.size()-key.size()),!first,parsed,true))continue;
+            result.element=elementNumber(model.symbol);result.limit=maximumValence(result.element,0);
+            result.used=external;for(const auto& group:parsed.groups)result.used+=group=="=O"||group=="O"?2:1;
+            return result;
+        }
+    }
+    return result;
+}
 inline Assessment assess(const Document& doc,const AtomRecord& atom) {
     Assessment result;
     if(!atom.isAlive())return result;
     const auto label=doc.atomLabel(atom.id);
     const bool legacyOH=hydride_labels::legacyHydroxyl(atom,label);
-    if(!legacyOH&&atom.semantics.nodeType!=uint8_t(NodeType::Element))return result;
+    if(!legacyOH&&atom.semantics.nodeType!=uint8_t(NodeType::Element)){
+        if(atom.semantics.charge||atom.semantics.radical)return result;
+        return attachedFormula(doc,atom.id,label);
+    }
     const int element=legacyOH?8:atom.element;
     // Plain Ar is also the conventional aryl placeholder. Legacy/imported
     // drawings can encode it as element 18, so do not diagnose that ambiguous
@@ -70,7 +115,7 @@ inline Assessment assess(const Document& doc,const AtomRecord& atom) {
     if(atom.semantics.isotope==0&&atom.semantics.charge==0&&
        (label=="Ar"||(label.empty()&&atom.element==18)))return result;
     const int textH=hydride_labels::count(element,label);
-    if(!label.empty()&&label!=elementSymbol(element)&&textH<0)return result;
+    if(!label.empty()&&label!=elementSymbol(element)&&textH<0)return atom.semantics.charge||atom.semantics.radical?result:attachedFormula(doc,atom.id,label);
     if(legacyOH&&doc.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("pst.attr.MoleculeStudioLiteralLabel"))return result;
     int limit=maximumValence(element,atom.semantics.charge);
     if(limit<0)return result;

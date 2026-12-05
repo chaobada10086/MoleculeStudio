@@ -14,6 +14,12 @@ void App::textExtendCheck(const std::string& dir){
         require(textEditor.widthLimit==0,"unbounded new and existing text extend horizontally");
         textEditor.select(0,-1);SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"abc");pump();
         {POINT scroll={};SendMessageW(edit,EM_GETSCROLLPOS,0,(LPARAM)&scroll);require(scroll.x==0,"short text stays fully visible as the editor grows");}
+        POINTL before={},afterSpaces={};
+        SendMessageW(edit,EM_POSFROMCHAR,(WPARAM)&before,3);
+        for(int i=0;i<8;++i){SendMessageW(edit,WM_CHAR,L' ',1);pump();}
+        SendMessageW(edit,EM_POSFROMCHAR,(WPARAM)&afterSpaces,11);
+        RECT bounds={};GetClientRect(edit,&bounds);
+        require(afterSpaces.x>before.x+8&&afterSpaces.x<bounds.right,"trailing spaces advance the visible caret");
         auto original=s.doc.digest();textEditor.select(0,-1);SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)expected.c_str());pump();
         require(textEditor.value()==expected,"all Chinese and Latin input retained");
         require(SendMessageW(edit,EM_GETLINECOUNT,0,0)==1,"long caption does not wrap at box or window width");
@@ -58,6 +64,12 @@ void App::textExtendCheck(const std::string& dir){
      openText(kInvalidObjectId,nitro);textEditor.select(0,-1);SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"no2");pump();require(finishText(true),"commit nitro input");
      require(s.doc.atomLabel(nitro)=="NO2","nitro normalized on commit");auto labelRuns=studioatom::runs(s.doc,nitro);require(!labelRuns.empty()&&(labelRuns[0].flags&kFormula),"atom digits use chemical formula typography");
      require(s.undo().ok(),"undo nitro label");require(s.undo(true).ok()&&s.doc.atomLabel(nitro)=="NO2","redo nitro label");chemcompletion::enabled()=originalCompletion;
+     chemcompletion::enabled()=true;
+     openText(kInvalidObjectId,nitro);textEditor.select(0,-1);SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"pph3br");pump();
+     require(finishText(true)&&s.doc.atomLabel(nitro)=="PPh3Br","type a composite label over an existing group");
+     auto mass=studio::analyze(s.doc,{ObjectRef(ObjectKind::Atom,nitro)});
+     require(mass.valid&&mass.plain=="C19H18BrP","mass after editing a bond endpoint");
+     chemcompletion::enabled()=originalCompletion;
      std::ofstream(dir+"/nitro-input-check.json")<<"{\"lowercase_completion\":true,\"formula_subscript\":true,\"undo_redo\":true}";}
     s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);
 }

@@ -90,8 +90,13 @@ bool App::prepareStereoLabels(std::string* output){
     if(xml.str()!=stereoCacheInput){stereoCacheInput=xml.str();stereoCacheOk=chemservice::run(h,stereoCacheInput,"text/xml","text/x-moleculestudio-stereo","stereolabels",&stereoCacheOutput);}
     *output=stereoCacheOutput;return stereoCacheOk;
 }
-bool App::canLabelConfiguration(){std::string result;if(!prepareStereoLabels(&result))return false;return result.find("\natom\t")!=std::string::npos||result.find("\nbond\t")!=std::string::npos||result.find("\nprojection\t")!=std::string::npos;}
+#include "structure_inspection.hpp"
 bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
+    if(op=="inspectMenu"){
+        auto menu=inspectionMenu();POINT p;GetCursorPos(&p);
+        int pick=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,h,nullptr);
+        DestroyMenu(menu);if(pick)fragmentAnalysis(inspectionCommand(pick));return true;
+    }
     if(op=="undoTextTidy"){
         std::vector<ObjectRef> refs;for(auto ref:studioio::expanded(s.doc,s.selected))
             if((ref.kind==ObjectKind::Text&&s.doc.texts().alive(ref.id))||(ref.kind==ObjectKind::Atom&&s.doc.atoms().alive(ref.id)&&!s.doc.atomLabel(ref.id).empty())){
@@ -256,8 +261,27 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
     }
     if(op=="clean3d"){conformer3D();return true;}
     if(op=="nickname"){std::string label;if(!ChemistryDialog::show(h,true,&label))return true;
-        if(chemcompletion::multipleMeanings(label)){label=groupchoice::choose(h,chemcompletion::foldCase(label));if(label.empty())return true;}
-        else label=chemcompletion::normalize(label);if(chemcompletion::formulaLayout())label=chemcompletion::hyphenatedGroup(label);s.input.refreshHotspot(&s);auto spot=s.input.hotspot();ObjectId id=spot.kind==interaction::HotspotKind::Atom?spot.object.id:kInvalidObjectId;if(id==kInvalidObjectId&&s.selected.size()==1&&s.selected[0].kind==ObjectKind::Atom)id=s.selected[0].id;if(id!=kInvalidObjectId)error(s.submit(nicknames::labelCommand(id,label),"插入缩写"));else{auto p=s.view().center;auto fresh=std::make_shared<ObjectId>();error(s.submit(Command("插入缩写",kInvalidateStructure|kInvalidateAppearance,[p,label,fresh](CommandContext& c){auto e=c.document.addAtom(p,6,fresh.get());if(e.ok())e=nicknames::apply(c.document,*fresh,label);return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}),"插入缩写"));s.selected={ObjectRef(ObjectKind::Atom,*fresh)};}return true;}
+        int element=0;
+        auto family=chemcompletion::choiceFamily(label);
+        if(!family.empty()){
+            label=groupchoice::choose(h,family);if(label.empty())return true;
+            if(label[0]=='#'){label.erase(0,1);element=elementNumber(label);}
+        }else label=chemcompletion::normalize(label);
+        if(!element&&chemcompletion::formulaLayout())label=chemcompletion::hyphenatedGroup(label);
+        s.input.refreshHotspot(&s);auto spot=s.input.hotspot();
+        ObjectId id=spot.kind==interaction::HotspotKind::Atom?spot.object.id:kInvalidObjectId;
+        if(id==kInvalidObjectId&&s.selected.size()==1&&s.selected[0].kind==ObjectKind::Atom)id=s.selected[0].id;
+        if(id!=kInvalidObjectId)error(s.submit(element?chemistry::setElementCommand(id,element):nicknames::labelCommand(id,label),"插入缩写"));
+        else{
+            auto p=s.view().center;auto fresh=std::make_shared<ObjectId>();
+            error(s.submit(Command("插入缩写",kInvalidateStructure|kInvalidateAppearance,[p,label,element,fresh](CommandContext& c){
+                auto e=c.document.addAtom(p,element?element:6,fresh.get());
+                if(e.ok()&&!element)e=nicknames::apply(c.document,*fresh,label);
+                return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
+            }),"插入缩写"));s.selected={ObjectRef(ObjectKind::Atom,*fresh)};
+        }
+        return true;
+    }
     if(op=="properties"){s.input.refreshHotspot(&s);auto spot=s.input.hotspot();if(spot.kind==interaction::HotspotKind::Atom)openText(kInvalidObjectId,spot.object.id);else if(spot.kind==interaction::HotspotKind::Bond){double order=1;if(NumberDialog::show(h,L"化学键属性",L"键级（1、2 或 3）",1,&order,1,3))error(s.submit(chemistry::setBondOrderWithRefreshCommand(spot.object.id,order<1.5?BondOrder::Single:order<2.5?BondOrder::Double:BondOrder::Triple),"化学键属性"));}else if(s.selected.size()==1&&s.selected[0].kind==ObjectKind::Text)openText(s.selected[0].id);else execute(Button("","页面设置","","@page"));return true;}
     auto namingFailed=[&](const std::string& why){
         status=why;invalidate(false);
@@ -314,7 +338,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             },0);
             if(progress){ShowWindow(progress,SW_SHOWNOACTIVATE);RedrawWindow(progress,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);}
         }
-        bool generated=chemservice::run(op=="structureToName"?owner:h,input,inMime,outMime,action,&output);
+        bool generated=action=="clean"?chemservice::runCleanup(h,input,&output):chemservice::run(op=="structureToName"?owner:h,input,inMime,outMime,action,&output);
         if(progress)DestroyWindow(progress);
         if(op=="structureToName"&&generated&&output.find_first_not_of(" \t\r\n")==std::string::npos){generated=false;output="未生成有效的系统名称。";}
         if(!generated&&op=="structureToName"&&output!="已取消化学服务"){namingFailed(output.empty()?"未生成有效的系统名称。":output);return true;}

@@ -80,7 +80,7 @@ overrides['next/bonds/spec.cpp']=studio/'engine/bonds_spec.cpp'
 overrides['next/graphics/tables.cpp']=studio/'engine/tables.cpp'
 overrides['next/experimental/tools.cpp']=studio/'engine/experimental_tools.cpp'
 overrides['next/experimental/render_bridge.cpp']=studio/'engine/experimental_render_bridge.cpp'
-headers=sorted(list(snap.rglob('*.hpp'))+list(snap.rglob('*.h'))+[studio/'interop.hpp',studio/'clipboard_image.hpp',studio/'arrow_interop.hpp',studio/'compound_catalog.hpp',studio/'polyatomic_ion_entries.hpp']+list((studio/'engine').glob('*.hpp'))+list((studio/'engine').glob('*.inc')))
+headers=sorted(list(snap.rglob('*.hpp'))+list(snap.rglob('*.h'))+[studio/'nickname_forms.hpp',studio/'condensed_group.hpp',studio/'center_branches.hpp',studio/'interop.hpp',studio/'clipboard_image.hpp',studio/'arrow_interop.hpp',studio/'compound_catalog.hpp',studio/'polyatomic_ion_entries.hpp']+list((studio/'engine').glob('*.hpp'))+list((studio/'engine').glob('*.inc')))
 hash_headers=hashlib.sha256()
 for p in headers: hash_headers.update(str(p.relative_to(root)).encode());hash_headers.update(p.read_bytes())
 header_digest=hash_headers.hexdigest()
@@ -96,8 +96,9 @@ def compile_engine(rel):
     extra=(studio/'tlc_preferences.hpp').read_bytes() if rel in ('next/experimental/tools.cpp','next/integration/session.cpp','next/experimental/render_bridge.cpp') else ((studio/'tlc_cdxml_writer.inc').read_bytes() if Path(rel).name=='cdxml_writer.cpp' else b'')
     if Path(rel).name=="cdxml_writer.cpp":extra+=(studio/"chemdraw_branch_clearance.hpp").read_bytes()
     if rel=="next/integration/session.cpp":extra+=(studio/"element_color_settings.hpp").read_bytes()
+    if Path(rel).name in ("cdxml_reader.cpp","session.cpp"):extra+=(studio/"cdxml_encoding.hpp").read_bytes()
     if Path(rel).name in ("cdxml_reader.cpp","cdxml_writer.cpp","session.cpp"):extra+=(studio/"ring_area.hpp").read_bytes()
-    if rel=="next/integration/session.cpp":extra+=(studio/"interop.hpp").read_bytes()
+    if rel=="next/integration/session.cpp":extra+=(studio/"interop.hpp").read_bytes()+(studio/"cdx_binary.hpp").read_bytes()+(studio/"cdx_schema.hpp").read_bytes()
     digest=hashlib.sha256(src.read_bytes()+extra+header_digest.encode()+compiler.encode()).hexdigest()
     if '--clean-engine' in sys.argv or state.get(rel)!=digest or not obj.exists():
         result=subprocess.run([compiler]+flags+['-I'+str((snap/rel).parent),'-c',str(src),'-o',str(obj)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')

@@ -111,6 +111,17 @@ inline const std::map<std::string,std::set<std::string>>& ambiguousGroups(){
     }();
     return choices;
 }
+inline std::string choiceFamily(const std::string& label){
+    auto key=foldCase(label);
+    if(ambiguousGroups().count(key))return key;
+    if(!key.empty()&&key.back()==')'){
+        for(const auto& pair:groupreference::choices)if(key==foldCase(pair.value)){
+            auto base=foldCase(nicknameform::visibleChoice(pair.value));
+            return ambiguousGroups().count(base)?base:foldCase(pair.key);
+        }
+    }
+    return "";
+}
 inline bool multipleMeanings(const std::string& label){
     for(const auto& alias:groupreference::choices)if(label==alias.key)return true;
     return false;
@@ -303,7 +314,7 @@ inline bool unlistedCount(const std::string& label){
     const auto digit=label.find_first_of("0123456789");if(digit==std::string::npos||label.find_first_not_of("0123456789",digit)!=std::string::npos)return false;
     const auto prefix=label.substr(0,digit);return prefix=="Ph"||(prefix.size()==2&&prefix[1]>='a'&&prefix[1]<='z'&&isElementSymbol(prefix));
 }
-inline std::string knownSpelling(const std::string& label){
+inline std::string knownSpelling(const std::string& label,bool inCaption=false){
     if(bridgedata::find(label))return label;
     if(exactAmbiguous(label))return label;
     if(label.empty()||label.size()>96)return "";
@@ -328,7 +339,11 @@ inline std::string knownSpelling(const std::string& label){
             const auto tail=knownSpelling(label.substr(leading));if(!tail.empty())return label.substr(0,leading)+tail;
         }
     }
-    return "";
+    centerbranches::Branches branches;
+    if(!inCaption&&centerbranches::parse(label,branches))return branches.spelling;
+    auto group=condensed::parse(label);
+    if(inCaption&&label!=group.spelling&&label.find_first_of("0123456789(")==std::string::npos)return "";
+    return group.spelling;
 }
 inline std::string normalize(const std::string& label,bool on){
     if(exactAmbiguous(label))return label;
@@ -367,7 +382,7 @@ inline std::string normalize(const std::string& label){return normalize(label,en
 // chemical token; sentences and labels with spaces are never re-cased.
 inline std::string chemicalToken(const std::string& text,bool force=false){
     if((!force&&!enabled())||text.empty()||text.size()>64)return std::string();
-    if(!force)return knownSpelling(text);
+    if(!force)return knownSpelling(text,true);
     const auto known=knownSpelling(text);if(!known.empty())return known;
     int ionCharge=0;bool charged=false;
     if(const auto* ion=studioions::find(text,&ionCharge,&charged))if(charged)return std::string(ion->label)+(ionCharge>0?"+":"-");

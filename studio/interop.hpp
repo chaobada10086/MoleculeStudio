@@ -1,3 +1,4 @@
+#include "cdxml_encoding.hpp"
 #include "engine/cdxml_id_repair.hpp"
 #include "rotation_glyph.hpp"
 #ifndef STUDIO_INTEROP_HPP
@@ -196,6 +197,7 @@ inline bool inside(const Box& b,Vec2 p,double pad=0){return !b.empty()&&p.x>=b.m
 inline Error append(const Document& src,Document& dst,const std::vector<ObjectRef>& refs,Vec2 delta,std::vector<ObjectRef>* inserted,std::map<ObjectRef,ObjectRef>* mapping=nullptr){
     auto chosen=expanded(src,refs,true);
     std::map<ObjectRef,ObjectRef> map;Error error;
+    std::map<std::string,std::string> composedCopies;
     auto add=[&](ObjectRef old,ObjectId id,Error e){if(!e.ok()){error=e;return;}ObjectRef fresh(old.kind,id);map[old]=fresh;if(inserted)inserted->push_back(fresh);
         // Preserve non-source custom data; stale source snapshots must not be
         // re-emitted at their pre-paste coordinates on a later CDXML save.
@@ -204,9 +206,20 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         for(auto& v:src.extensions(old).entries())if((v.key.compare(0,4,"pst.")!=0||v.key.find("pst.attr.MoleculeStudioCatalytic")==0||v.key.compare(0,30,"pst.attr.MoleculeStudioProject")==0||v.key=="pst.attr.MoleculeStudioRole"||v.key=="pst.attr.MoleculeStudioLonePairs"||
             v.key=="pst.attr.MoleculeStudioRadicalPosition"||v.key=="pst.attr.MoleculeStudioChargePosition"||
             v.key=="pst.attr.MoleculeStudioLiteralLabel"||v.key=="pst.attr.MoleculeStudioLonePairColor"||v.key=="pst.attr.MoleculeStudioLonePairPositions"||
-            v.key=="pst.attr.ShowPerspective"||v.key=="pst.attr.MoleculeStudioChargeCircle"||v.key=="pst.attr.BoldWidth"||v.key=="pst.attr.IgnoreWarnings"||v.key=="pst.attr.InterpretChemically"||v.key=="pst.attr.Visible"||v.key=="pst.attr.ElementList"||v.key=="pst.attr.GenericNickname"||
+            v.key=="pst.attr.ShowPerspective"||v.key=="pst.attr.MoleculeStudioChargeCircle"||v.key=="pst.attr.BoldWidth"||v.key=="pst.attr.IgnoreWarnings"||v.key=="pst.attr.InterpretChemically"||v.key=="pst.attr.Visible"||v.key=="pst.attr.ElementList"||v.key=="pst.attr.MoleculeStudioCandidates"||v.key=="pst.attr.GenericNickname"||
             v.key=="pst.attr.GenericList"||v.key=="pst.attr.SubstituentsUpTo"||v.key=="pst.attr.SubstituentsExactly"||
-            v.key=="pst.attr.UnsaturatedBonds"||v.key=="pst.attr.RingBondCount")&&!namelink::isLinkKey(v.key)&&v.key!="studio.stereo.owner")dst.extensions(fresh).set(v.key,v.value);
+            v.key=="pst.attr.MoleculeStudioBranchTemplate"||v.key=="pst.attr.UnsaturatedBonds"||v.key=="pst.attr.RingBondCount")&&!namelink::isLinkKey(v.key)&&v.key!="studio.stereo.owner")dst.extensions(fresh).set(v.key,v.value);
+        if(old.kind==ObjectKind::Atom)if(auto tag=src.extensions(old).findValue("pst.attr.MoleculeStudioComposedGroup")){
+            auto& copy=composedCopies[*tag];
+            if(copy.empty()){
+                GUID guid;wchar_t text[40];
+                if(FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,text,40)){
+                    error=Error(ErrorCode::InvalidArgument,"无法复制组合缩写");return;
+                }
+                copy=tag->substr(0,tag->find('|'))+"|"+std::string(text,text+wcslen(text));
+            }
+            dst.extensions(fresh).set("pst.attr.MoleculeStudioComposedGroup",copy);
+        }
         if(old.kind==ObjectKind::Bond&&!dst.extensions(fresh).findValue("studio.graphics.width")){
             double width=src.defaultLineWidth();if(auto v=src.extensions(old).findValue("pst.attr.LineWidth"))width=std::atof(v->c_str());
             if(std::isfinite(width)&&width>0)dst.extensions(fresh).set("studio.graphics.width",std::to_string(width));
@@ -431,7 +444,7 @@ inline bool readOleClipboard(UINT& fmt,std::string& bytes){
             size_t n=GlobalSize(m.hGlobal);auto p=GlobalLock(m.hGlobal);
             if(p&&n<=128*1024*1024){
                 if(q.text){auto w=static_cast<const wchar_t*>(p);size_t len=0;while(len<n/2&&w[len])++len;int z=WideCharToMultiByte(CP_UTF8,0,w,int(len),0,0,0,0);bytes.resize(z);WideCharToMultiByte(CP_UTF8,0,w,int(len),&bytes[0],z,0,0);}
-                else{auto c=static_cast<const char*>(p);bytes.assign(c,c+n);if(q.cf!=cdxbinary::format())while(!bytes.empty()&&bytes.back()==0)bytes.pop_back();}
+                else{auto c=static_cast<const char*>(p);bytes.assign(c,c+n);if(q.cf==nativeFormat())while(!bytes.empty()&&bytes.back()==0)bytes.pop_back();}
                 ok=!bytes.empty();
             }
             if(p)GlobalUnlock(m.hGlobal);
@@ -441,7 +454,12 @@ inline bool readOleClipboard(UINT& fmt,std::string& bytes){
     }
     data->Release();return ok;
 }
+// Normalize the original bytes before removing clipboard padding. Trimming
+// lone zero bytes first can split a UTF-16 code unit at the end of the XML.
+inline Error normalizeChemDrawXml(std::string& bytes){return cdxmlencoding::normalize(bytes,true);}
 inline Error pastePayload(integration::Session& s,UINT fmt,std::string bytes,bool image){
+    const bool chemXml=fmt==RegisterClipboardFormatW(L"ChemDraw XML");
+    if(chemXml){auto err=normalizeChemDrawXml(bytes);if(!err.ok())return err;}
     if(bytes.empty())return Error(ErrorCode::NotFound,"剪贴板中没有可粘贴的内容");
     if(fmt==cdxbinary::format()){std::string xml,why;if(!cdxbinary::toXml(bytes,xml,why))return Error(ErrorCode::ParseError,"ChemDraw CDX: "+why);bytes=std::move(xml);}
 
@@ -456,7 +474,7 @@ inline Error pastePayload(integration::Session& s,UINT fmt,std::string bytes,boo
         bytes.swap(clean);
         if(bytes.empty())return Error(ErrorCode::InvalidText,"剪贴板中没有可显示的文字");
     }
-    auto source=std::make_shared<integration::Session>();Error e;if(fmt==nativeFormat()){std::istringstream in(bytes);e=integration::loadSafeNative(source->doc,in);}else if(bytes.find("<CDXML")!=std::string::npos)e=persistence::readCdxml(bytes,source->doc);else{ObjectId t;e=source->doc.addText(Vec2(),s.doc.defaultTextSize(),bytes,&t);}
+    auto source=std::make_shared<integration::Session>();Error e;if(fmt==nativeFormat()){std::istringstream in(bytes);e=integration::loadSafeNative(source->doc,in);}else if(chemXml||bytes.find("<CDXML")!=std::string::npos)e=persistence::readCdxml(bytes,source->doc);else{ObjectId t;e=source->doc.addText(Vec2(),s.doc.defaultTextSize(),bytes,&t);}
     if(!e.ok())return e;
     bool repaired=false;
     e=studio::bond_hydrogens::repairCondensedHydroxyls(source->doc,repaired);
@@ -504,7 +522,7 @@ inline Error paste(integration::Session& s,HWND owner){
     else if(!readOleClipboard(fmt,bytes)){
         if(!clipboard_image::openClipboard(owner))return Error(ErrorCode::Locked,"剪贴板被占用，请重试");
         fmt=IsClipboardFormatAvailable(nativeFormat())?nativeFormat():IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ChemDraw XML"))?RegisterClipboardFormatW(L"ChemDraw XML"):IsClipboardFormatAvailable(cdxbinary::format())?cdxbinary::format():CF_UNICODETEXT;
-        HANDLE h=GetClipboardData(fmt);if(h){size_t n=GlobalSize(h);auto p=GlobalLock(h);if(p&&n<=128*1024*1024){if(fmt==CF_UNICODETEXT){auto w=static_cast<const wchar_t*>(p);size_t len=0;while(len<n/2&&w[len])++len;int z=WideCharToMultiByte(CP_UTF8,0,w,int(len),0,0,0,0);bytes.resize(z);WideCharToMultiByte(CP_UTF8,0,w,int(len),&bytes[0],z,0,0);}else{auto c=static_cast<const char*>(p);bytes.assign(c,c+n);if(fmt!=cdxbinary::format())while(!bytes.empty()&&bytes.back()==0)bytes.pop_back();}}if(p)GlobalUnlock(h);}
+        HANDLE h=GetClipboardData(fmt);if(h){size_t n=GlobalSize(h);auto p=GlobalLock(h);if(p&&n<=128*1024*1024){if(fmt==CF_UNICODETEXT){auto w=static_cast<const wchar_t*>(p);size_t len=0;while(len<n/2&&w[len])++len;int z=WideCharToMultiByte(CP_UTF8,0,w,int(len),0,0,0,0);bytes.resize(z);WideCharToMultiByte(CP_UTF8,0,w,int(len),&bytes[0],z,0,0);}else{auto c=static_cast<const char*>(p);bytes.assign(c,c+n);if(fmt==nativeFormat())while(!bytes.empty()&&bytes.back()==0)bytes.pop_back();}}if(p)GlobalUnlock(h);}
         CloseClipboard();
     }
     return pastePayload(s,fmt,std::move(bytes),image);
