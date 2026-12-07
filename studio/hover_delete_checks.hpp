@@ -9,6 +9,200 @@ static void checkHoverDelete(App& app,const std::string& dir){
     auto del=[&](){SendMessageW(app.canvas,WM_KEYDOWN,VK_DELETE,0);SendMessageW(app.canvas,WM_KEYUP,VK_DELETE,0);};
     auto undoRedo=[&](const Document& before){auto after=s.doc.digest();require(app.shortcut('Z',kModControl,false)&&s.doc.digest()==before.digest(),"Ctrl+Z restores exact document");require(app.shortcut('Y',kModControl,false)&&s.doc.digest()==after,"Ctrl+Y restores exact deletion");};
     Document chain;ObjectId a,b,c,ab,bc;chain.addAtom(Vec2(-32,0),6,&a);chain.addAtom(Vec2(),6,&b);chain.addAtom(Vec2(32,0),8,&c);chain.addBond(a,b,&ab);chain.addBond(b,c,&bc);
+    {
+        reset(chain);
+        hover(Vec2());
+        auto move=[&](Vec2 point){
+            auto p=s.view().toDevice(point);
+            SendMessageW(app.canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(std::lround(p.x)),int(std::lround(p.y))));
+        };
+        auto key=[&](UINT vk){SendMessageW(app.canvas,WM_KEYDOWN,vk,0);SendMessageW(app.canvas,WM_KEYUP,vk,0);};
+        move(Vec2(0,40));
+        require(s.input.holdingHotspot()&&s.input.hotspot().object==ObjectRef(ObjectKind::Atom,b),"endpoint stays captured over blank space");
+        auto deadline=app.captureUntil;
+        require(deadline>GetTickCount64()+4500,"five second retention");
+        move(Vec2(4,40));
+        require(app.captureUntil==deadline,"blank movement does not prolong retention");
+        key(VK_RIGHT);
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Bond,bc),"right picks next bond");
+        key(VK_RIGHT);
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Atom,c),"right reaches endpoint");
+        key(VK_LEFT);
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Bond,bc),"left returns to bond");
+        move(Vec2(-32,0));
+        require(!s.input.holdingHotspot()&&s.input.hotspot().object==ObjectRef(ObjectKind::Atom,a),"fresh mouse hit wins");
+        move(Vec2(-32,40));
+        app.captureUntil=GetTickCount64();
+        SendMessageW(app.canvas,WM_TIMER,App::captureTimer,0);
+        require(!s.input.hotspot().valid()&&s.doc.digest()==chain.digest(),"expiry clears capture without editing");
+        Document vertical;
+        ObjectId lower,upper,link;
+        vertical.addAtom(Vec2(),6,&lower);vertical.addAtom(Vec2(0,-32),8,&upper);
+        vertical.addBond(lower,upper,&link);
+        reset(vertical);hover(Vec2());key(VK_UP);
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Bond,link),"up picks vertical bond");
+        key(VK_UP);key(VK_DOWN);del();
+        require(!s.doc.bonds().alive(link)&&s.doc.stats().aliveAtoms==2,"down then Delete acts on navigated bond");
+        // The left edge of a substituted benzene ring is vertical. A slight
+        // tilt covers coordinates rounded during import.
+        for(double tilt:{0.,.18,-.18}){
+            Document ring;
+            ObjectId atoms[6],edges[6],branch,nearby;
+            const Vec2 points[]={{-26,-15},{-26+tilt,15},{0,30},{26,15},{26,-15},{0,-30}};
+            for(int i=0;i<6;++i)ring.addAtom(points[i],6,&atoms[i]);
+            for(int i=0;i<6;++i){
+                ring.addBond(atoms[i],atoms[(i+1)%6],&edges[i]);
+                if(i%2==0)ring.setBondOrder(edges[i],BondOrder::Double);
+            }
+            ring.addAtom(Vec2(52,-30),6,&branch);ring.addBond(atoms[4],branch,nullptr);
+            ring.addAtom(Vec2(-47,-15),8,&nearby);
+            reset(ring);hover(points[0]);s.selected={ObjectRef(ObjectKind::Atom,branch)};
+            const auto digest=s.doc.digest();
+            for(int i=0;i<6;++i){
+                key(VK_LEFT);
+                require(s.input.hotspot().object==ObjectRef(ObjectKind::Bond,edges[i]),"left follows the next ring bond through the corner");
+                key(VK_LEFT);
+                require(s.input.hotspot().object==ObjectRef(ObjectKind::Atom,atoms[(i+1)%6]),"repeated left reaches the next ring vertex");
+            }
+            key(VK_LEFT);key(VK_RIGHT);
+            require(s.input.hotspot().object==ObjectRef(ObjectKind::Atom,atoms[0]),"right reverses left on the vertical bond");
+            require(s.doc.digest()==digest&&s.selected==std::vector<ObjectRef>{ObjectRef(ObjectKind::Atom,branch)},"ring navigation preserves drawing and selection");
+            ++cases;
+        }
+        Document angled;
+        ObjectId start,end,diagonal;
+        angled.addAtom(Vec2(),6,&start);angled.addAtom(Vec2(10,32),8,&end);
+        angled.addBond(start,end,&diagonal);
+        reset(angled);s.selected={ObjectRef(ObjectKind::Atom,start)};hover(Vec2());
+        auto before=angled.digest();
+        key(VK_RIGHT);UpdateWindow(app.canvas);
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Bond,diagonal),"capture moves onto a steep bond with an existing selection");
+        key(VK_RIGHT);UpdateWindow(app.canvas);
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Atom,end)&&s.doc.digest()==before,"capture reaches the far endpoint without moving the selection");
+        reset(chain);hover(Vec2());
+        key(VK_RIGHT);key('2');UpdateWindow(app.canvas);
+        auto target=ObjectRef(ObjectKind::Bond,bc);
+        require(s.doc.bonds().alive(bc)->order==BondOrder::Double&&s.input.hotspot().object==target,"keyboard double bond retains navigated capture");
+        key('3');key('1');
+        require(s.doc.bonds().alive(bc)->order==BondOrder::Single&&s.input.hotspot().object==target,"further order changes use the same bond");
+        require(app.shortcut('Z',kModControl,false)&&s.input.hotspot().object==target,"undo order change keeps bond capture");
+        reset(chain);s.activateCommand("chooseBondTool_Solid");hover(Vec2(-16,0));
+        auto middle=s.view().toDevice(Vec2(-16,0));
+        LPARAM bondAt=MAKELPARAM(int(std::lround(middle.x)),int(std::lround(middle.y)));
+        SendMessageW(app.canvas,WM_LBUTTONDOWN,MK_LBUTTON,bondAt);
+        SendMessageW(app.canvas,WM_LBUTTONUP,0,bondAt);UpdateWindow(app.canvas);
+        require(s.doc.bonds().alive(ab)->order==BondOrder::Double&&s.input.hotspot().object==ObjectRef(ObjectKind::Bond,ab),"click to double keeps the bond highlighted");
+        key('3');
+        require(s.doc.bonds().alive(ab)->order==BondOrder::Triple,"keyboard continues after a bond-tool click");
+        reset(Document());
+        require(s.activateCommand("chooseBondTool_Solid"),"activate bond drawing");
+        hover(Vec2());
+        auto pixel=s.view().toDevice(Vec2());
+        LPARAM at=MAKELPARAM(int(std::lround(pixel.x)),int(std::lround(pixel.y)));
+        SendMessageW(app.canvas,WM_LBUTTONDOWN,MK_LBUTTON,at);
+        SendMessageW(app.canvas,WM_LBUTTONUP,0,at);
+        auto tip=s.input.hotspot().object;
+        require(s.doc.stats().aliveAtoms==2&&s.input.holdingHotspot()&&tip.kind==ObjectKind::Atom,"drawing hands capture to the far atom");
+        for(int i=0;i<3;++i){
+            auto before=s.doc.stats().aliveAtoms;
+            key('1');UpdateWindow(app.canvas);
+            auto next=s.input.hotspot().object;
+            require(s.doc.stats().aliveAtoms==before+1&&next.kind==ObjectKind::Atom&&next!=tip&&
+                    s.doc.bondBetween(tip.id,next.id)!=kInvalidObjectId&&s.doc.incidentBonds(next.id).size()==1,
+                    "successive 1 keys extend the chain one tip at a time");
+            tip=next;
+        }
+        auto lastBond=s.historyBond(false);
+        require(lastBond&&lastBond->endAtom==tip.id,"latest edit records the bond endpoints");
+        auto anchor=lastBond->beginAtom;
+        auto oldEnd=s.doc.atoms().alive(tip.id)->position;
+        auto original=s.doc.digest();
+        require(app.shortcut('Z',kModControl,false)&&s.input.hotspot().object==ObjectRef(ObjectKind::Atom,anchor),"undo returns capture to the sprout origin");
+        require(app.shortcut('Y',kModControl,false)&&s.doc.digest()==original&&s.input.hotspot().object==tip,"redo restores the exact bond and tip");
+        require(app.shortcut('Z',kModControl,false),"undo before trying another direction");
+        key('1');
+        tip=s.input.hotspot().object;
+        require(s.doc.bondBetween(anchor,tip.id)!=kInvalidObjectId&&length(s.doc.atoms().alive(tip.id)->position-oldEnd)>s.doc.defaultBondLength()*.45,"next single bond takes a different direction from the same origin");
+        key('N');
+        require(s.input.hotspot().object==tip&&s.doc.atoms().alive(tip.id)->element==7,"element input stays on the new tip");
+        key('1');
+        require(s.doc.bondBetween(tip.id,s.input.hotspot().object.id)!=kInvalidObjectId,"continue after typing an element");
+        ++cases;
+    }
+    {
+        Document pair;ObjectId left,tip,edge;
+        pair.addAtom(Vec2(-32,0),6,&left);pair.addAtom(Vec2(),6,&tip);pair.addBond(left,tip,&edge);
+        const ObjectRef anchor(ObjectKind::Atom,tip),link(ObjectKind::Bond,edge);
+        auto start=[&]{reset(pair);hover(Vec2(-32,0));app.captureBondTip(tip);};
+        auto key=[&](UINT vk){SendMessageW(app.canvas,WM_KEYDOWN,vk,0);SendMessageW(app.canvas,WM_KEYUP,vk,0);};
+        for(size_t i=0;i<sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0]);++i){
+            const auto& binding=keymap::hotkeys[i];
+            const std::string cmd=binding.command;
+            if(cmd!="SPROUT"&&cmd!="LABELTEXT"&&cmd!="FUSERING"&&cmd!="BONDDISPLAY"&&cmd!="BONDDOUBLEPOSITION")continue;
+            start();
+            const bool onBond=std::string(binding.object)=="Bond";
+            if(onBond)app.restoreBondCapture(edge);
+            if(cmd=="SPROUT"&&std::string(binding.value)=="2")key('2');
+            else app.editorHotkey(int(i));
+            const std::string what=cmd+" "+binding.value;
+            auto captured=s.input.hotspot().object;
+            if(cmd=="SPROUT"&&s.doc.atoms().size()==3&&s.doc.bonds().size()==2){
+                require(captured==ObjectRef(ObjectKind::Atom,2)&&s.doc.bondBetween(tip,2)!=kInvalidObjectId,what+" captures new tip");
+                require(app.shortcut('Z',kModControl)&&s.input.hotspot().object==anchor,what+" undo restores start");
+                require(app.shortcut('Y',kModControl)&&s.input.hotspot().object==captured,what+" redo restores tip");
+            }else require(captured==(onBond?link:anchor),what+" retains attachment target");
+            if(cmd=="SPROUT")require(s.doc.atoms().size()>2,what+" created a fragment");
+            ++cases;
+        }
+        start();key('R');
+        require(s.doc.atomLabel(tip)=="R"&&s.doc.atomLabel(left).empty()&&s.input.hotspot().object==anchor,"R group labels the keyboard target rather than the mouse position");
+        ++cases;
+        for(const wchar_t* value:{L"CHO",L"CF3",L"=O"}){
+            start();
+            key('T');require(app.textEditor.active&&app.textEditor.atom==tip,"text shortcut opens on the keyboard target");
+            app.textEditor.select(0,-1);
+            SendMessageW(app.edit,EM_REPLACESEL,TRUE,LPARAM(value));SendMessageW(app.edit,WM_KEYDOWN,VK_RETURN,0);
+            const bool carbonyl=std::wstring(value)==L"=O";
+            const ObjectRef expected=carbonyl?ObjectRef(ObjectKind::Atom,2):anchor;
+            require(!app.textEditor.active&&s.input.hotspot().object==expected,"committing an atom formula restores its capture");
+            if(carbonyl)require(s.doc.atoms().alive(2)->element==8,"typed carbonyl captures oxygen");
+            else require(!s.doc.atomLabel(tip).empty(),"typed group is stored on the captured atom");
+            key(VK_LEFT);require(s.input.hotspot().valid()&&s.input.hotspot().object!=expected,"arrows navigate immediately after text input");
+            ++cases;
+        }
+        start();
+        app.textEditor.begin(kInvalidObjectId,kInvalidObjectId,Vec2(80,40),true);
+        SendMessageW(app.edit,EM_REPLACESEL,TRUE,LPARAM(L"sample note"));
+        require(app.finishText(true)&&s.doc.stats().aliveTexts==1&&!s.input.hotspot().valid(),"free caption stays text without capturing a former atom");
+        ++cases;
+    }
+    {
+        Document shortBonds;ObjectId left,right,edge,lowerLeft,lowerRight,lower;
+        shortBonds.addAtom(Vec2(-9,0),6,&left);shortBonds.addAtom(Vec2(9,0),6,&right);
+        shortBonds.addBond(left,right,&edge);
+        shortBonds.addAtom(Vec2(-9,7),6,&lowerLeft);shortBonds.addAtom(Vec2(9,7),6,&lowerRight);
+        shortBonds.addBond(lowerLeft,lowerRight,&lower);
+        reset(shortBonds);
+        auto view=s.view();view.center=Vec2();view.scale=.5;view.dpiScale=2;s.setView(view);
+        auto move=[&](Vec2 point,ObjectKind kind,ObjectId id){
+            const auto p=view.toDevice(point);
+            SendMessageW(app.canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(std::lround(p.x)),int(std::lround(p.y))));
+            require(s.input.hotspot().object==ObjectRef(kind,id),"short bonds and nearby parallel bonds follow the pointer");
+        };
+        move(Vec2(-9,0),ObjectKind::Atom,left);move(Vec2(),ObjectKind::Bond,edge);
+        move(Vec2(-3,0),ObjectKind::Atom,left); // Six pixels along this 18 px bond.
+        require(s.pick(Vec2(-3,0))==ObjectRef(ObjectKind::Atom,left),"click matches the enlarged left endpoint");
+        move(Vec2(),ObjectKind::Bond,edge);move(Vec2(3,0),ObjectKind::Atom,right);
+        require(s.pick(Vec2(3,0))==ObjectRef(ObjectKind::Atom,right),"click matches the enlarged right endpoint");
+        move(Vec2(9,0),ObjectKind::Atom,right);move(Vec2(),ObjectKind::Bond,edge);
+        move(Vec2(0,7),ObjectKind::Bond,lower);move(Vec2(),ObjectKind::Bond,edge);
+        move(Vec2(-9,-11),ObjectKind::Atom,left);
+        require(s.pick(Vec2(-9,-12))==ObjectRef(ObjectKind::Atom,left),"atom hover and click reach twelve device pixels");
+        s.activateCommand("chooseBondTool_Solid");
+        s.gesture(PointerPhase::Down,Vec2(-3,0),0);
+        require(s.bondOrigin.joined&&s.bondOrigin.target==ObjectRef(ObjectKind::Atom,left),"bond tool starts at the highlighted endpoint");
+        s.cancel();++cases;
+    }
     for(int element:{7,8}){
         Document hydride;ObjectId host,carbon,h;
         hydride.addAtom(Vec2(),element,&host);hydride.addAtom(Vec2(-32,0),6,&carbon);hydride.addAtom(Vec2(32,0),1,&h);

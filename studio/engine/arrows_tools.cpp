@@ -1,6 +1,7 @@
 #include "arrow_handle_hit.hpp"
 #include "mechanism_layout.hpp"
 #include "mechanism_electrons.hpp"
+#include "capture_marker.hpp"
 #include "free_arc.hpp"
 
 #include <algorithm>
@@ -156,23 +157,21 @@ std::string captureName(const core::Document& doc,core::ObjectRef ref,uint8_t si
 }
 void appendMechanismCapture(core::PreviewScene& preview,const core::Document& doc,const core::ViewTransform& view,
                             core::ObjectRef ref,uint8_t site,core::Vec2 center,bool source){
-    const uint32_t color=virtual_bonds::isGuide(doc,ref)?virtual_bonds::color:ref.kind==core::ObjectKind::Bond?0xE67E00FFu:0x0078D4FFu;
-    double radius=view.deviceRadiusToDocument(14.);
-    if(site==1&&ref.kind==core::ObjectKind::Atom){
-        const auto& boxes=mechanismVisualBoxes(doc);
-        const auto found=boxes.find(ref.id);
-        if(found!=boxes.end()&&found->second.hasBody)
-            radius=std::max(radius,std::min(view.deviceRadiusToDocument(46.),found->second.body.height()*.35));
+    const uint32_t color=virtual_bonds::isGuide(doc,ref)?virtual_bonds::color:
+        ref.kind==core::ObjectKind::Bond?0xE67E00FFu:studio_capture::blue;
+    render::Primitive marker;
+    if(ref.kind==core::ObjectKind::Atom&&site<=1){
+        marker=studio_capture::atomMarker(doc,view,ref.id,center);
+    }else if(site==2&&ref.kind==core::ObjectKind::Atom&&doc.atoms().alive(ref.id)){
+        const auto charge=mechanismChargeBox(doc,*doc.atoms().alive(ref.id));
+        marker=studio_capture::siteMarker(view,center,&charge,color);
+    }else{
+        marker=studio_capture::siteMarker(view,center,nullptr,color);
     }
-    core::PreviewItem circle;circle.subject=ref;circle.primitive=core::PreviewPrimitive::Polyline;
-    for(int i=0;i<=48;++i){
-        double angle=i*6.283185307179586/48;
-        circle.points.push_back(center+core::Vec2(std::cos(angle),std::sin(angle))*radius);
-    }
-    circle.style.width=view.deviceRadiusToDocument(7.);circle.style.colorRGBA=0xFFFFFFFFu;preview.add(circle);
-    circle.style.width=view.deviceRadiusToDocument(3.5);circle.style.colorRGBA=color;preview.add(circle);
+    preview.add(studio_capture::previewMarker(ref,marker));
+    const auto bounds=render::geom::computeBounds(marker,0);
     core::PreviewItem label;label.subject=ref;label.primitive=core::PreviewPrimitive::Label;label.style.colorRGBA=color;
-    label.points.push_back(center+core::Vec2(radius,-radius));
+    label.points.push_back(core::Vec2(bounds.max.x+view.deviceRadiusToDocument(2.),bounds.min.y));
     label.text=(source?"电子来源：":"成键目标：")+captureName(doc,ref,site);
     preview.add(label);
 }

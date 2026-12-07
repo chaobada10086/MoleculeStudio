@@ -73,10 +73,9 @@ bool App::projectionCapture(Vec2 pixel,Vec2* capture){
 }
 void App::appendProjectionCapture(render::OverlayScene& overlay){
     Vec2 point;if(!projectionCapture(pointerPixel,&point))return;
-    render::Primitive ring;ring.kind=render::PrimKind::Polyline;ring.style.stroke=render::Paint(0x2563EBFF,true);ring.style.fill.enabled=false;ring.style.strokeWidth=s.view().deviceRadiusToDocument(2.5);ring.layer=render::LayerId(900);ring.z=100;
-    double radius=s.view().deviceRadiusToDocument(9);
-    for(int i=0;i<=40;++i)ring.points.push_back(point+Vec2(std::cos(i*6.283185307/40),std::sin(i*6.283185307/40))*radius);
-    ring.bounds=render::geom::computeBounds(ring,.6);auto halo=ring;halo.style.stroke.rgba=0xFFFFFFFF;halo.style.strokeWidth=s.view().deviceRadiusToDocument(5);halo.bounds=render::geom::computeBounds(halo,.6);overlay.scene().add(halo);overlay.scene().add(ring);
+    auto marker=studio_capture::siteMarker(s.view(),point);
+    marker.bounds=render::geom::computeBounds(marker,.6);
+    overlay.scene().add(marker);
 }
 
 ObjectId App::projectionAxis(Vec2 point){

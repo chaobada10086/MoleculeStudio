@@ -112,7 +112,7 @@ public:
     bool selectionDragActive() const { return selecting; }
     bool objectDragActive() const { return moving; }
     const std::vector<Vec2>& selectionDragPoints() const { return lasso; }
-    Error gesture(PointerPhase phase,Vec2 p,uint32_t modifiers=0);
+    Error gesture(PointerPhase phase,Vec2 p,uint32_t modifiers=0,ObjectId* createdBond=nullptr,ObjectId* editedBond=nullptr);
     Error move(const std::vector<ObjectRef>& refs,Vec2 delta);
     Error moveFixedLength(const std::vector<ObjectRef>& refs,Vec2 delta);
     Error undo(bool redo=false);
@@ -125,7 +125,8 @@ public:
     // selection list to the distinct outermost groups it covers.
     ObjectRef topLevelRef(const ObjectRef& ref) const;
     std::vector<ObjectRef> topLevelSelection(const std::vector<ObjectRef>& refs) const;
-    render::OverlayScene overlay();
+    render::Primitive captureMarker(ObjectRef ref) const;
+    render::OverlayScene overlay(bool showCapture=true);
     const std::map<ObjectId,Box>& valenceWarnings();
     bool activateCommand(const std::string&);
     ObjectId editAtom;
@@ -139,6 +140,15 @@ public:
     std::function<int(int axis,int delta)> bondDirectionBalance;
     rings_chains::SproutDirection autoBondDirection(ObjectId anchor,Vec2 point,int& side,const double* drawnAngle=nullptr);
     void rememberBondDirection(ObjectId bond,int side);
+    const BondRecord* historyBond(bool redo) const {
+        const auto& label=redo?history.redoLabel():history.undoLabel();
+        if(label!="bond.addFromSnap"&&label!="添加单键")return nullptr;
+        const auto& change=redo?history.nextChangeSet():history.lastChangeSet();
+        for(const auto& run:change.forward.bondsAfter)
+            for(const auto& bond:run.records)
+                if(bond.isAlive()&&bond.id>=change.reverse.bondsSize)return &bond;
+        return nullptr;
+    }
 private:
     struct DirectionVote {ObjectId bond,anchor,tip;Vec2 point;int side;bool present,retry;size_t created,removed;};
     std::vector<DirectionVote> directionVotes;
@@ -167,6 +177,7 @@ private:
     ObjectId arrowMiddleId=kInvalidObjectId;
     std::vector<Vec2> lasso;
     std::set<ObjectRef> movingRefs;
+    std::vector<Box> visibleBondInk;
     std::map<ObjectRef,std::vector<size_t>> movingSlots;
     bool movingBoundary=false;
     std::set<ObjectRef> deferredDragArrows;

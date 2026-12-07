@@ -1,5 +1,40 @@
 #pragma once
 namespace welcome {
+inline std::wstring userFolder(){
+    auto local=apppaths::localAppDataDir();
+    return local.empty()?apppaths::dataDir():local+L"\\MoleculeStudio";
+}
+inline void rememberSeen(){
+    auto dir=userFolder();
+    if(!apppaths::createDirectoryTree(dir)||
+       !WritePrivateProfileStringW(L"Options",L"welcomeSeen",L"1",(dir+L"\\welcome.ini").c_str()))
+        recovery::put(L"welcomeSeen",1);
+}
+inline bool seen(){
+    auto marked=[](const std::wstring& file){
+        return GetPrivateProfileIntW(L"Options",L"welcomeSeen",0,file.c_str())!=0;
+    };
+    auto dir=userFolder();
+    if(marked(dir+L"\\welcome.ini"))return true;
+    bool prior=marked(apppaths::dataFile(L"recovery.ini"))||marked(dir+L"\\recovery.ini");
+    auto local=apppaths::localAppDataDir();
+    if(!prior&&!local.empty()){
+        const auto programs=local+L"\\Programs\\";
+        WIN32_FIND_DATAW entry{};
+        HANDLE it=FindFirstFileW((programs+L"MoleculeStudio*").c_str(),&entry);
+        if(it!=INVALID_HANDLE_VALUE){
+            do{
+                std::wstring name=entry.cFileName;
+                if((entry.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)&&
+                   (name==L"MoleculeStudio"||name.find(L"MoleculeStudio-")==0))
+                    prior=marked(programs+name+L"\\recovery.ini");
+            }while(!prior&&FindNextFileW(it,&entry));
+            FindClose(it);
+        }
+    }
+    if(prior)rememberSeen();
+    return prior;
+}
 inline std::wstring caption(const std::wstring& source){
     static const wchar_t* const labels[][15]={
         {L"21 页详版", L"21 頁詳版", L"21-page guide", L"全21ページの詳細ガイド", L"21쪽 상세 안내서", L"Guide détaillé de 21 pages", L"Anleitung auf 21 Seiten", L"Guía de 21 páginas", L"Руководство на 21 страницах", L"Guia de 21 páginas", L"Guida di 21 pagine", L"دليل من 21 صفحة", L"21 पृष्ठों की मार्गदर्शिका", L"Panduan 21 halaman", L"Hướng dẫn 21 trang"},

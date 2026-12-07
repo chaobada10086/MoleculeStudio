@@ -50,6 +50,7 @@ void InputStateMachine::notifyViewChanged(uint64_t viewGeneration) {
     // The hotspot is DROPPED rather than reused; it is recomputed on the next
     // pointer move with the new transform. The gesture itself is NOT unwound -
     // zooming during a drag is legal - but the preview is re-resolved.
+    held_ = false;
     hotspot_ = Hotspot();
     hysteresis_.clear();
     previewDirty_ = true;
@@ -62,6 +63,7 @@ void InputStateMachine::notifyDocumentChanged(uint64_t geometrySerial) {
     // 'after undo/fit/open, a hotkey must not change an old object' means in
     // practice: undo while the pointer is stationary, then press c, and the
     // element is applied to whatever is under the pointer NOW, or to nothing.
+    held_ = false;
     hotspot_ = Hotspot();
     hysteresis_.clear();
     hysteresis_.geometrySerial = geometrySerial;
@@ -103,6 +105,7 @@ void InputStateMachine::unwind(const std::string& reason) {
     pressed_ = core::ObjectRef();
     pressedKind_ = HotspotKind::None;
     movedPastSlop_ = false;
+    held_ = false;
     hotspot_ = Hotspot();
     hysteresis_.clear();
     hysteresis_.documentId = documentId_;
@@ -170,6 +173,23 @@ void InputStateMachine::resetPreview() {
 // ---------------------------------------------------------------------------
 // Hotspot refresh
 // ---------------------------------------------------------------------------
+void InputStateMachine::holdHotspot(const Hotspot& spot) {
+    if (phase_ != GesturePhase::Idle || focus_ != InputFocus::Canvas || !spot.valid()) return;
+    hotspot_ = spot;
+    held_ = true;
+    previewDirty_ = true;
+    publishPreview();
+}
+
+void InputStateMachine::releaseHotspot() {
+    if (!held_) return;
+    held_ = false;
+    hotspot_ = Hotspot();
+    hysteresis_.clear();
+    previewDirty_ = true;
+    publishPreview();
+}
+
 void InputStateMachine::refreshHotspot(CandidateSink* sink) {
     if (!sink) return;
     if (focus_ == InputFocus::ModalDialog || focus_ == InputFocus::MenuOpen ||
@@ -184,6 +204,7 @@ void InputStateMachine::refreshHotspot(CandidateSink* sink) {
         hysteresis_.clear();
         return;
     }
+    if (holdingHotspot()) return;
     queryStats_.reset();
     ++totalAcquisitions_;
     const Hotspot found = SnapResolver::findHotspot(profile_, pointerDocument_,
@@ -239,6 +260,7 @@ bool InputStateMachine::resolveGesture(const InputEvent& event, CandidateSink* s
 // Pointer
 // ---------------------------------------------------------------------------
 bool InputStateMachine::handlePointer(const InputEvent& event, CandidateSink* sink) {
+    releaseHotspot();
     pointerDocument_ = view_.toDocument(event.devicePosition);
     if (!pointerDocument_.finite()) {
         // A non-finite pointer is a platform bug; refuse to build state on it.

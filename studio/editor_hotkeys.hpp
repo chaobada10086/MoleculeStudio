@@ -14,7 +14,14 @@ inline double carbonylSproutAngle(const Document& doc,ObjectId carbon,double gro
     for(double candidate:choices){double score=0;if(obstacles.score(candidate,env.neighbourDirectionsDeg,&score)&&score<best-1e-8){best=score;angle=candidate;}}
     return angle;
 }
-void App::editorHotkey(int index){if(index<0||size_t(index)>=sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0]))return;auto& key=keymap::hotkeys[index];std::string command=key.command,value=key.value;s.input.refreshHotspot(&s);auto spot=shortcutSpot();ObjectId id=spot.object.id;bool atom=spot.kind==interaction::HotspotKind::Atom,bond=spot.kind==interaction::HotspotKind::Bond;
+void App::editorHotkey(int index){
+    if(index<0||size_t(index)>=sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0]))return;
+    s.input.refreshHotspot(&s);
+    const auto spot=shortcutSpot();
+    editAtCapture(spot.object,[&]{applyEditorHotkey(index,spot);});
+}
+void App::applyEditorHotkey(int index,interaction::Hotspot spot){
+    auto& key=keymap::hotkeys[index];std::string command=key.command,value=key.value;ObjectId id=spot.object.id;bool atom=spot.kind==interaction::HotspotKind::Atom,bond=spot.kind==interaction::HotspotKind::Bond;
     if(command!="SPROUT"||value!="1"||!atom)rapidSprout.clear();
     if(command=="CHARGE"){
         std::vector<ObjectId> ids;for(auto ref:s.selected)if(ref.kind==ObjectKind::Atom&&s.doc.atoms().alive(ref.id))ids.push_back(ref.id);
@@ -58,7 +65,7 @@ void App::editorHotkey(int index){if(index<0||size_t(index)>=sizeof(keymap::hotk
             auto added=std::make_shared<studio::rapid_sprout::Addition>();
             int side=0;auto choice=s.autoBondDirection(id,s.doc.atoms().alive(id)->position,side);
             auto e=s.submit(studio::rapid_sprout::command(id,recent,added,&choice),"添加结构片段");error(e);
-            if(e.ok()){if(!added->arranged)s.rememberBondDirection(s.doc.bondBetween(id,added->atom),side);recent.push_back(added->atom);rapidSprout.record(s.doc,id,now,s.serial,s.history.cursor(),recent);if(added->arranged)status="已按连续添键整理支链角度";}
+            if(e.ok()){captureBondTip(added->atom);if(!added->arranged)s.rememberBondDirection(s.doc.bondBetween(id,added->atom),side);recent.push_back(added->atom);rapidSprout.record(s.doc,id,now,s.serial,s.history.cursor(),recent);if(added->arranged)status="已按连续添键整理支链角度";}
             else rapidSprout.clear();return;
         }
         if(command=="SPROUT"){int recipe=atoi(value.c_str());error(s.submit(Command("添加结构片段",kInvalidateStructure|kInvalidateGeometry,[id,recipe](CommandContext& c){auto& d=c.document;auto a=d.atoms().alive(id);if(!a)return CommandResult::fail(ErrorCode::NotFound,"原子不存在");auto env=rings_chains::buildSproutEnvironment(d,id,25);auto dir=sprout_layout::resolve(d,id,-30);if(!dir.ok)return CommandResult::fail(ErrorCode::InvalidArgument,dir.rejectReason);double angle=dir.directionDeg,L=d.defaultBondLength();Error e;auto add=[&](ObjectId from,int element,double deg,BondOrder order=BondOrder::Single,BondDisplay display=BondDisplay::Normal){ObjectId to=kInvalidObjectId,b;e=d.addAtom(d.atoms().get(from)->position+core::direction(deg)*L,element,&to);if(e.ok())e=d.addBond(from,to,&b);if(e.ok())e=d.setBondOrder(b,order);if(e.ok())e=d.setBondDisplay(b,display);return to;};
@@ -92,10 +99,11 @@ void App::editorHotkey(int index){if(index<0||size_t(index)>=sizeof(keymap::hotk
         const auto serial=s.serial;
         auto result=s.submit(chemistry::setBondOrderWithRefreshCommand(id,order==1?BondOrder::Single:order==2?BondOrder::Double:BondOrder::Triple),"化学键级");
         error(result);
+        if(result.ok())restoreBondCapture(id);
         if(result.ok()&&s.serial!=serial&&pointerOverCanvas&&!down){
             if(auto tool=dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get())){
                 insertionPreviewPending=false;
-                tool->hoverPreview(s,s.view().toDocument(pointerPixel),mods());
+                tool->hoverPreview(s,s.input.holdingHotspot()?s.input.hotspot().point:s.view().toDocument(pointerPixel),mods());
             }
         }
         return;

@@ -148,6 +148,9 @@ struct SnapProfile {
     double angleStepDegrees;
     // [PROJECT] capture radius, in DEVICE pixels. Not an official constant.
     double captureRadiusDevice;
+    // Extra device pixels for atom hover. Drag-to-join uses the base radius.
+    double atomHoverPaddingDevice = 0;
+    double atomHoverRadiusDevice() const { return captureRadiusDevice + atomHoverPaddingDevice; }
     // [PROJECT] release radius; must be >= captureRadiusDevice. This gap IS the
     // hysteresis that stops the boundary from flickering.
     double releaseRadiusDevice;

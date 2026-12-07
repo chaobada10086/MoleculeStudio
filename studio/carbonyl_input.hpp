@@ -3,7 +3,7 @@
 
 namespace carbonylinput {
 using namespace r62::core;
-inline Error apply(Document& doc,ObjectId& site,Vec2 origin){
+inline Error apply(Document& doc,ObjectId& site,Vec2 origin,ObjectId* terminal=nullptr){
     ObjectId oxygen=kInvalidObjectId,edge=kInvalidObjectId;
     Error e;
     if(site==kInvalidObjectId){
@@ -27,7 +27,10 @@ inline Error apply(Document& doc,ObjectId& site,Vec2 origin){
         if(b->semantics!=BondSemantics::Normal||b->order<BondOrder::Single||b->order>BondOrder::Triple)
             return Error(ErrorCode::Unsupported,"此碳的键级不确定，无法添加羰基");
         auto other=b->beginAtom==site?b->endAtom:b->beginAtom;
-        if(b->order==BondOrder::Double&&regular(other,8)&&(oxygen==kInvalidObjectId||oxygen==other))return Error::success();
+        if(b->order==BondOrder::Double&&regular(other,8)&&(oxygen==kInvalidObjectId||oxygen==other)){
+            if(terminal)*terminal=other;
+            return Error::success();
+        }
         order+=int(b->order);
     }
     if(order+(edge==kInvalidObjectId?2:1)>4)return Error(ErrorCode::Unsupported,"再加氧双键将超过碳的四价，请检查所选位置");
@@ -54,6 +57,7 @@ inline Error apply(Document& doc,ObjectId& site,Vec2 origin){
         doc.extensions(ObjectRef(ObjectKind::Atom,oxygen)).erase("studio.label.text");
         e=doc.setAtomLabel(oxygen,"O");
     }
+    if(e.ok()&&terminal)*terminal=oxygen;
     return e;
 }
 }

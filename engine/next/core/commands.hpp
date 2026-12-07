@@ -389,6 +389,7 @@ public:
     // The change set of the most recently committed entry. Empty when the log
     // is empty. Exposed for tests; production code should not need it.
     const ChangeSet& lastChangeSet() const;
+    const ChangeSet& nextChangeSet() const;
     // Longest run over every entry currently in the log.
     size_t   longestRunOverall() const;
 

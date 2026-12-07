@@ -127,6 +127,11 @@ const ChangeSet& CommandLog::lastChangeSet() const {
     return entries_[cursor_ - 1].changes;
 }
 
+const ChangeSet& CommandLog::nextChangeSet() const {
+    static const ChangeSet empty;
+    return canRedo() ? entries_[cursor_].changes : empty;
+}
+
 size_t CommandLog::longestRunOverall() const {
     size_t best = 0;
     for (size_t i = 0; i < entries_.size(); ++i) {

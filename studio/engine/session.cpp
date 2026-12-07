@@ -6,7 +6,7 @@
 #include "ring_geometry.hpp"
 #include "engine/molecular_render.hpp"
 #include "engine/mechanism_electrons.hpp"
-#include "engine/mechanism_visual_anchors.hpp"
+#include "engine/capture_marker.hpp"
 #include "engine/mechanism_follow.hpp"
 #include "engine/cdxml_graphics.hpp"
 #include "source_tools.hpp"
@@ -307,6 +307,9 @@ Session::Session():dirty(false),fixedLen(true),fixedAngle(true),dragFixedLength(
     }
     {Entry e;e.command="chooseArrowTool_FreeArc";e.category="arrow";e.owner="T10";e.tool.reset(new arrows::ArrowTool(58));entries.push_back(std::move(e));}
     {Entry e;e.command="chooseArrowTool_MechanismFishhook";e.category="arrow";e.owner="T10";e.tool.reset(new arrows::ArrowTool(57));entries.push_back(std::move(e));}
+    auto captureProfile=input.profile();
+    captureProfile.atomHoverPaddingDevice=2;
+    input.setProfile(captureProfile);
     input.setRouter(&router);input.setKeymap(&interaction::Keymap::defaults());input.bindDocument(doc.id());setView(view());
     for(auto a:{interaction::HotkeyAction::Undo,interaction::HotkeyAction::Redo,interaction::HotkeyAction::RepeatLastAction,
       interaction::HotkeyAction::EditSelectAll,interaction::HotkeyAction::EditDelete,interaction::HotkeyAction::ActivateMarqueeTool,
@@ -355,6 +358,33 @@ rings_chains::SproutDirection Session::autoBondDirection(ObjectId anchor,Vec2 po
     rings_chains::SproutDirection result;
     if(blank){result.ok=true;result.directionDeg=-30.;}
     else result=sprout_layout::resolve(doc,anchor);
+    if(!drawnAngle&&result.ok){
+        const auto* previous=historyBond(true);
+        if(previous&&previous->order==BondOrder::Single){
+            const auto& patch=history.nextChangeSet().forward;
+            auto position=[&](ObjectId id,Vec2& out){
+                for(const auto& run:patch.atomsAfter)for(const auto& atom:run.records)
+                    if(atom.id==id){out=atom.position;return true;}
+                if(auto atom=doc.atoms().alive(id)){out=atom->position;return true;}
+                return false;
+            };
+            Vec2 start,end;
+            if(position(previous->beginAtom,start)&&position(previous->endAtom,end)&&
+               (blank?length(start-point)<doc.defaultBondLength()*.2:previous->beginAtom==anchor)){
+                double old=core::angleOf(end-start);
+                if(blank)result.directionDeg=sprout_layout::gap(old,-30.)<30.?30.:-30.;
+                else{
+                    double preferred=doc.incidentBonds(anchor).empty()&&sprout_layout::gap(old,-30.)<30.?30.:-30.;
+                    auto alternate=sprout_layout::resolve(doc,anchor,preferred,&old);
+                    if(alternate.ok)result=alternate;
+                }
+                if(sprout_layout::gap(old,result.directionDeg)>=29.9){
+                    if(bondDirectionBalance)autoBondDirection(anchor,point,side,&result.directionDeg);
+                    return result;
+                }
+            }
+        }
+    }
     if(!result.ok||!bondDirectionBalance)return result;
     std::vector<double> neighbours;
     if(!blank)neighbours=rings_chains::buildSproutEnvironment(doc,anchor,25.).neighbourDirectionsDeg;
@@ -493,6 +523,11 @@ Error Session::buildScene(){
     auto& orderCache=local_scene::orderCache(*this);
     const auto* update=local_scene::pending();
     const bool partial=update&& !std::any_of(doc.paths().records().begin(),doc.paths().records().end(),[&](const core::PathRecord& p){return p.isAlive()&&static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Path,p.id)).findValue("studio.ring");})&&update->owner==this&&orderCache.matches(*this);
+    const Box noInk(Vec2(1,1),Vec2(-1,-1));
+    if(partial){
+        visibleBondInk.resize(doc.bonds().size(),noInk);
+        for(auto id:update->bonds)if(id<visibleBondInk.size())visibleBondInk[id]=noInk;
+    }else visibleBondInk.assign(doc.bonds().size(),noInk);
     std::vector<std::pair<uint64_t,render::Primitive>> ordered;
     if(partial){ordered.reserve(scene.size()+32);for(size_t i=0;i<scene.size();++i)
         if(!update->contains(scene.primitives()[i].source))ordered.emplace_back(orderCache.keys[i],std::move(scene.mutablePrimitives()[i]));}
@@ -634,6 +669,7 @@ Error Session::buildScene(){
             ink.kind=render::PrimKind::Polygon;ink.points={p+l,q-r,q+r,p-l};ink.style.fill=ink.style.stroke;ink.style.stroke.enabled=false;ink.bounds=render::geom::computeBounds(ink,.6);
         }
         auto flag=appearance.findValue("pst.attr.ShowPerspective");
+        visibleBondInk[b.id]=studio_capture::bondInkBounds(bondPrimitives,a->position,z->position);
         auto depthOf=[&](ObjectId id){const auto& bag=displayDoc.extensions(ObjectRef(ObjectKind::Atom,id));auto z=bag.findValue("studio.atom.z");if(!z)z=bag.findValue("pst.attr.MoleculeStudioDisplayZ");return z?z:bag.findValue("pst.attr.MoleculeStudioPerspectiveZ");};
         auto za=(!flag||*flag=="yes")?depthOf(b.beginAtom):nullptr;
         auto zb=za?depthOf(b.endAtom):nullptr;
@@ -973,16 +1009,33 @@ std::vector<ObjectRef> Session::objectsInPolygon(const std::vector<Vec2>& pts) c
         if(selection::polygonContainsPoint(pts,center))out.push_back(r);
     }return out;
 }
+// Keep a selectable middle on short bonds even where the two atom radii overlap.
+static double endpointZone(double span,double radius,double pixel){
+    // Reserve five device pixels for the bond body when zoomed out, up to half its length.
+    const double middle=std::min(5*pixel,.5*span);
+    return std::min(radius,std::min(.35*span,.5*(span-middle)));
+}
 void Session::query(const Box& b,std::vector<interaction::SnapCandidate>* out,interaction::QueryStats* qs){
     spatial::QueryStats s;Vec2 p=(b.min+b.max)*.5;
-    auto nearby=candidateIndex.query(sb(b),&s);bool atomPriority=false;
-    for(size_t k:nearby)if(candidates[k].ref.kind==ObjectKind::Atom&&candidates[k].hitDistance(p)<=view().deviceRadiusToDocument(snapRadiusDevice())){atomPriority=true;break;}
+    auto nearby=candidateIndex.query(sb(b),&s);
+    const double atomRadius=view().deviceRadiusToDocument(input.profile().atomHoverRadiusDevice());
+    const double pixel=view().deviceRadiusToDocument(1);
+    double nearestAtomDistance=std::numeric_limits<double>::infinity();
+    for(size_t k:nearby)if(candidates[k].ref.kind==ObjectKind::Atom)
+        nearestAtomDistance=std::min(nearestAtomDistance,candidates[k].hitDistance(p));
     for(size_t k:nearby){auto c=candidates[k];
-        if(atomPriority&&c.ref.kind==ObjectKind::Bond)continue;
         if(c.ref.kind==ObjectKind::Bond){auto bond=doc.bonds().alive(c.ref.id);if(!bond)continue;
             Vec2 a=doc.atoms().get(bond->beginAtom)->position,z=doc.atoms().get(bond->endAtom)->position,v=z-a;
             double n=v.x*v.x+v.y*v.y,t=n?((p.x-a.x)*v.x+(p.y-a.y)*v.y)/n:0;
-            c.point=a+v*std::max(0.0,std::min(1.0,t));}
+            c.point=a+v*std::max(0.0,std::min(1.0,t));
+            // Keep the middle of short on-screen bonds reachable even when both
+            // endpoint radii overlap. A visible atom label directly under the pointer wins.
+            if(nearestAtomDistance<=atomRadius){
+                const double span=std::sqrt(n);
+                if(n==0||std::min(t,1-t)*span<=endpointZone(span,atomRadius,pixel)||
+                   length(p-c.point)+pixel>=nearestAtomDistance)continue;
+            }
+        }
         out->push_back(c);
     }if(qs){qs->nodesVisited+=s.visited_nodes;qs->candidatesTested+=s.tested_boxes;}
 }
@@ -1007,10 +1060,12 @@ std::vector<ObjectRef> Session::topLevelSelection(const std::vector<ObjectRef>& 
     return out;
 }
 ObjectRef Session::pick(Vec2 p) const {
-    auto a=nearestAtom(p,8);
+    const auto& tool=entries[activeIndex];
+    const bool selecting=tool.owner=="T05"&&tool.command.find("Eraser")==std::string::npos;
+    const double radius=selecting?input.profile().atomHoverRadiusDevice():8.;
+    auto a=nearestAtom(p,radius);
     if(a!=kInvalidObjectId){
-        const auto& tool=entries[activeIndex];
-        if(tool.owner=="T05"&&tool.command.find("Eraser")==std::string::npos){
+        if(selecting){
             // A short bond's middle can be inside both endpoint hit radii
             // at normal zoom. Give the middle of its ink to the bond.
             const auto* edge=doc.bonds().alive(nearestBond(p,1.5));
@@ -1020,7 +1075,7 @@ ObjectRef Session::pick(Vec2 p) const {
                 const double span=length(axis);
                 if(span>1e-8){
                     const double along=dot(p-start,axis)/span;
-                    const double endGuard=std::min(span*.28,view().deviceRadiusToDocument(4));
+                    const double endGuard=endpointZone(span,view().deviceRadiusToDocument(radius),view().deviceRadiusToDocument(1));
                     if(along>endGuard&&span-along>endGuard)
                         return topLevelRef(ObjectRef(ObjectKind::Bond,edge->id));
                 }
@@ -1043,7 +1098,9 @@ bool Session::activateCommand(const std::string& c){for(size_t i=0;i<entries.siz
 bool Session::activate(size_t n){if(n>=entries.size())return false;cancel();activeIndex=n;auto& e=entries[n];input.notifyToolChanged(e.command);
     if(!e.limitation.empty()){reportUnsupported(e.command+": "+e.limitation);return false;}
     if(e.tool){e.tool->activate(*this);} status=e.command+" | standalone; host unbound";return true;}
-Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
+Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* createdBond,ObjectId* editedBond){
+    if(createdBond)*createdBond=kInvalidObjectId;
+    if(editedBond)*editedBond=kInvalidObjectId;
     if(auto tool=dynamic_cast<arrows::ArrowTool*>(entries[activeIndex].tool.get())){tool->setStrokeWidth(graphicsWidth);tool->setHeadTier(arrowHeadTier);tool->setArcBendLock(arcBendLocked,arcBendRatio);tool->setArcCurvatureLock(arcCurvatureLocked,arcCurvature,arcCurvatureMajor);}
     Entry& e=entries[activeIndex];if(!e.limitation.empty())return unavailable(e.limitation);
     if(phase==PointerPhase::Down&&(e.owner=="T05"||e.command=="chooseTLCPlateTool")){
@@ -1085,8 +1142,10 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
             const auto bond=nearestBond(p,radius);
             if(auto b=doc.bonds().alive(bond)){
                 auto a=doc.atoms().alive(b->beginAtom)->position,v=doc.atoms().alive(b->endAtom)->position-a;
-                double t=dot(p-a,v)/std::max(1e-12,dot(v,v));
-                if((id==b->beginAtom||id==b->endAtom)&&t>.28&&t<.72)id=kInvalidObjectId;
+                const double span=length(v);
+                const double along=dot(p-a,v)/std::max(1e-12,span);
+                const double guard=endpointZone(span,view().deviceRadiusToDocument(radius),view().deviceRadiusToDocument(1));
+                if((id==b->beginAtom||id==b->endAtom)&&std::min(along,span-along)>guard)id=kInvalidObjectId;
             }
             if(id!=kInvalidObjectId){bondOrigin.joined=true;bondOrigin.target=ObjectRef(ObjectKind::Atom,id);bondOrigin.point=doc.atoms().get(id)->position;}
             clickBond=bondOrigin.joined?kInvalidObjectId:bond;
@@ -1097,6 +1156,7 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
             ghost.clear();
             if(phase!=PointerPhase::Up)return Error();
             bondDrawing=false;
+            if(editedBond)*editedBond=clickBond;
             if(e.command=="chooseBondTool_Solid"){
                 const auto& b=*doc.bonds().alive(clickBond);bonds::BondAxes axes;axes.order=b.order;axes.display=b.display;axes.semantics=b.semantics;axes.stereo=b.stereo;axes.side=bonds::sideOf(static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Bond,b.id)));
                 return submit(bonds::setBondAxesCommand({clickBond},bonds::nextClickAxes(axes)),"click bond");
@@ -1190,6 +1250,7 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
             if(add.ok()&&chosenSide&&!bondSnap.joined&&addedBond!=kInvalidObjectId&&
                sprout_layout::gap(core::angleOf(bondSnap.endpoint-bondOrigin.point),chosenAngle)<1e-4)
                 rememberBondDirection(addedBond,chosenSide);
+            if(add.ok()&&createdBond)*createdBond=addedBond;
             return add;
         }
         status=bondSnap.joined?"Snap: exact atom join (green)":"Preview: fixed length / 15 degree angle; Alt releases constraints";
@@ -1567,16 +1628,33 @@ const std::map<ObjectId,Box>& Session::valenceWarnings(){
     valenceWarningSerial=serial;
     return valenceWarningBounds;
 }
-render::OverlayScene Session::overlay(){
+render::Primitive Session::captureMarker(ObjectRef ref) const{
+    if(ref.kind==ObjectKind::Atom){
+        if(auto a=doc.atoms().alive(ref.id))return studio_capture::atomMarker(doc,view(),a->id,a->position);
+    }else if(ref.kind==ObjectKind::Bond&&ref.id<visibleBondInk.size()){
+        if(auto b=doc.bonds().alive(ref.id))return studio_capture::bondMarker(view(),
+            doc.atoms().get(b->beginAtom)->position,doc.atoms().get(b->endAtom)->position,visibleBondInk[ref.id]);
+    }
+    return studio_capture::baseMarker(view());
+}
+render::OverlayScene Session::overlay(bool showCapture){
     render::OverlayScene o;auto nodes=dynamic_cast<arrows::CurveNodes*>(entries[activeIndex].tool.get());if(!moving&&!nodes)studioio::selectionOverlay(*this,o);size_t previewBegin=o.scene().size();
     core::PreviewScene drawingPreview,capturePreview;
-    bool hasAtomCapture=false;
+    bool hasToolCapture=false;
     const bool mechanismTool=entries[activeIndex].command=="chooseArrowTool_90_CW"||entries[activeIndex].command=="chooseArrowTool_MechanismFishhook";
     for(const auto& item:ghost.items()){
-        const bool atomCapture=item.subject.kind==ObjectKind::Atom&&item.primitive==PreviewPrimitive::Polyline&&item.points.size()>8;
-        hasAtomCapture|=atomCapture;
-        if((mechanismTool||atomCapture)&&item.subject.valid()&&(item.subject.kind==ObjectKind::Atom||item.subject.kind==ObjectKind::Bond||virtual_bonds::isGuide(doc,item.subject)))capturePreview.add(item);
-        else drawingPreview.add(item);
+        const bool molecular=item.subject.kind==ObjectKind::Atom||item.subject.kind==ObjectKind::Bond;
+        if(molecular&&item.primitive==PreviewPrimitive::Highlight){
+            auto marker=captureMarker(item.subject);
+            if(!marker.points.empty()){
+                capturePreview.add(studio_capture::previewMarker(item.subject,marker));
+                hasToolCapture=true;
+            }
+        }else if(item.subject.valid()&&((mechanismTool&&(molecular||virtual_bonds::isGuide(doc,item.subject)))||
+                  (molecular&&item.primitive==PreviewPrimitive::Polygon&&item.style.colorRGBA==studio_capture::blue))){
+            capturePreview.add(item);
+            hasToolCapture=true;
+        }else drawingPreview.add(item);
     }
     builder.buildPreview(drawingPreview,view(),&o);
     const auto& command=entries[activeIndex].command;
@@ -1602,12 +1680,11 @@ render::OverlayScene Session::overlay(){
         if(joined){q.kind=render::PrimKind::Segment;q.points={p-Vec2(r*.5,0),p+Vec2(r*.5,0)};o.scene().add(q);q.points={p-Vec2(0,r*.5),p+Vec2(0,r*.5)};o.scene().add(q);}
     };
     const auto& hs=input.hotspot();
-    if(hs.valid()&&!moving&&!selecting&&!mechanismTool&&!hasAtomCapture){
-        if(hs.kind==interaction::HotspotKind::Atom)ring(hs.point,false);
-        else if(auto b=doc.bonds().alive(hs.object.id)){
-            Vec2 a=doc.atoms().get(b->beginAtom)->position,z=doc.atoms().get(b->endAtom)->position,u=z-a;double len=dist(a,z);
-            if(len>0){Vec2 n(-u.y/len,u.x/len);double r=view().deviceRadiusToDocument(6);
-                render::Primitive q;q.kind=render::PrimKind::Polyline;q.points={a+n*r,z+n*r,z-n*r,a-n*r,a+n*r};q.style.stroke=render::Paint(0x2563EBFF,true);q.style.fill.enabled=false;q.style.strokeWidth=view().deviceRadiusToDocument(2.5);q.layer=render::LayerId(900);q.z=100;q.bounds=render::geom::computeBounds(q,.6);auto halo=q;halo.style.stroke.rgba=0xFFFFFFFF;halo.style.strokeWidth=view().deviceRadiusToDocument(5);halo.bounds=render::geom::computeBounds(halo,.6);o.scene().add(halo);o.scene().add(q);}
+    if(showCapture&&hs.valid()&&!moving&&!selecting&&!mechanismTool&&!hasToolCapture){
+        auto marker=captureMarker(hs.object);
+        if(!marker.points.empty()){
+            marker.bounds=render::geom::computeBounds(marker,.6);
+            o.scene().add(marker);
         }
     }
     if(bondDrawing&&!ghost.items().empty()){ring(bondOrigin.point,false);ring(bondSnap.endpoint,bondSnap.joined);}

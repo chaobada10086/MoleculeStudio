@@ -109,6 +109,10 @@ bool validProfile(const SnapProfile& profile, double zoom, std::string* why) {
         if (why) *why = "captureRadiusDevice must be finite and >= 0";
         return false;
     }
+    if (!std::isfinite(profile.atomHoverPaddingDevice) || profile.atomHoverPaddingDevice < 0) {
+        if (why) *why = "atom hover padding must be finite and nonnegative";
+        return false;
+    }
     if (!std::isfinite(profile.releaseRadiusDevice) ||
         profile.releaseRadiusDevice < profile.captureRadiusDevice) {
         // A release radius BELOW the capture radius would make hysteresis negative:
@@ -158,7 +162,10 @@ Hotspot SnapResolver::findHotspot(const SnapProfile& profile,
     const bool sameDocument = previous.documentId != 0 &&
                               sink.geometrySerial() == previous.geometrySerial;
 
-    const double radius = queryRadius(profile, zoom);
+    SnapProfile atomProfile = profile;
+    atomProfile.captureRadiusDevice = profile.atomHoverRadiusDevice();
+    atomProfile.releaseRadiusDevice += profile.atomHoverPaddingDevice;
+    const double radius = queryRadius(atomProfile, zoom);
     core::Box box(core::Vec2(pointer.x - radius, pointer.y - radius),
                   core::Vec2(pointer.x + radius, pointer.y + radius));
     std::vector<SnapCandidate> candidates;
@@ -171,7 +178,7 @@ Hotspot SnapResolver::findHotspot(const SnapProfile& profile,
         if (!c.point.finite()) throw std::invalid_argument("Nonfinite candidate");
         if (c.ref.id == core::kInvalidObjectId) continue;
         const double d = c.hitDistance(pointer);
-        const double capture = effectiveRadius(profile, zoom, c.tolerant);
+        const double capture = effectiveRadius(c.kind == CandidateKind::Atom ? atomProfile : profile, zoom, c.tolerant);
         if (d > capture) continue;
         if (!best || betterCandidate(c, d, *best, bestDistance, pointer)) {
             best = &c;
@@ -191,8 +198,12 @@ Hotspot SnapResolver::findHotspot(const SnapProfile& profile,
             if (c.ref != previous.previous) continue;
             if (!c.eligible) break;
             const double d = c.hitDistance(pointer);
-            const double release = releaseRadius(profile, zoom, c.tolerant);
+            const double release = releaseRadius(c.kind == CandidateKind::Atom ? atomProfile : profile, zoom, c.tolerant);
             if (d > release) break;
+            // A small dead band suppresses boundary jitter. Once the new hit
+            // is clearly closer, switch even while the old release rings overlap.
+            const double deadBand = std::min(2.0, profile.releaseRadiusDevice - profile.captureRadiusDevice) / zoom;
+            if (best && best->eligible && best->ref != c.ref && bestDistance + deadBand < d) break;
             result.kind = (c.kind == CandidateKind::Bond) ? HotspotKind::Bond : HotspotKind::Atom;
             result.object = c.ref;
             result.point = c.point;

@@ -82,7 +82,7 @@ struct Environment{
         *crowding=score;return true;
     }
 };
-inline rings_chains::SproutDirection resolve(const Document& doc,ObjectId atom,double preferred=-30.){
+inline rings_chains::SproutDirection resolve(const Document& doc,ObjectId atom,double preferred=-30.,const double* avoid=nullptr){
     const auto chair=chair_layout::target(doc,atom,Vec2(),true);
     if(chair.recognized){rings_chains::SproutDirection r;r.ok=chair.available;if(r.ok)r.directionDeg=core::angleOf(chair.end-doc.atoms().alive(atom)->position);else r.rejectReason="椅式环的直立、平伏位置已占用，请拖动指定方向";return r;}
     auto env=rings_chains::buildSproutEnvironment(doc,atom,25.);
@@ -125,7 +125,9 @@ inline rings_chains::SproutDirection resolve(const Document& doc,ObjectId atom,d
         double frame=ns.empty()?preferred:ns.front();for(int i=0;i<24;++i)candidates.push_back(frame+i*15.);
     }
     bool found=false;double best=1e300;
-    for(double angle:candidates){double crowding=0;if(!obstacles.score(angle,env.neighbourDirectionsDeg,&crowding))continue;
+    for(double angle:candidates){
+        if(avoid&&!sp&&gap(angle,*avoid)<29.9)continue;
+        double crowding=0;if(!obstacles.score(angle,env.neighbourDirectionsDeg,&crowding))continue;
         double deviation=180.;for(double standard:canonical)deviation=std::min(deviation,gap(angle,standard));
         double value=crowding+2.*std::pow(deviation/60.,2)+.0001*gap(angle,result.directionDeg);
         if(value<best-1e-9){best=value;linear=angle;found=true;}

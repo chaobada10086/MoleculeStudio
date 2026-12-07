@@ -260,7 +260,13 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         status=summary+" · 可按 Ctrl+Z 撤销";invalidate();return true;
     }
     if(op=="clean3d"){conformer3D();return true;}
-    if(op=="nickname"){std::string label;if(!ChemistryDialog::show(h,true,&label))return true;
+    if(op=="nickname"){
+        s.input.refreshHotspot(&s);
+        const auto spot=s.input.hotspot();
+        ObjectId id=spot.kind==interaction::HotspotKind::Atom?spot.object.id:kInvalidObjectId;
+        if(id==kInvalidObjectId&&s.selected.size()==1&&s.selected[0].kind==ObjectKind::Atom)id=s.selected[0].id;
+        const auto document=s.doc.id();
+        std::string label;if(!ChemistryDialog::show(h,true,&label))return true;
         int element=0;
         auto family=chemcompletion::choiceFamily(label);
         if(!family.empty()){
@@ -268,21 +274,26 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             if(label[0]=='#'){label.erase(0,1);element=elementNumber(label);}
         }else label=chemcompletion::normalize(label);
         if(!element&&chemcompletion::formulaLayout())label=chemcompletion::hyphenatedGroup(label);
-        s.input.refreshHotspot(&s);auto spot=s.input.hotspot();
-        ObjectId id=spot.kind==interaction::HotspotKind::Atom?spot.object.id:kInvalidObjectId;
-        if(id==kInvalidObjectId&&s.selected.size()==1&&s.selected[0].kind==ObjectKind::Atom)id=s.selected[0].id;
-        if(id!=kInvalidObjectId)error(s.submit(element?chemistry::setElementCommand(id,element):nicknames::labelCommand(id,label),"插入缩写"));
+        if(s.doc.id()!=document)return true;
+        if(id!=kInvalidObjectId){
+            auto result=s.submit(element?chemistry::setElementCommand(id,element):nicknames::labelCommand(id,label),"插入缩写");
+            error(result);if(result.ok())restoreEditedTarget(ObjectRef(ObjectKind::Atom,id));
+        }
         else{
-            auto p=s.view().center;auto fresh=std::make_shared<ObjectId>();
-            error(s.submit(Command("插入缩写",kInvalidateStructure|kInvalidateAppearance,[p,label,element,fresh](CommandContext& c){
+            auto p=s.view().center;auto fresh=std::make_shared<ObjectId>(kInvalidObjectId);
+            auto result=s.submit(Command("插入缩写",kInvalidateStructure|kInvalidateAppearance,[p,label,element,fresh](CommandContext& c){
                 auto e=c.document.addAtom(p,element?element:6,fresh.get());
                 if(e.ok()&&!element)e=nicknames::apply(c.document,*fresh,label);
                 return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
-            }),"插入缩写"));s.selected={ObjectRef(ObjectKind::Atom,*fresh)};
+            }),"插入缩写");
+            error(result);if(result.ok()){s.selected={ObjectRef(ObjectKind::Atom,*fresh)};captureBondTip(*fresh);}
         }
         return true;
     }
-    if(op=="properties"){s.input.refreshHotspot(&s);auto spot=s.input.hotspot();if(spot.kind==interaction::HotspotKind::Atom)openText(kInvalidObjectId,spot.object.id);else if(spot.kind==interaction::HotspotKind::Bond){double order=1;if(NumberDialog::show(h,L"化学键属性",L"键级（1、2 或 3）",1,&order,1,3))error(s.submit(chemistry::setBondOrderWithRefreshCommand(spot.object.id,order<1.5?BondOrder::Single:order<2.5?BondOrder::Double:BondOrder::Triple),"化学键属性"));}else if(s.selected.size()==1&&s.selected[0].kind==ObjectKind::Text)openText(s.selected[0].id);else execute(Button("","页面设置","","@page"));return true;}
+    if(op=="properties"){s.input.refreshHotspot(&s);auto spot=s.input.hotspot();if(spot.kind==interaction::HotspotKind::Atom)openText(kInvalidObjectId,spot.object.id);else if(spot.kind==interaction::HotspotKind::Bond){double order=1;if(NumberDialog::show(h,L"化学键属性",L"键级（1、2 或 3）",1,&order,1,3)){
+            auto result=s.submit(chemistry::setBondOrderWithRefreshCommand(spot.object.id,order<1.5?BondOrder::Single:order<2.5?BondOrder::Double:BondOrder::Triple),"化学键属性");
+            error(result);if(result.ok())restoreBondCapture(spot.object.id);
+        }}else if(s.selected.size()==1&&s.selected[0].kind==ObjectKind::Text)openText(s.selected[0].id);else execute(Button("","页面设置","","@page"));return true;}
     auto namingFailed=[&](const std::string& why){
         status=why;invalidate(false);
         if(op=="structureToName")studio_i18n::messageBox(h,W(why).c_str(),L"系统命名失败",MB_OK|MB_ICONWARNING);

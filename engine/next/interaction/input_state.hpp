@@ -217,6 +217,9 @@ public:
     // pointer moves and modifier changes; exposed so the platform can force it
     // after it has itself changed the view.
     void refreshHotspot(CandidateSink* sink);
+    void holdHotspot(const Hotspot& spot);
+    bool holdingHotspot() const { return held_ && hotspot_.valid(); }
+    void releaseHotspot();
 
     // Query statistics for the most recent hotspot resolution. The perf test
     // reads this at 50,000 atoms to prove the query is local.
@@ -267,6 +270,7 @@ private:
     core::ObjectRef     pressed_;
     bool                movedPastSlop_;
 
+    bool held_ = false;
     Hotspot             hotspot_;
     HysteresisState     hysteresis_;
     HotspotKind         pressedKind_;

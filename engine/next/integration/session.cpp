@@ -285,7 +285,9 @@ bool Session::activateCommand(const std::string& c){for(size_t i=0;i<entries.siz
 bool Session::activate(size_t n){if(n>=entries.size())return false;cancel();activeIndex=n;auto& e=entries[n];input.notifyToolChanged(e.command);
     if(!e.limitation.empty()){reportUnsupported(e.command+": "+e.limitation);return false;}
     if(e.tool){e.tool->activate(*this);} status=e.command+" | standalone; host unbound";return true;}
-Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
+Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* createdBond,ObjectId* editedBond){
+    if(createdBond)*createdBond=kInvalidObjectId;
+    if(editedBond)*editedBond=kInvalidObjectId;
     Entry& e=entries[activeIndex];if(!e.limitation.empty())return unavailable(e.limitation);
     if(const bonds::BondPreset* preset=bonds::presetForCommand(e.command)){
         if(phase==PointerPhase::Down){
@@ -310,13 +312,14 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods){
         for(const auto& shape:data.shapes){PreviewItem q;q.points=shape.fill?shape.outline:shape.points;q.primitive=shape.fill?PreviewPrimitive::Polygon:PreviewPrimitive::Polyline;q.style.width=shape.strokeWidth;q.style.colorRGBA=0x2563EBFF;q.fillEnabled=shape.fill;ghost.add(q);}
         if(phase==PointerPhase::Up){bondDrawing=false;ghost.clear();
             if(click&&clickBond!=kInvalidObjectId){
+                if(editedBond)*editedBond=clickBond;
                 if(e.command=="chooseBondTool_Solid"){
                     const auto& b=*doc.bonds().alive(clickBond);bonds::BondAxes axes;axes.order=b.order;axes.display=b.display;axes.semantics=b.semantics;axes.stereo=b.stereo;axes.side=bonds::sideOf(static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Bond,b.id)));
                     return submit(bonds::setBondAxesCommand({clickBond},bonds::nextClickAxes(axes)),"click bond");
                 }
                 return submit(bonds::applyBondPresetCommand({clickBond},e.command),"apply bond preset");
             }
-            return submit(bonds::addBondFromSnapCommand(bondOrigin,bondSnap,preset->axes,6,0),"resolved bond");
+            return submit(bonds::addBondFromSnapCommand(bondOrigin,bondSnap,preset->axes,6,createdBond),"resolved bond");
         }
         status=bondSnap.joined?"Snap: exact atom join (green)":"Preview: fixed length / 15 degree angle; Alt releases constraints";
         return Error();
@@ -448,7 +451,7 @@ Error Session::moveFixedLength(const std::vector<ObjectRef>& refs,Vec2 delta){
         selection::TransformOptions opts;selection::rotateObjects(c.document,transform,pivot,angle,opts);return CommandResult::success();
     }),"锁定键长拖动");
 }
-render::OverlayScene Session::overlay(){
+render::OverlayScene Session::overlay(bool showCapture){
     render::OverlayScene o;if(!moving)builder.buildSelection(doc,selected,view(),&o,Vec2());builder.buildPreview(ghost,view(),&o);
     auto ring=[&](Vec2 p,bool joined){
         render::Primitive q;q.kind=render::PrimKind::Polyline;q.style.stroke=render::Paint(joined?0x15803DFF:0x2563EBFF,true);q.style.fill.enabled=false;q.style.strokeWidth=view().deviceRadiusToDocument(1.5);q.layer=render::LayerId(900);q.z=100;
@@ -458,7 +461,7 @@ render::OverlayScene Session::overlay(){
         if(joined){q.kind=render::PrimKind::Segment;q.points={p-Vec2(r*.5,0),p+Vec2(r*.5,0)};o.scene().add(q);q.points={p-Vec2(0,r*.5),p+Vec2(0,r*.5)};o.scene().add(q);}
     };
     const auto& hs=input.hotspot();
-    if(hs.valid()&&!moving){
+    if(showCapture&&hs.valid()&&!moving){
         if(hs.kind==interaction::HotspotKind::Atom)ring(hs.point,false);
         else if(auto b=doc.bonds().alive(hs.object.id)){
             Vec2 a=doc.atoms().get(b->beginAtom)->position,z=doc.atoms().get(b->endAtom)->position,u=z-a;double len=dist(a,z);

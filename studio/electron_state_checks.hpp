@@ -32,9 +32,9 @@ void App::electronStateCheck(const std::string& dir){
     checkCompactDonorLonePairs(*this,dir);
     checkPolyatomicIons(*this,dir);
     auto require=[&](bool value,const char* why){std::ofstream(dir+"/electron-state-progress.txt",std::ios::app)<<why<<": "<<(value?"pass":"FAIL")<<"\n";if(!value)throw std::runtime_error(why);};
-    auto captureColor=[](ObjectRef ref){return ref.kind==ObjectKind::Bond?0xE67E00FFu:0x0078D4FFu;};
+    auto captureColor=[](ObjectRef ref){return ref.kind==ObjectKind::Bond?0xE67E00FFu:studio_capture::blue;};
     auto matchesCaptureColor=[&](ObjectRef ref,uint32_t color){
-        return ref.valid()?color==captureColor(ref):(color==0xE67E00FFu||color==0x0078D4FFu);
+        return ref.valid()?color==captureColor(ref):(color==0xE67E00FFu||color==studio_capture::blue);
     };
     auto reset=[&](){s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.activateCommand("chooseSelectionTool_Marquee");s.refresh();};
     auto atom=[&](Vec2 p,int z=6){ObjectId id;require(s.doc.addAtom(p,z,&id).ok(),"fixture atom");return id;};
@@ -765,7 +765,7 @@ void App::electronStateCheck(const std::string& dir){
         const auto nearN=body.max+Vec2(view.deviceRadiusToDocument(11.),-view.deviceRadiusToDocument(1.));
         auto cue=[&](ObjectRef ref,uint32_t color){
             for(const auto& item:s.ghost.items())
-                if(item.subject==ref&&item.style.colorRGBA==color&&item.primitive==PreviewPrimitive::Polyline)return true;
+                if(item.subject==ref&&item.style.colorRGBA==color&&item.primitive==PreviewPrimitive::Polygon)return true;
             return false;
         };
         tool->hoverPreview(s,onHydrogen,0);require(cue(leftRef,captureColor(leftRef)),"clickable H belongs to the left nitrogen");
@@ -1009,7 +1009,7 @@ void App::electronStateCheck(const std::string& dir){
         else{auto sem=s.doc.atoms().get(a)->semantics;sem.radical=uint8_t(Radical::Doublet);sem.implicitHydrogens=3;s.doc.setAtomSemantics(a,sem);ink=arrows::mechanismRadicalPoints(s.doc,a).front()+Vec2(0,arrows::mechanismRadicalRadius(s.doc));}
         auto p=arrows::resolvePreset(49,ink+Vec2(0,site==5?1.4:.65),Vec2(40,40),.6);p.mechanism=true;p.sourceVisualAnchor=uint8_t(site);p.electronSource=ObjectRef(site==5?ObjectKind::Bond:ObjectKind::Atom,site==5?edge:a);ObjectId arrow;
         require(arrows::addArrow(s.doc,p,.6,&arrow).ok(),"add selected arrow beside real ink");s.refresh();s.activateCommand("chooseArrowTool_90_CW");s.selected={ObjectRef(ObjectKind::Arrow,arrow)};
-        auto tool=dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get());require(tool!=nullptr,"selected ink test uses arrow tool");auto before=s.doc.digest();tool->hoverPreview(s,ink,0);bool captured=false;for(const auto& item:s.ghost.items())captured|=item.style.colorRGBA==(site==5?0xE67E00FFu:0x0078D4FFu);
+        auto tool=dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get());require(tool!=nullptr,"selected ink test uses arrow tool");auto before=s.doc.digest();tool->hoverPreview(s,ink,0);bool captured=false;for(const auto& item:s.ghost.items())captured|=item.style.colorRGBA==(site==5?0xE67E00FFu:studio_capture::blue);
         require(captured&&s.doc.digest()==before,"real ink hover wins over nearby selected endpoint without editing");require(s.gesture(PointerPhase::Down,ink).ok()&&tool->state().target==kInvalidObjectId&&tool->previewParams().sourceVisualAnchor==site,"real ink press starts new arrow rather than editing nearby handle");s.cancel();
         s.selected={ObjectRef(ObjectKind::Arrow,arrow)};tool->hoverPreview(s,p.begin,0);require(s.ghost.items().empty(),"exact handle outside ink has no false source preview");require(s.gesture(PointerPhase::Down,p.begin).ok()&&tool->state().target==arrow,"exact handle outside ink still edits selected arrow");s.cancel();s.setView(oldView);
     }
@@ -1115,6 +1115,23 @@ void App::electronStateCheck(const std::string& dir){
     auto sendHover=[&](Vec2 world){auto point=s.view().toDevice(world);SendMessageW(canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(std::lround(point.x)),int(std::lround(point.y))));render();};
     auto baseCharge=arrows::mechanismChargeBox(s.doc,*s.doc.atoms().get(hoverBase));auto baseChargePoint=(baseCharge.min+baseCharge.max)*.5;auto oxygenBody=arrows::mechanismAtomBodyBox(s.doc,*s.doc.atoms().get(hoverO));Vec2 hoverBondPoint;require(arrows::mechanismAnchorPoint(s.doc,ObjectRef(ObjectKind::Bond,hoverBond),&hoverBondPoint),"hover bond center exists");
     for(int site=0;site<3;++site){auto point=site==0?baseChargePoint:site==1?(oxygenBody.min+oxygenBody.max)*.5:hoverBondPoint;auto ref=ObjectRef(site==2?ObjectKind::Bond:ObjectKind::Atom,site==0?hoverBase:site==1?hoverO:hoverBond);sendHover(point);require(hasCapture(ref),site==0?"idle B minus sign hover displays capture circle":site==1?"idle atom glyph hover displays capture circle":"idle bond hover displays capture circle");require(s.doc.digest()==hoverDigest&&s.selected==hoverSelection&&s.history.entries()==hoverEntries&&s.history.cursor()==hoverCursor,"idle capture leaves document selection and history unchanged");}
+    for(auto id:{hoverO,hoverC}){
+        const ObjectRef ref(ObjectKind::Atom,id);
+        sendHover(s.doc.atoms().alive(id)->position);
+        const auto expected=s.captureMarker(ref);
+        const auto feedback=s.overlay();
+        bool matched=false;
+        for(const auto& mark:feedback.scene().primitives()){
+            if(mark.kind!=render::PrimKind::Polygon||mark.points.size()!=expected.points.size()||
+               !mark.style.fill.enabled||mark.style.fill.rgba!=expected.style.fill.rgba||
+               mark.style.stroke.rgba!=expected.style.stroke.rgba||
+               std::abs(mark.style.strokeWidth-expected.style.strokeWidth)>1e-7)continue;
+            matched=std::equal(mark.points.begin(),mark.points.end(),expected.points.begin(),
+                [](Vec2 a,Vec2 b){return length(a-b)<1e-7;});
+            if(matched)break;
+        }
+        require(matched,"mechanism hover uses the ordinary hover shape, stroke and fill for labeled and skeletal atoms");
+    }
     SendMessageW(canvas,WM_MOUSEMOVE,0,MAKELPARAM(1,1));render();require(!hasCapture(ObjectRef()),"idle capture circle clears over blank canvas");sendHover(baseChargePoint);require(hasCapture(ObjectRef(ObjectKind::Atom,hoverBase)),"idle capture returns when hovering B charge again");screenshot(dir+"/idle-B-charge-capture.png");SendMessageW(canvas,WM_MOUSELEAVE,0,0);render();require(!hasCapture(ObjectRef()),"idle capture clears on mouse leave");sendHover(baseChargePoint);require(hasCapture(ObjectRef(ObjectKind::Atom,hoverBase)),"idle B capture returns before switching tool");s.activateCommand("chooseSelectionTool_Marquee");render();require(!hasCapture(ObjectRef()),"switching away from mechanism tool clears idle capture");require(s.doc.arrows().size()==0,"hover without pointer down never creates an arrow");require(s.doc.digest()==hoverDigest&&s.selected==hoverSelection&&s.history.entries()==hoverEntries&&s.history.cursor()==hoverCursor,"hover departure leaves document selection and history unchanged");
     auto hoverCircleAt=[&](ObjectRef ref,Vec2 expected){sendHover(expected);require(hasCapture(ref),"v18 idle circle belongs to exact atom or bond");bool centered=false;for(const auto& item:s.ghost.items())if(item.subject==ref&&matchesCaptureColor(ref,item.style.colorRGBA)&&item.points.size()>8){Vec2 mean;size_t n=item.points.size();if(length(item.points.front()-item.points.back())<1e-6)--n;for(size_t k=0;k<n;++k)mean=mean+item.points[k];mean=mean*(1./n);if(length(mean-expected)<=s.view().deviceRadiusToDocument(1.5)+.05)centered=true;}require(centered,"v18 hover circle follows visible dot or noncentral bond ink");};
     for(int mode=0;mode<3;++mode){
@@ -1271,7 +1288,7 @@ void App::electronStateCheck(const std::string& dir){
     auto oldGraphicsColor=s.graphicsColor;s.graphicsColor=0xFF8000FFu;auto captureChargeBox=arrows::mechanismChargeBox(s.doc,*s.doc.atoms().get(captureO));Vec2 electronPress=(captureChargeBox.min+captureChargeBox.max)*.5,captureTarget(150,110);
     require(s.gesture(PointerPhase::Down,electronPress).ok()&&s.gesture(PointerPhase::Move,captureTarget).ok(),"drag from oxygen charge to bond");
     auto feedback=s.overlay();bool blueCapture=false,orangeCapture=false;
-    for(const auto& primitive:feedback.scene().primitives()){blueCapture|=primitive.style.stroke.rgba==0x0078D4FFu;orangeCapture|=primitive.style.stroke.rgba==0xE67E00FFu;}
+    for(const auto& primitive:feedback.scene().primitives()){blueCapture|=primitive.style.stroke.rgba==studio_capture::blue;orangeCapture|=primitive.style.stroke.rgba==0xE67E00FFu;}
     require(blueCapture&&orangeCapture,(std::string("capture colors survive custom graphics color; source=")+(blueCapture?"yes":"no")+" target="+(orangeCapture?"yes":"no")+" tool="+s.entries[s.activeIndex].command+" status="+s.status).c_str());screenshot(dir+"/capture-feedback.png");
     require(s.gesture(PointerPhase::Up,captureTarget).ok(),"commit captured electron arrow");arrows::ArrowParams captureArrow;bool captureArrowOK=false;
     for(const auto& record:s.doc.arrows().records())if(record.isAlive())arrows::readArrow(s.doc,record.id,&captureArrow,&captureArrowOK);

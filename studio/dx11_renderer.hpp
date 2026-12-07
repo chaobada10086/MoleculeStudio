@@ -743,6 +743,7 @@ public:
         context_->CopyResource(staging_, resolved_);
         LONGLONG tResolved = tick();
         readbackToDib();
+        ++presentedFrame_;
         LONGLONG tEnd = tick();
         resolveMicros_ = uint64_t(tResolved - tDraw);
         readbackMicros_ = uint64_t(tEnd - tResolved);
@@ -775,6 +776,10 @@ public:
         int old=SetStretchBltMode(target,COLORONCOLOR);
         bool ok=StretchBlt(target,0,0,w,h,memory_,0,0,width_,height_,SRCCOPY)!=FALSE;
         SetStretchBltMode(target,old);return ok;
+    }
+    uint64_t presentedFrame()const{return presentedFrame_;}
+    bool presentRegion(HDC target,const RECT& r){
+        return memory_&&BitBlt(target,r.left,r.top,r.right-r.left,r.bottom-r.top,memory_,r.left,r.top,SRCCOPY)!=FALSE;
     }
     bool present(HDC target) {
         if (!memory_ || width_ <= 0 || height_ <= 0) return false;
@@ -880,6 +885,7 @@ private:
     uint64_t geometryKey_;
     bool geometryCached_;
     uint64_t syncMicros_, batchMicros_, vertexMicros_;
+    uint64_t presentedFrame_=0;
     uint64_t resolveMicros_=0, readbackMicros_=0, presentMicros_=0, hashMicros_=0, foregroundMicros_=0;
     bool interactive_=false, rebuildPending_=false, contentHasCurves_=false;
     bool panCached_;

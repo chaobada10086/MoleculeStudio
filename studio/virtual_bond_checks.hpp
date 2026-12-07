@@ -20,9 +20,11 @@ static void checkVirtualBonds(App& app,const std::string& dir){
             app.execute(Button("","","","@virtualBond"));
             auto capture=[&](ObjectId id){
                 for(const auto& item:s.ghost.items())if(item.subject==ObjectRef(ObjectKind::Atom,id)&&
-                    item.style.colorRGBA==0x0078D4FFu&&item.points.size()>8){
-                    require(std::abs(length(item.points.front()-s.doc.atoms().alive(id)->position)-
-                        s.view().deviceRadiusToDocument(14.))<1e-7,"guide capture has the mechanism-arrow circle radius");
+                    item.style.colorRGBA==studio_capture::blue&&item.points.size()>8){
+                    const auto expected=s.captureMarker(item.subject);
+                    require(item.primitive==PreviewPrimitive::Polygon&&item.fillEnabled&&
+                        item.points.size()==expected.points.size()&&length(item.points.front()-expected.points.front())<1e-7,
+                        "guide endpoint uses the ordinary atom capture marker");
                     return true;
                 }
                 return false;
