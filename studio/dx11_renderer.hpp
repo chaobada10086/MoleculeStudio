@@ -217,6 +217,10 @@ public:
         rotationSource_=source;rotationToken_=token;if(matrix)std::copy(matrix,matrix+6,rotationMatrix_);
     }
     bool rotationPreviewApplied()const{return rotationApplied_;}
+    // The next draw may reuse the unchanged pixels in the CPU presentation bitmap.
+    // The caller supplies the rotating geometry's extent. Overlay bounds come
+    // from the actual tessellated vertices, including text and stroke widths.
+    void requestLocalPreview(const r62::core::Box& moving){localPreviewRequested_=true;localMovingBounds_=moving;}
     void setInsertionPreview(bool enabled){
         insertionPreview_=enabled;
         if(!enabled){insertionRasterValid_=false;if(insertionRaster_){insertionRaster_->Release();insertionRaster_=nullptr;}}
@@ -242,12 +246,15 @@ public:
         panOverlayScene_=scene;panOverlayToken_=token;
     }
     void setSceneRevision(const r62::render::Scene* scene,uint64_t revision){
-        if(revisionScene_!=scene||revision_!=revision){summaryValid_=false;revisionScene_=scene;revision_=revision;}
+        if(revisionScene_!=scene||revision_!=revision){localFrameValid_=false;summaryValid_=false;revisionScene_=scene;revision_=revision;}
     }
 
     r62::core::Error draw(const r62::render::Scene& scene, const r62::render::Scene* overlay,
                           const r62::render::View& view, r62::render::RenderStats* stats) override {
         using namespace r62::render; using r62::core::Vec2;
+        bool local=localPreviewRequested_&&revisionScene_==&scene&&!copyScene_;
+        const bool previousLocal=localFrameValid_;
+        localPreviewRequested_=localFrameValid_=false;
         if (!ready_) return r62::core::Error(r62::core::ErrorCode::NotImplemented, "D3D11 backend not initialized");
         if (stats) *stats = RenderStats();
         if (!std::isfinite(view.widthPx) || !std::isfinite(view.heightPx) ||
@@ -655,9 +662,6 @@ public:
         }
         LONGLONG tBatch = tick();
 
-        context_->OMSetRenderTargets(1, &rtv_, nullptr);
-        D3D11_VIEWPORT vp = { 0.0f, 0.0f, float(w), float(h), 0.0f, 1.0f };
-        context_->RSSetViewports(1, &vp);
         D3D11_RECT rect = { 0, 0, w, h };
         if (view.clipEnabled) {
             LONG x0 = LONG(std::floor(view.clipMin.x)), y0 = LONG(std::floor(view.clipMin.y));
@@ -668,17 +672,50 @@ public:
             rect.right = std::max<LONG>(0, std::min<LONG>(w, x1));
             rect.bottom = std::max<LONG>(0, std::min<LONG>(h, y1));
         }
-        D3D11_RECT sr = rect;
-        context_->RSSetScissorRects(1, &sr);
+        RECT frame={0,0,w,h},movingPixels={},transfer=frame;
+        local=local&&!stableOverlay;
+        if(local){
+            r62::core::Box bounds({1,1},{-1,-1});
+            auto include=[&](r62::core::Vec2 point){
+                if(bounds.empty())bounds=r62::core::Box(point,point);else bounds.add(point);
+            };
+            if(!localMovingBounds_.empty()){
+                include(view.transform.toDevice(localMovingBounds_.min));
+                include(view.transform.toDevice(localMovingBounds_.max));
+            }
+            const auto& vertices=overlayBatch.triangleVertices;
+            for(size_t i=0;i+1<vertices.size();i+=2)include({vertices[i],vertices[i+1]});
+            if(!bounds.empty()){
+                auto clamp=[](double v,int limit){return LONG(std::max(0.,std::min(v,double(limit))));};
+                movingPixels={clamp(std::floor(bounds.min.x)-3,w),clamp(std::floor(bounds.min.y)-3,h),
+                              clamp(std::ceil(bounds.max.x)+3,w),clamp(std::ceil(bounds.max.y)+3,h)};
+            }
+            if(previousLocal&&localContentHash_==contentHash)
+                UnionRect(&transfer,&previousMovingPixels_,&movingPixels);
+        }
         context_->RSSetState(raster_);
         const float clear[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
         // Copying a full multisample surface costs more than drawing a tiny
         // document. Reserve the raster cache for geometry-heavy backgrounds.
         const bool cacheRaster=insertionPreview_&&contentBatch_.triangleCount()>200000&&rotationSource_!=&scene;
         const bool reuseRaster=cacheRaster&&insertionRaster_&&insertionRasterValid_&&insertionRasterScene_==&scene&&insertionRasterGeneration_==scene.generation()&&insertionRasterRevision_==revision_&&insertionRasterView_==viewKey&&insertionRasterContent_==contentHash;
+        // A newly cached background must contain the entire page.
+        D3D11_RECT sr=rect;
+        if(!cacheRaster||reuseRaster)IntersectRect(&sr,&rect,&transfer);
+        // Keep the document projection and sample positions identical to a full
+        // redraw. Offset the viewport into a smaller target so a local edit
+        // does not have to clear, resolve and map a monitor-sized MSAA surface.
+        int tw=transfer.right-transfer.left,th=transfer.bottom-transfer.top;
+        bool tile=!cacheRaster&&tw>0&&th>0&&int64_t(tw)*th<int64_t(w)*h/2&&ensurePreviewTile(tw,th);
+        auto target=tile?tileRtv_:rtv_;
+        context_->OMSetRenderTargets(1,&target,nullptr);
+        D3D11_VIEWPORT vp={tile?-float(transfer.left):0.f,tile?-float(transfer.top):0.f,float(w),float(h),0,1};
+        context_->RSSetViewports(1,&vp);
+        if(tile)OffsetRect(&sr,-transfer.left,-transfer.top);
+        context_->RSSetScissorRects(1,&sr);
         insertionRasterMissWhy_=(!cacheRaster?128:0)|(!insertionRaster_?1:0)|(!insertionRasterValid_?2:0)|(insertionRasterScene_!=&scene?4:0)|(insertionRasterGeneration_!=scene.generation()?8:0)|(insertionRasterRevision_!=revision_?16:0)|(insertionRasterView_!=viewKey?32:0)|(insertionRasterContent_!=contentHash?64:0);
         if(reuseRaster){context_->OMSetRenderTargets(0,nullptr,nullptr);context_->CopyResource(msaa_,insertionRaster_);context_->OMSetRenderTargets(1,&rtv_,nullptr);++insertionRasterHits_;}
-        else context_->ClearRenderTargetView(rtv_, clear);
+        else context_->ClearRenderTargetView(target,clear);
         context_->OMSetBlendState(blendStraight_, nullptr, 0xffffffff);
 
         // The reference uses GDI+ PixelOffsetModeHalf, so device-space vertices
@@ -739,10 +776,19 @@ public:
         if(copyScene_) drawMetafiles(*copyScene_,view,1,copyImageIndices_,copyOffset_);
 
         LONGLONG tDraw = tick();
-        context_->ResolveSubresource(resolved_, 0, msaa_, 0, DXGI_FORMAT_B8G8R8A8_UNORM);
-        context_->CopyResource(staging_, resolved_);
+        auto color=tile?tileColor_:msaa_,resolved=tile?tileResolved_:resolved_,staging=tile?tileStaging_:staging_;
+        if(sampleCount_>1)context_->ResolveSubresource(resolved,0,color,0,DXGI_FORMAT_B8G8R8A8_UNORM);
+        else context_->CopyResource(resolved,color);
+        bool partial=!EqualRect(&transfer,&frame);
+        if(tile||!partial)context_->CopyResource(staging,resolved);
+        else if(!IsRectEmpty(&transfer)){
+            D3D11_BOX source={UINT(transfer.left),UINT(transfer.top),0,UINT(transfer.right),UINT(transfer.bottom),1};
+            context_->CopySubresourceRegion(staging_,0,source.left,source.top,0,resolved_,0,&source);
+        }
         LONGLONG tResolved = tick();
-        readbackToDib();
+        if(!IsRectEmpty(&transfer)&&!readbackToDib(transfer,staging,tile))
+            return r62::core::Error(r62::core::ErrorCode::IoError,"D3D11 preview readback failed");
+        localFrameValid_=local;localContentHash_=contentHash;previousMovingPixels_=movingPixels;
         ++presentedFrame_;
         LONGLONG tEnd = tick();
         resolveMicros_ = uint64_t(tResolved - tDraw);
@@ -827,6 +873,33 @@ private:
     bool overlayPanValid_=false;
     r62::render::View overlayPanView_;
     const r62::render::Scene* revisionScene_=nullptr;
+    ID3D11Texture2D *tileColor_=nullptr,*tileResolved_=nullptr,*tileStaging_=nullptr;
+    ID3D11RenderTargetView* tileRtv_=nullptr;
+    int tileWidth_=0,tileHeight_=0;
+    void releasePreviewTile(){
+        if(tileRtv_){tileRtv_->Release();tileRtv_=nullptr;}
+        if(tileColor_){tileColor_->Release();tileColor_=nullptr;}
+        if(tileResolved_){tileResolved_->Release();tileResolved_=nullptr;}
+        if(tileStaging_){tileStaging_->Release();tileStaging_=nullptr;}
+        tileWidth_=tileHeight_=0;
+    }
+    bool ensurePreviewTile(int w,int h){
+        if(w<=tileWidth_&&h<=tileHeight_)return true;
+        releasePreviewTile();
+        D3D11_TEXTURE2D_DESC desc={};msaa_->GetDesc(&desc);
+        desc.Width=(w+63)/64*64;desc.Height=(h+63)/64*64;
+        if(FAILED(device_->CreateTexture2D(&desc,nullptr,&tileColor_))||
+           FAILED(device_->CreateRenderTargetView(tileColor_,nullptr,&tileRtv_))){releasePreviewTile();return false;}
+        desc.SampleDesc.Count=1;desc.BindFlags=0;
+        if(FAILED(device_->CreateTexture2D(&desc,nullptr,&tileResolved_))){releasePreviewTile();return false;}
+        desc.Usage=D3D11_USAGE_STAGING;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        if(FAILED(device_->CreateTexture2D(&desc,nullptr,&tileStaging_))){releasePreviewTile();return false;}
+        tileWidth_=int(desc.Width);tileHeight_=int(desc.Height);return true;
+    }
+    bool localPreviewRequested_=false,localFrameValid_=false;
+    r62::core::Box localMovingBounds_;
+    RECT previousMovingPixels_={};
+    uint64_t localContentHash_=0;
     bool insertionPreview_=false,insertionRasterValid_=false;
     int insertionRasterMissWhy_=0;
     ID3D11Texture2D* insertionRaster_=nullptr;const r62::render::Scene* insertionRasterScene_=nullptr;
@@ -938,6 +1011,7 @@ private:
         memory_ = nullptr; dib_ = nullptr; oldDib_ = nullptr; pixels_ = nullptr;
     }
     void releaseTextures() {
+        localFrameValid_=false;releasePreviewTile();
         if(insertionRaster_){insertionRaster_->Release();insertionRaster_=nullptr;}insertionRasterValid_=false;
         if (staging_) { staging_->Release(); staging_ = nullptr; }
         if (resolved_) { resolved_->Release(); resolved_ = nullptr; }
@@ -1424,13 +1498,17 @@ private:
         bindColorPipeline();
         vb->Release();
     }
-    void readbackToDib() {
+    bool readbackToDib(const RECT& region,ID3D11Texture2D* source,bool tile) {
         D3D11_MAPPED_SUBRESOURCE m = {};
-        if (FAILED(context_->Map(staging_, 0, D3D11_MAP_READ, 0, &m))) return;
+        if (FAILED(context_->Map(source, 0, D3D11_MAP_READ, 0, &m))) return false;
         uint8_t* dst = static_cast<uint8_t*>(pixels_);
-        for (int y = 0; y < height_; ++y)
-            std::memcpy(dst + size_t(y) * width_ * 4, static_cast<const uint8_t*>(m.pData) + size_t(y) * m.RowPitch, size_t(width_) * 4);
-        context_->Unmap(staging_, 0);
+        size_t offset=size_t(region.left)*4,bytes=size_t(region.right-region.left)*4;
+        auto src=static_cast<const uint8_t*>(m.pData);
+        if(!tile)src+=size_t(region.top)*m.RowPitch+offset;
+        for(int y=region.top;y<region.bottom;++y,src+=m.RowPitch)
+            std::memcpy(dst+size_t(y)*width_*4+offset,src,bytes);
+        context_->Unmap(source,0);
+        return true;
     }
 };
 

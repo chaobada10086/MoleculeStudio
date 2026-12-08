@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">Abrir la carpeta de guardado automático</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">Elija el .r62doc por fecha y ábralo en la aplicación.</s>
+      <s font="4" size="9.2" face="0" color="4">Elija el .molstudio por fecha y ábralo en la aplicación.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Guárdelo como .molstudio o .cdxml.</s>
@@ -1831,7 +1831,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">Recuperar una copia</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Abre la carpeta AutoSave, seleccione un .r62doc por su timestamp y abre en la</s></t>
+      <s font="4" size="11.00" face="0" color="4">Abre la carpeta AutoSave, seleccione un .molstudio por su timestamp y abre en la</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">aplicación. Verifique el contenido y guardarlo como un nuevo archivo</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">

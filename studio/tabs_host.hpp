@@ -20,6 +20,54 @@ struct TabHost {
     std::function<App*(HWND,const std::string&,bool)> factory;
     std::vector<RectF> tabRects;RectF plusRect,listRect;
     HWND tip=0;
+    HWND draftButton=nullptr;
+    void positionDraftButton(){
+        if(draftButton)SetWindowPos(draftButton,HWND_TOP,int(24*scale),height-int(82*scale),
+            int(220*scale),int(34*scale),SWP_NOACTIVATE);
+    }
+    void updateDraftButton(){
+        auto entries=recovery::pending();
+        if(entries.empty()){
+            if(draftButton)DestroyWindow(draftButton);
+            draftButton=nullptr;return;
+        }
+        if(!draftButton)draftButton=CreateWindowW(L"BUTTON",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP,
+            0,0,0,0,hwnd,(HMENU)6217,inst,nullptr);
+        auto title=L"查看可恢复的草稿（"+std::to_wstring(entries.size())+L"）";
+        SetWindowTextW(draftButton,title.c_str());positionDraftButton();
+    }
+    void showDrafts(){
+        auto entries=recovery::pending();if(entries.empty()){updateDraftButton();return;}
+        RingLibraryPicker picker;picker.model=TemplateLibraryModel();auto& model=picker.model;
+        model.title="恢复草稿";model.noun="草稿";model.cue="搜索文档名或时间";
+        model.windowClass=L"MoleculeStudioRecovery";model.categories={"未保存"};
+        for(size_t i=0;i<entries.size();++i){
+            const auto& t=entries[i].time;char date[32];
+            std::snprintf(date,sizeof(date),"%04u-%02u-%02u %02u:%02u",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute);
+            model.parents.push_back({U(entries[i].title),date,date,"未保存",int(i),1});
+            model.variants.push_back({int(i),date,""});
+        }
+        model.load=[&](int i){return custom_templates::read(entries.at(i).path);};
+        picker.actionLabel=L"恢复到新标签页";
+        int i=picker.show(hwnd,0,{});if(i<0)return;
+        recovery::Draft guard;
+        if(guard.attach(entries[i].path)){
+            auto count=tabs.size();newTab();
+            if(tabs.size()>count){
+                auto app=tabs.back();auto e=app->s.open(U(entries[i].path));
+                if(e.ok()){
+                    app->s.sourcePath.clear();app->s.dirty=true;app->fileName=U(entries[i].title);
+                    std::swap(app->draft.lock,guard.lock);app->draft.path.swap(guard.path);
+                    app->s.fit();app->invalidate();selectTab(active);
+                }else{
+                    closeTab(active);
+                    studio_i18n::messageBox(hwnd,W(e.message).c_str(),L"草稿读取失败",MB_OK|MB_ICONWARNING);
+                }
+            }
+        }
+        updateDraftButton();
+    }
+
 
     struct Hit {std::string kind;int index;Hit():index(-1){}Hit(const char* k,int i):kind(k),index(i){}};
 
@@ -257,9 +305,9 @@ struct TabHost {
     void selectTab(int index){
         if(index<0||index>=int(tabs.size()))return;
         active=index;
-        for(int i=0;i<int(tabs.size());++i)ShowWindow(tabs[i]->h,i==index?SW_SHOW:SW_HIDE);
         g_currentApp=tabs[index];
         layout();
+        for(int i=0;i<int(tabs.size());++i)ShowWindow(tabs[i]->h,i==index?SW_SHOW:SW_HIDE);
         layoutTabs(float(width)/scale);
         ensureVisible(index);
         layoutTabs(float(width)/scale);
@@ -354,13 +402,14 @@ struct TabHost {
         // A minimized frame has no usable client area. Keep child surfaces at their last visible size.
         if(IsIconic(hwnd))return;
         RECT rc;GetClientRect(hwnd,&rc);
-        width=rc.right;height=rc.bottom;
+        width=rc.right;height=rc.bottom;positionDraftButton();
         if(active>=0&&active<int(tabs.size()))MoveWindow(tabs[active]->h,0,0,std::max(1,width),std::max(1,height),FALSE);
     }
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM wp,LPARAM lp){
         TabHost* t=(TabHost*)GetWindowLongPtrW(h,GWLP_USERDATA);
         if(m==WM_NCCREATE){t=(TabHost*)((CREATESTRUCTW*)lp)->lpCreateParams;t->hwnd=h;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)t);}
         if(!t)return DefWindowProcW(h,m,wp,lp);
+        if(m==WM_COMMAND&&LOWORD(wp)==6217&&HWND(lp)==t->draftButton){t->showDrafts();return 0;}
         switch(m){
         case WM_NCCALCSIZE:
             if(wp){
@@ -449,7 +498,7 @@ struct TabHost {
             RegisterClassW(&wc);
             registered=true;
         }
-        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.7.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
+        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.8.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
         scale=GetDpiForWindow(hwnd)/96.f;
         DragAcceptFiles(hwnd,TRUE);
     }

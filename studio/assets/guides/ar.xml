@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">فتح مجلد الحفظ التلقائي</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">اختر ملف .r62doc حسب الوقت وافتحه في التطبيق.</s>
+      <s font="4" size="9.2" face="0" color="4">اختر ملف .molstudio حسب الوقت وافتحه في التطبيق.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">احفظه باسم بامتداد .molstudio أو .cdxml.</s>
@@ -1759,7 +1759,7 @@
     <t id="663" p="816.74 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">استعادة نسخة</s></t>
     <t id="664" p="519.46 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">افتح مجلد حفظ السيارات، واختر .r62doc حسب علامة التوقيت، ثم افتحه في التطبيق.</s></t>
+      <s font="4" size="11.00" face="0" color="4">افتح مجلد حفظ السيارات، واختر .molstudio حسب علامة التوقيت، ثم افتحه في التطبيق.</s></t>
     <t id="105313" p="618.80 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">تحقق من المحتوى وتخزينه كملف جديد .molstudio أو .cdxml.</s></t>
     <t id="666" p="461.00 6603.00" Justification="Left" color="7">

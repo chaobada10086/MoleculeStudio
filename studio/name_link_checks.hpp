@@ -15,7 +15,7 @@
     };
     auto textBox=[](const Session& session,ObjectId text)->Box{
         Box bounds(Vec2(1,1),Vec2(-1,-1));
-        for(const auto& primitive:session.scene.primitives())if(primitive.source==ObjectRef(ObjectKind::Text,text)&&!primitive.bounds.empty()){bounds.add(primitive.bounds.min);bounds.add(primitive.bounds.max);}
+        for(const auto& primitive:session.scene.primitives())if(primitive.source==ObjectRef(ObjectKind::Text,text)&&!primitive.bounds.empty()){if(bounds.empty())bounds=primitive.bounds;else{bounds.add(primitive.bounds.min);bounds.add(primitive.bounds.max);}}
         if(bounds.empty()){const TextRecord* record=session.doc.texts().alive(text);if(record)bounds=Box(record->position,record->position+Vec2(24,12));}
         return bounds;
     };

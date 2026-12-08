@@ -173,10 +173,13 @@ static void checkStructurePerspective(App& app,const std::string& dir){
         recovery::put(L"count",1);auto original=s.doc.digest();
         require(recovery::snapshot(s)&&recovery::snapshot(s),"write timestamped recovery files");
         recovery::prune();WIN32_FIND_DATAW entry;auto dir=recovery::folder()+L"\\";
-        HANDLE scan=FindFirstFileW((dir+L"*.r62doc").c_str(),&entry);
+        HANDLE scan=FindFirstFileW((dir+L"*.molstudio").c_str(),&entry);
         require(scan!=INVALID_HANDLE_VALUE,"find recovery copy");auto file=dir+entry.cFileName;
         bool extra=FindNextFileW(scan,&entry);FindClose(scan);require(!extra,"enforce recovery count");
         Session reopened;require(reopened.open(U(file)).ok()&&reopened.doc.stats().aliveAtoms==s.doc.stats().aliveAtoms&&s.doc.digest()==original,"reopen native recovery document");
+        const auto legacy=file.substr(0,file.find_last_of(L'.'))+L".r62doc";
+        require(MoveFileW(file.c_str(),legacy.c_str())!=0,"prepare legacy snapshot");
+        file=legacy;
         HANDLE aged=CreateFileW(file.c_str(),FILE_WRITE_ATTRIBUTES,0,nullptr,OPEN_EXISTING,0,nullptr);
         require(aged!=INVALID_HANDLE_VALUE,"open snapshot timestamp");FILETIME ft;GetSystemTimeAsFileTime(&ft);
         auto past=recovery::ticks(ft)-2ULL*864000000000ULL;ft.dwLowDateTime=DWORD(past);ft.dwHighDateTime=DWORD(past>>32);

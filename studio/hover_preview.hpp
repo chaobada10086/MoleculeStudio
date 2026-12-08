@@ -6,10 +6,12 @@ bool App::paintCaptureMove(){
     const auto& tool=s.entries[s.activeIndex];
     if(!dx11Renderer||!gl||!dc||down||pan||!pointerOverCanvas||textEditor.active||
        (tool.owner!="T05"&&tool.command.find("chooseBondTool_")!=0)||
-       crosshairs||rulers||splitter||!s.selected.empty()||!s.ghost.items().empty()||
+       crosshairs||splitter||!s.ghost.items().empty()||
        !inspectionMarks.empty()||electronMarkerSelected()||rotationHot||
        perspectiveTool||attachedProtonPreview||viewportZoomPending||liveSizing||
-       !s.valenceWarnings().empty()||GetUpdateRect(canvas,nullptr,FALSE))return false;
+       GetUpdateRect(canvas,nullptr,FALSE))return false;
+    TableControls controls;
+    if(tableControlLayout(&controls))return false;
     if(!hoverFrame||hoverFrame!=dx11Renderer->presentedFrame()||hoverSerial!=s.serial||hoverView!=s.viewSerial){
         const auto before=dx11Renderer->presentedFrame();
         render(false);
@@ -20,6 +22,7 @@ bool App::paintCaptureMove(){
     const auto v=s.view();
     const int saved=SaveDC(dc);
     if(!saved)return false;
+    if(rulers)IntersectClipRect(dc,24,24,s.renderView.widthPx,s.renderView.heightPx);
     if(firstSheetPreview){
         auto page=studioio::Page::get(s.doc);
         auto tl=v.toDevice(Vec2(page.x,page.y)),br=v.toDevice(Vec2(page.x+page.width,page.y+page.height));

@@ -397,7 +397,7 @@ core::Error resolveRingPlacementImpl(const core::Document& document,
             }
         }
         double sideSign = 1.0;
-        if (sideCount > 0) {
+        if (sideCount > 0 && !request.rotationGiven) {
             sideSign = (sideSum >= 0.0) ? -1.0 : 1.0;
         } else {
             if (core::dot(request.pointer - mid, perp) < 0.0) sideSign = -1.0;

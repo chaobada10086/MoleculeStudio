@@ -19,12 +19,15 @@ struct SettingsButtonAudit {
         }
         return out;
     }
-    static void capture(HWND page,const std::wstring& path){
+    static void capture(HWND page,const std::wstring& path,bool clientOnly=false){
         RedrawWindow(page,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
         RECT r;GetWindowRect(page,&r);
         auto dc=GetDC(page),mem=CreateCompatibleDC(dc);
         auto bitmap=CreateCompatibleBitmap(dc,r.right-r.left,r.bottom-r.top);auto prev=SelectObject(mem,bitmap);
-        BOOL printed=PrintWindow(page,mem,2);SelectObject(mem,prev);
+        BOOL printed=TRUE;
+        if(clientOnly)SendMessageW(page,WM_PRINTCLIENT,(WPARAM)mem,PRF_CLIENT);
+        else printed=PrintWindow(page,mem,2);
+        SelectObject(mem,prev);
         bool saved=false;
         if(printed){
             Bitmap image(bitmap,nullptr);UINT n=0,bytes=0;GetImageEncodersSize(&n,&bytes);

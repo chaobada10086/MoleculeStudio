@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.7.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.8.0")]
 
 class OfflineInstall : Form {
     TextBox destination = new TextBox { Left=24, Top=65, Width=540 };

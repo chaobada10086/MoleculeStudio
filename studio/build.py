@@ -86,7 +86,7 @@ for p in headers: hash_headers.update(str(p.relative_to(root)).encode());hash_he
 header_digest=hash_headers.hexdigest()
 state_path=engine/'build_state.json'
 state=json.loads(state_path.read_text()) if state_path.exists() else {}
-flags=['-std=c++11','-O2','-I'+str(snap),'-I'+str(studio)]
+flags=['-std=c++11','-O2','-g1','-I'+str(snap),'-I'+str(studio)]
 dx11='--dx11' in sys.argv
 studio_flags=flags+((['-DMOLECULE_STUDIO_DX11','-DMOLECULE_STUDIO_DX11_DEFAULT']) if dx11 else [])
 records={}
@@ -95,11 +95,11 @@ def compile_engine(rel):
     src=overrides.get(rel,snap/rel); obj=engine/('_'.join(Path(rel).parts)+'.o')
     extra=(studio/'tlc_preferences.hpp').read_bytes() if rel in ('next/experimental/tools.cpp','next/integration/session.cpp','next/experimental/render_bridge.cpp') else ((studio/'tlc_cdxml_writer.inc').read_bytes() if Path(rel).name=='cdxml_writer.cpp' else b'')
     if Path(rel).name=="cdxml_writer.cpp":extra+=(studio/"chemdraw_branch_clearance.hpp").read_bytes()
-    if rel=="next/integration/session.cpp":extra+=(studio/"element_color_settings.hpp").read_bytes()
+    if rel=="next/integration/session.cpp":extra+=(studio/"element_color_settings.hpp").read_bytes()+(studio/"charge_table.hpp").read_bytes()+(studio/"formula.hpp").read_bytes()
     if Path(rel).name in ("cdxml_reader.cpp","session.cpp"):extra+=(studio/"cdxml_encoding.hpp").read_bytes()
     if Path(rel).name in ("cdxml_reader.cpp","cdxml_writer.cpp","session.cpp"):extra+=(studio/"ring_area.hpp").read_bytes()
     if rel=="next/integration/session.cpp":extra+=(studio/"interop.hpp").read_bytes()+(studio/"cdx_binary.hpp").read_bytes()+(studio/"cdx_schema.hpp").read_bytes()
-    digest=hashlib.sha256(src.read_bytes()+extra+header_digest.encode()+compiler.encode()).hexdigest()
+    digest=hashlib.sha256(src.read_bytes()+extra+header_digest.encode()+compiler.encode()+repr(flags).encode()).hexdigest()
     if '--clean-engine' in sys.argv or state.get(rel)!=digest or not obj.exists():
         result=subprocess.run([compiler]+flags+['-I'+str((snap/rel).parent),'-c',str(src),'-o',str(obj)],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
         if result.returncode:raise RuntimeError(str(src)+'\n'+result.stdout)
@@ -120,9 +120,22 @@ libs=['-lusp10','-lws2_32','-lopengl32','-lglu32','-lgdiplus','-lgdi32','-luser3
 if dx11:libs+=['-ld3d11','-ldxgi','-ld3dcompiler']
 resource=out/'app-resource.o'
 subprocess.run([str(Path(compiler).with_name('windres.exe')),'-i','app.rc','-o',str(resource),'-O','coff'],cwd=studio,check=True)
-result=subprocess.run([compiler,'-static','-mwindows','-o',str(exe),str(obj),str(resource)]+[str(p) for p in objects]+libs,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
+result=subprocess.run([compiler,'-static','-Wl,--build-id=sha1','-mwindows','-o',str(exe),str(obj),str(resource)]+[str(p) for p in objects]+libs,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding='utf-8',errors='replace')
 with (out/'build.log').open('a',encoding='utf-8') as f:f.write(result.stdout)
 if result.returncode:raise RuntimeError(result.stdout)
+# Keep the shipped executable and its private line tables together by exact hash.
+objcopy=str(Path(compiler).with_name('objcopy.exe'))
+debug=out/(exe.name+'.debug')
+subprocess.run([objcopy,'--only-keep-debug',str(exe),str(debug)],check=True)
+subprocess.run([objcopy,'--strip-debug',str(exe)],check=True)
+subprocess.run([objcopy,'--add-gnu-debuglink='+debug.name,exe.name],cwd=out,check=True)
+archive=out/'symbols'/hashlib.sha256(exe.read_bytes()).hexdigest()
+archive.mkdir(parents=True,exist_ok=True)
+shutil.copy2(exe,archive/'MoleculeStudio.exe')
+shutil.copy2(debug,archive/'MoleculeStudio.debug')
+if dx11:
+    subprocess.run([sys.executable,str(studio/'tools/resolve_dump.py'),'--self-test',str(archive),
+                    '--addr2line',str(Path(compiler).with_name('addr2line.exe'))],check=True)
 record={'native_stdio':True,'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_vector.py',studio/'trace_image.py',studio/'ocsr_geometry.py',studio/'ocsr_projection.py',studio/'ocsr_glyphs.onnx',studio/'ocsr_junctions.onnx',studio/'ocsr_formula.onnx',studio/'ocsr_sequence.onnx',studio/'ocsr_indices.onnx',studio/'ocsr_salt_words.onnx',studio/'ocsr_salt_words.json',studio/'ocsr_condensed_sequence.onnx',studio/'ocsr_service.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json']}}
 (out/'manifest.json').write_text(json.dumps(record,indent=2),encoding='utf-8')
 print(exe)

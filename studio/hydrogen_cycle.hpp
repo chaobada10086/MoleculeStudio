@@ -40,9 +40,10 @@ bool App::preferAtomHydride(ObjectId id,int element){
     return cycleAtomHydrogens(id,!explicitCount&&!(atom->element==element&&bondedH),element);
 }
 
-inline Command deleteCanvasObjects(const std::vector<ObjectRef>& refs){
-    return Command("删除",kInvalidateStructure|kInvalidateSemantics|kInvalidateAppearance,[refs](CommandContext& c){
+inline Command deleteCanvasObjects(const std::vector<ObjectRef>& targets){
+    return Command("删除",kInvalidateStructure|kInvalidateSemantics|kInvalidateAppearance,[targets](CommandContext& c){
         auto& doc=c.document;
+        const auto refs=studioio::eraserTargets(doc,targets);
         std::map<ObjectId,int> removed,remaining;
         for(auto ref:std::set<ObjectRef>(refs.begin(),refs.end())){
             if(ref.kind!=ObjectKind::Atom)continue;

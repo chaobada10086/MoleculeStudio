@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">Buka folder simpan otomatis</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">Pilih .r62doc menurut waktu, lalu buka di aplikasi.</s>
+      <s font="4" size="9.2" face="0" color="4">Pilih .molstudio menurut waktu, lalu buka di aplikasi.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Simpan sebagai .molstudio atau .cdxml.</s>
@@ -1817,7 +1817,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">Memulihkan Kopi</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Buka folder AutoSave, pilih .r62doc berdasarkan timestampnya dan buka dalam</s></t>
+      <s font="4" size="11.00" face="0" color="4">Buka folder AutoSave, pilih .molstudio berdasarkan timestampnya dan buka dalam</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">aplikasi. Periksa konten dan simpan sebagai file baru .molstudio atau .cdxml.</s></t>
     <t id="666" p="461.00 6603.00" Justification="Left" color="7">

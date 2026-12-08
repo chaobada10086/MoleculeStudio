@@ -24,7 +24,13 @@ static void checkRapidSproutHotkeys(App& app,const std::string& dir){
         else{double r=25/(2*std::sin(3.141592653589793/kind));for(int i=0;i<kind;++i){ObjectId id;double t=i*6.283185307179586/kind;d.addAtom(pose(Vec2(r*std::sin(t),r-r*std::cos(t))),6,&id);fixed.push_back(id);}root=fixed[0];for(int i=0;i<kind;++i)d.addBond(fixed[i],fixed[(i+1)%kind],nullptr);}
         reset(d);if(rotation==0&&mirror==1)capture(Vec2(40,kind==1?280:kind==5?100:180));press(root);const auto one=s.doc.digest();auto first=s.doc.atoms().alive(app.rapidSprout.tips.front())->position;
         if(rotation==0&&mirror==1)capture(Vec2(110,kind==1?280:kind==5?100:180));
-        press(root);checkLength(root);auto a=angles(root);auto axis=kind==1?angleOf(pose(Vec2(1,0))):angleOf(pose(Vec2(0,-1)));const double fan=kind==1?60.:45.;require(at(a,axis-fan)&&at(a,axis+fan),"parent-relative symmetric fan for chain and ring");
+        // No intervening mouse move: both presses use the visible ring vertex.
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Atom,root)&&!s.input.holdingHotspot(),"live hover stays on the attachment atom");
+        require(app.shortcut('1',0,false)&&app.rapidSprout.anchor==root&&app.rapidSprout.tips.size()==2,
+                "second stationary press branches at the same atom");
+        require(s.doc.bondBetween(root,app.rapidSprout.tips[0])!=kInvalidObjectId&&
+                s.doc.bondBetween(root,app.rapidSprout.tips[1])!=kInvalidObjectId,"both bonds start at the hovered atom");
+        checkLength(root);auto a=angles(root);auto axis=kind==1?angleOf(pose(Vec2(1,0))):angleOf(pose(Vec2(0,-1)));const double fan=kind==1?60.:45.;require(at(a,axis-fan)&&at(a,axis+fan),"parent-relative symmetric fan for chain and ring");
         for(auto id:fixed)require(s.doc.atoms().alive(id)->position==d.atoms().alive(id)->position,"original parent and ring are untouched");
         auto after=s.doc.digest();require(s.undo().ok()&&s.doc.digest()==one&&s.doc.atoms().alive(app.rapidSprout.tips.front())->position==first&&s.undo(true).ok()&&s.doc.digest()==after,"second press and first-leaf rotation undo together");
         if(rotation==0&&mirror==1)capture(Vec2(180,kind==1?280:kind==5?100:180));

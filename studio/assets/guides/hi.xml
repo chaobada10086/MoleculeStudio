@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">स्वतः सहेजी गई फ़ाइलों का फ़ोल्डर खोलें</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">समय के आधार पर .r62doc फ़ाइल चुनें और ऐप में खोलें।</s>
+      <s font="4" size="9.2" face="0" color="4">समय के आधार पर .molstudio फ़ाइल चुनें और ऐप में खोलें।</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">.molstudio या .cdxml के रूप में सहेजें।</s>
@@ -1797,7 +1797,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">एक प्रति पुनर्प्राप्त करें</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">AutoSave फ़ोल्डर खोलें, अपने टाइमस्टैम्प के अनुसार .r62doc का चयन करें और इसे</s></t>
+      <s font="4" size="11.00" face="0" color="4">AutoSave फ़ोल्डर खोलें, अपने टाइमस्टैम्प के अनुसार .molstudio का चयन करें और इसे</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">एप्लिकेशन में खोलें। सामग्री की जांच करें और इसे एक नया .molstudio या .cdxml फ़ाइल</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">

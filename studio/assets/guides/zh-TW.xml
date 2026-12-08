@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">開啟自動儲存資料夾</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">依時間選取 .r62doc，在軟體中開啟。</s>
+      <s font="4" size="9.2" face="0" color="4">依時間選取 .molstudio，在軟體中開啟。</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">另存為 .molstudio 或 .cdxml。</s>
@@ -1753,7 +1753,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">恢復其中一份</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">點“開啟自動儲存資料夾”，按日期時間選 .r62doc，在軟體中開啟。核對內容</s></t>
+      <s font="4" size="11.00" face="0" color="4">點“開啟自動儲存資料夾”，按日期時間選 .molstudio，在軟體中開啟。核對內容</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">後另存為新的 .molstudio 或 .cdxml。</s></t>
     <t id="666" p="461.00 6603.00" Justification="Left" color="7">

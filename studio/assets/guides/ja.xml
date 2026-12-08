@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">自動保存フォルダーを開く</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">日時から .r62doc を選び、アプリで開きます。</s>
+      <s font="4" size="9.2" face="0" color="4">日時から .molstudio を選び、アプリで開きます。</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">.molstudio または .cdxml で別名保存します。</s>
@@ -1805,7 +1805,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">コピーを取り戻す</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">AutoSave フォルダーを開いて、タイムストップで .r62doc を選択し、アプリ</s></t>
+      <s font="4" size="11.00" face="0" color="4">AutoSave フォルダーを開いて、タイムストップで .molstudio を選択し、アプリ</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">ケーションで開きます。 コンテンツをチェックして、新しい .molstudio また</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">

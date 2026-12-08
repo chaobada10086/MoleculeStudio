@@ -44,6 +44,8 @@ public:
     PreviewScene ghost;
     render::Scene scene, gpuScene, dragScene;
     local_scene::OrderCache sceneOrderCache;
+    const std::map<ObjectId,Box>& staleCaptionBounds();
+    uint64_t moveGesture=0;
     const render::Scene& displayScene() const {return moving?dragScene:gpuScene;}
     // A rigid drag can reuse GPU triangles; boundary bonds keep the CPU path.
     bool rigidDragPreview(Vec2* delta,std::vector<uint64_t>* keys) const {
@@ -52,6 +54,7 @@ public:
         for(const auto& entry:movingSlots)for(size_t i:entry.second){
             if(i+2>=dragScene.size()||!scene.primitives()[i].cacheKey)return false;
             if(first){*delta=dragScene.primitives()[i+2].bounds.min-scene.primitives()[i].bounds.min;first=false;}
+            if(!keys)return true; // The renderer already has the validated key list.
             keys->push_back(scene.primitives()[i].cacheKey);
         }
         return !first;
@@ -177,6 +180,9 @@ private:
     ObjectId arrowMiddleId=kInvalidObjectId;
     std::vector<Vec2> lasso;
     std::set<ObjectRef> movingRefs;
+    DocumentId captionBoundsDocument=0;
+    uint64_t captionBoundsSerial=0;
+    std::map<ObjectId,Box> captionBounds;
     std::vector<Box> visibleBondInk;
     std::map<ObjectRef,std::vector<size_t>> movingSlots;
     bool movingBoundary=false;

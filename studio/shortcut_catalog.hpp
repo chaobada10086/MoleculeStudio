@@ -3,8 +3,6 @@
 #define STUDIO_SHORTCUT_CATALOG_HPP
 #include "shortcut_zh.hpp"
 inline void loadDefaultShortcuts(ShortcutConfig& c){const uint32_t C=kModControl,S=kModShift,A=kModAlt;
-    // Replace the early hand-copied context table with every original XML row.
-    c.rows.erase(std::remove_if(c.rows.begin(),c.rows.end(),[](const ShortcutRow& r){return r.scope!=0;}),c.rows.end());
     c.add("canvas.single1","单键工具 · 1","chooseBondTool_Solid",'1',0,0,1);
     c.add("canvas.double2","双键工具 · 2","chooseMultipleBondsTool_DoubleBond",'2',0,0,1);
     c.add("canvas.triple3","三键工具 · 3","chooseMultipleBondsTool_TripleBond",'3',0,0,1);

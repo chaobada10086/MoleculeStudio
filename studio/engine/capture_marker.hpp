@@ -1,7 +1,7 @@
 #pragma once
 #include "mechanism_visual_anchors.hpp"
 namespace r62 { namespace studio_capture {
-constexpr uint32_t blue = 0x2786BFFFu;
+constexpr uint32_t blue = 0x005EA8FFu;
 constexpr double radiusPx = 14.;
 
 inline render::Primitive baseMarker(const core::ViewTransform& view,uint32_t color=blue){
@@ -11,7 +11,7 @@ inline render::Primitive baseMarker(const core::ViewTransform& view,uint32_t col
     marker.z=100;
     marker.style.stroke=render::Paint(color,true);
     marker.style.strokeWidth=view.deviceRadiusToDocument(1.8);
-    marker.style.fill=render::Paint((color&0xFFFFFF00u)|0x30u,true);
+    marker.style.fill=render::Paint((color&0xFFFFFF00u)|0x80u,true);
     return marker;
 }
 
@@ -39,7 +39,7 @@ inline render::Primitive siteMarker(const core::ViewTransform& view,core::Vec2 c
         const double w=std::max(radius,glyphs->width()*.5+4*px);
         const double h=std::max(radius,glyphs->height()*.5+4*px);
         roundedFrame(marker,center,Vec2(1,0),w,h,5*px);
-        marker.style.fill.rgba=(color&0xFFFFFF00u)|0x14u;
+        marker.style.fill.rgba=(color&0xFFFFFF00u)|0x66u;
     }else{
         for(int i=0;i<48;++i){
             const double angle=i*6.283185307179586/48;
@@ -106,8 +106,6 @@ inline render::Primitive bondMarker(const core::ViewTransform& view,core::Vec2 b
     const double w=ink.width()*.40;
     const double h=std::max(6*px,ink.height()*.5+4*px);
     roundedFrame(marker,center,axis,w,h,std::min(5*px,std::min(w,h)));
-    marker.style.fill.rgba=0x2786BF24u;
-    marker.style.stroke.rgba=0x2786BFA0u;
     marker.style.strokeWidth=1.4*px;
     return marker;
 }

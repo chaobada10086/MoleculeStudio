@@ -829,7 +829,7 @@
       <s font="4" size="11" face="1" color="9">打开自动保存文件夹</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">按时间选取 .r62doc，在软件中打开。</s>
+      <s font="4" size="9.2" face="0" color="4">按时间选取 .molstudio，在软件中打开。</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">另存为 .molstudio 或 .cdxml。</s>

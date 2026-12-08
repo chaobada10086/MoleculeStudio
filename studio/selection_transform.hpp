@@ -195,14 +195,23 @@ bool App::beginSelectionTransform(Vec2 pixel,uint32_t modifiers){
     transformPress=s.view().toDocument(pixel);transformMatrix=selection::Affine2();transformRefs=s.selected;
     transformOwned=studioio::expanded(s.doc,transformRefs);transformPreviewDocument=0;s.cancel();
 #ifdef MOLECULE_STUDIO_DX11
-    ++rotationGesture;rotationTargets.clear();rotationGpuEligible=hit==8&&transformOwned.size()>256&&!r62::advanced::readCamera(s.doc).enabled;
+    ++rotationGesture;rotationTargets.clear();rotationGpuEligible=dx11Renderer&&hit==8&&!r62::advanced::readCamera(s.doc).enabled;
+    double sweepRadius=0;
     if(rotationGpuEligible)for(const auto& primitive:s.scene.primitives())if(transformOwned.count(primitive.source)){
         if(primitive.text.compare(0,10,"CDXML-EMF:")==0){rotationGpuEligible=false;break;}
         int mode=1;Vec2 anchor;
         if(primitive.source.kind==ObjectKind::Atom){mode=2;anchor=s.doc.atoms().get(primitive.source.id)->position;}
         if(primitive.source.kind==ObjectKind::Text){mode=3;anchor=s.doc.texts().get(primitive.source.id)->position;}
         rotationTargets.emplace_back(primitive.cacheKey,mode,anchor);
+        // Upright atom labels translate with their atom. Their ink can extend
+        // beyond the circle swept by the unlabelled skeleton.
+        Vec2 center=mode==2?anchor:transformPivot;
+        double margin=(mode==2?length(anchor-transformPivot):0)+8*std::max(.6,primitive.style.strokeWidth);
+        for(double x:{primitive.bounds.min.x,primitive.bounds.max.x})
+            for(double y:{primitive.bounds.min.y,primitive.bounds.max.y})
+                sweepRadius=std::max(sweepRadius,length(Vec2(x,y)-center)+margin);
     }
+    Vec2 extent(sweepRadius,sweepRadius);rotationSweepBounds=Box(transformPivot-extent,transformPivot+extent);
 #endif
     SetFocus(canvas);transformDragging=true;SetCapture(canvas);updateCanvasCursor();return true;
 }
@@ -232,7 +241,7 @@ void App::updateSelectionTransform(Vec2 pixel,uint32_t modifiers){
         double sx=factor,sy=factor;if(graphicOnly){if(transformHandle==1||transformHandle==6)sx=1;else if(transformHandle==3||transformHandle==4)sy=1;}
         transformMatrix=selection::Affine2::scaling(transformPivot,sx,sy);
     }
-    ++transformRevision;invalidate();
+    ++transformRevision;InvalidateRect(canvas,nullptr,FALSE);
 }
 void App::finishSelectionTransform(Vec2 pixel,uint32_t modifiers){
     if(perspectiveDragging){finishStructurePerspective(pixel,modifiers);return;}

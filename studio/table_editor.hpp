@@ -8,7 +8,12 @@ struct StudioTableEditor {
     bool valid()const{r62::graphics::TableData d;return data(&d);}
     void bounds(uint32_t& top,uint32_t& left,uint32_t& bottom,uint32_t& right)const{top=std::min(r0,r1);left=std::min(c0,c1);bottom=std::max(r0,r1);right=std::max(c0,c1);}
     void refresh(){r62::graphics::TableData d;if(!data(&d)){if(IsWindow(hwnd))ShowWindow(hwnd,SW_HIDE);return;}r0=std::min(r0,d.grid.rows()-1);r1=std::min(r1,d.grid.rows()-1);c0=std::min(c0,d.grid.columns()-1);c1=std::min(c1,d.grid.columns()-1);
-        if(IsWindow(hwnd)){loading=true;std::string text;r62::graphics::cellText(session->doc,table,r1,c1,&text,nullptr);studio_i18n::setWindowText(edit,W(text).c_str());loading=false;
+        if(IsWindow(hwnd)){loading=true;
+            bool linked=session->doc.extensions({ObjectKind::Table,table}).findValue("studio.chargeTable")!=nullptr;
+            bool editable=!linked||(r1>0&&(c1==0||c1==3||(r1==1&&c1==4)));
+            SendMessageW(edit,EM_SETREADONLY,!editable,0);
+            for(HWND button:{addRowBtn,delRowBtn,addColBtn,delColBtn})EnableWindow(button,!linked);
+            std::string text;r62::graphics::cellText(session->doc,table,r1,c1,&text,nullptr);studio_i18n::setWindowText(edit,W(text).c_str());loading=false;
             std::wstring title=L"表格编辑 · "+std::to_wstring(d.grid.rows())+L" 行 × "+std::to_wstring(d.grid.columns())+L" 列";studio_i18n::setWindowText(hwnd,title.c_str());
             studio_i18n::setWindowText(GetDlgItem(hwnd,5),(L"单元格 "+std::to_wstring(r1+1)+L" 行 "+std::to_wstring(c1+1)+L" 列 · 拖动选择范围，Ctrl+V 粘贴多行多列，Ctrl+Enter 应用文字").c_str());InvalidateRect(grid,nullptr,FALSE);}
         if(changed)changed();

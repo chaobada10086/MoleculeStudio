@@ -309,6 +309,15 @@ struct StudioSettingsWindow {
         for(int col=1;col<3;++col){auto name=studio_i18n::tr(col==1?L"缩写":L"来源");LVCOLUMNW c={};c.mask=LVCF_TEXT;c.pszText=&name[0];studio_i18n::sendDlgItemMessage(hwnd,961,LVM_SETCOLUMNW,col,(LPARAM)&c);}
         studio_i18n::sendDlgItemMessage(hwnd,968,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索缩写、别名或公式（如 SO4）…").c_str());
         studio_i18n::sendDlgItemMessage(hwnd,971,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"缩写名称，例如 Ns").c_str());
+        // The indented captions are composed after translation. Refresh the
+        // labels in place so switching languages preserves unsaved checkboxes.
+        auto menuList=GetDlgItem(hwnd,kMenuList);
+        for(size_t i=0;menuList&&i<menuRows.size();++i){
+            if(!menuRows[i])showPopupMode(menuList,int(i));
+            auto caption=menuCaption(int(i));
+            LVITEMW item={};item.pszText=const_cast<wchar_t*>(caption.c_str());
+            ::SendMessageW(menuList,LVM_SETITEMTEXTW,i,(LPARAM)&item);
+        }
         if(completionReady)fillCompletion();filterShortcuts();
         if(!statusSource.empty())studio_i18n::setDlgItemText(hwnd,802,studio_i18n::tr(statusSource).c_str());
         SendDlgItemMessageW(hwnd,kShortcutSearch,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索快捷键").c_str());RedrawWindow(hwnd,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);loading=previousLoading;
@@ -429,26 +438,190 @@ struct StudioSettingsWindow {
         filterShortcuts();set(802,customgroups::readError().empty()?L"更改选项后点击“保存设置”":W(customgroups::readError()));loading=false;
     }
     static const wchar_t* storeUrl(){return L"https://apps.microsoft.com/detail/9nc68npqh23x";}
-    std::vector<bool> savedMenuChoices;
-    void fillMenuChoices(){
+    std::vector<const contextmenu::Option*> menuRows;
+    std::map<int,std::wstring> menuHeaders;
+    std::map<const contextmenu::Option*,bool> menuDraft;
+    std::set<std::wstring> expandedCategories;
+    std::map<std::wstring,bool> popupFoldDraft;
+    bool changingMenu=false;
+    std::wstring menuCaption(int i)const{
+        if(auto row=menuRows[i])return L"      "+studio_i18n::tr(row->caption);
+        const auto& name=menuHeaders.at(i);
+        return std::wstring(expandedCategories.count(name)?L"▾  ":L"▸  ")+studio_i18n::tr(name);
+    }
+    void showPopupMode(HWND list,int header){
+        auto mode=popupFoldDraft.at(menuHeaders.at(header))
+            ?studio_i18n::tr(L"子菜单"):studio_i18n::tr(L"平铺");
+        LVITEMW cell={};cell.iSubItem=2;cell.pszText=&mode[0];SendMessageW(list,LVM_SETITEMTEXTW,header,(LPARAM)&cell);
+    }
+    void togglePopupMode(HWND list,int header){
+        auto& folded=popupFoldDraft.at(menuHeaders.at(header));folded=!folded;showPopupMode(list,header);
+    }
+    void menuSummary(HWND list,int header){
+        const auto& category=menuHeaders.at(header);int count=0,enabled=0;
+        for(const auto& entry:menuDraft)if(category==entry.first->category){++count;enabled+=entry.second;}
+        ListView_SetCheckState(list,header,enabled==count);
+        auto summary=std::to_wstring(enabled)+L" / "+std::to_wstring(count);
+        LVITEMW item={};item.iSubItem=1;item.pszText=const_cast<wchar_t*>(summary.c_str());SendMessageW(list,LVM_SETITEMTEXTW,header,(LPARAM)&item);
+    }
+    void renderMenuChoices(){
         auto list=GetDlgItem(hwnd,kMenuList);if(!list)return;
-        ListView_DeleteAllItems(list);savedMenuChoices.clear();int index=0;
-        for(const auto& row:contextmenu::options()){
-            LVITEMW item={};item.mask=LVIF_TEXT;item.iItem=index;item.pszText=const_cast<wchar_t*>(row.caption);
-            studio_i18n::sendMessage(list,LVM_INSERTITEMW,0,(LPARAM)&item);
-            item.iSubItem=1;item.pszText=const_cast<wchar_t*>(row.category);
-            studio_i18n::sendMessage(list,LVM_SETITEMTEXTW,index,(LPARAM)&item);
-            bool enabled=contextmenu::visible(row);savedMenuChoices.push_back(enabled);ListView_SetCheckState(list,index,enabled);
-            ++index;
+        bool visible=IsWindowVisible(list)!=FALSE;changingMenu=true;if(visible)SendMessageW(list,WM_SETREDRAW,FALSE,0);ListView_DeleteAllItems(list);menuRows.clear();menuHeaders.clear();
+        std::vector<std::wstring> categories;
+        for(auto& row:contextmenu::options())if(menuDraft.count(&row)&&
+            std::find(categories.begin(),categories.end(),row.category)==categories.end())categories.push_back(row.category);
+        auto insert=[&](const contextmenu::Option* row){
+            int i=int(menuRows.size());menuRows.push_back(row);auto label=menuCaption(i);
+            LVITEMW item={};item.mask=LVIF_TEXT;item.iItem=i;item.pszText=&label[0];SendMessageW(list,LVM_INSERTITEMW,0,(LPARAM)&item);
+            return i;
+        };
+        for(const auto& category:categories){
+            int header=int(menuRows.size());menuHeaders[header]=category;insert(nullptr);menuSummary(list,header);showPopupMode(list,header);
+            if(expandedCategories.count(category))for(auto& row:contextmenu::options())if(category==row.category&&menuDraft.count(&row)){
+                int i=insert(&row);ListView_SetCheckState(list,i,menuDraft.at(&row));
+            }
         }
+        if(visible)SendMessageW(list,WM_SETREDRAW,TRUE,0);InvalidateRect(list,nullptr,TRUE);changingMenu=false;
+    }
+    void fillMenuChoices(){
+        menuDraft.clear();popupFoldDraft.clear();
+        for(auto& row:contextmenu::options())if(!(row.scope==contextmenu::Selection&&row.command==79)){
+            menuDraft[&row]=contextmenu::visible(row);
+            if(!popupFoldDraft.count(row.category))popupFoldDraft[row.category]=contextmenu::folded(row.category);
+        }
+        renderMenuChoices();
+    }
+    void foldMenuCategory(int header,bool expand){
+        auto found=menuHeaders.find(header);if(found==menuHeaders.end())return;
+        const auto name=found->second;if(bool(expandedCategories.count(name))==expand)return;
+        auto list=GetDlgItem(hwnd,kMenuList);RECT old={};ListView_GetItemRect(list,header,&old,LVIR_BOUNDS);
+        if(expand)expandedCategories.insert(name);else expandedCategories.erase(name);
+        renderMenuChoices();
+        // Rows before this header do not change when its own children fold.
+        RECT current={};ListView_GetItemRect(list,header,&current,LVIR_BOUNDS);
+        ListView_Scroll(list,0,current.top-old.top);
+        ListView_SetItemState(list,header,LVIS_FOCUSED|LVIS_SELECTED,LVIS_FOCUSED|LVIS_SELECTED);
+        ListView_EnsureVisible(list,header,FALSE);
+    }
+    // The native report list retains selection, keyboard navigation and accessible
+    // item text. Painting and pointer handling share the same button bounds.
+    static RECT menuModeBounds(HWND list,int index){
+        RECT cell={};ListView_GetSubItemRect(list,index,2,LVIR_BOUNDS,&cell);
+        auto dpi=GetDpiForWindow(list);InflateRect(&cell,-MulDiv(4,dpi,96),0);
+        int height=MulDiv(24,dpi,96);cell.top+=(cell.bottom-cell.top-height)/2;cell.bottom=cell.top+height;
+        return cell;
+    }
+    LRESULT drawMenuRow(NMLVCUSTOMDRAW* draw){
+        auto& cd=draw->nmcd;
+        if(cd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYITEMDRAW;
+        if(cd.dwDrawStage!=CDDS_ITEMPREPAINT||cd.dwItemSpec>=menuRows.size())return CDRF_DODEFAULT;
+        HWND list=cd.hdr.hwndFrom;int i=int(cd.dwItemSpec);
+        RECT row={},countCell={};
+        ListView_GetItemRect(list,i,&row,LVIR_BOUNDS);ListView_GetSubItemRect(list,i,1,LVIR_BOUNDS,&countCell);
+        auto mode=menuModeBounds(list,i);
+        bool group=menuRows[i]==nullptr,selected=ListView_GetItemState(list,i,LVIS_SELECTED)!=0;
+        auto& palette=studio_ui::skinColors();
+        Graphics g(cd.hdc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        float dpi=GetDpiForWindow(list)/96.f;
+        g.ScaleTransform(dpi,dpi);
+        float x=row.left/dpi,y=row.top/dpi,w=(row.right-row.left)/dpi,height=(row.bottom-row.top)/dpi,cy=y+height*.5f;
+        SolidBrush bg(selected?palette.hover:group?Color(Color::White):palette.soft);
+        g.FillRectangle(&bg,x,y,w,height);
+        if(group){Pen rule(palette.border,1/dpi);g.DrawLine(&rule,x,y+height-1/dpi,x+w,y+height-1/dpi);}
+        wchar_t count[40]={};
+        LVITEMW summary={};summary.iSubItem=1;summary.pszText=count;summary.cchTextMax=40;
+        SendMessageW(list,LVM_GETITEMTEXTW,i,(LPARAM)&summary);
+        bool checked=ListView_GetCheckState(list,i)!=FALSE,partial=group&&!checked&&_wtoi(count)>0;
+        float bx=x+(group?7:32);
+        studio_ui::round(g,RectF(bx,cy-7,14,14),3,checked||partial?palette.accent:studio_ui::muted());
+        if(!checked&&!partial)studio_ui::round(g,RectF(bx+1.3f,cy-5.7f,11.4f,11.4f),2,Color::White);
+        else{
+            Pen mark(Color::White,1.6f);mark.SetLineJoin(LineJoinRound);mark.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
+            if(partial)g.DrawLine(&mark,bx+3.5f,cy,bx+10.5f,cy);
+            else{PointF tick[]={{bx+3.2f,cy},{bx+6,cy+2.6f},{bx+10.7f,cy-3}};g.DrawLines(&mark,tick,3);}
+        }
+        if(group){
+            float cx=x+35;
+            PointF collapsed[]={{cx-1.8f,cy-3.2f},{cx+1.6f,cy},{cx-1.8f,cy+3.2f}};
+            PointF expanded[]={{cx-3.2f,cy-1.6f},{cx,cy+1.6f},{cx+3.2f,cy-1.6f}};
+            Pen arrow(studio_ui::muted(),1.4f);arrow.SetLineJoin(LineJoinRound);
+            g.DrawLines(&arrow,expandedCategories.count(menuHeaders.at(i))?expanded:collapsed,3);
+        }
+        float labelX=x+(group?48:55);
+        studio_ui::label(g,group?menuHeaders.at(i):menuRows[i]->caption,RectF(labelX,y,countCell.left/dpi-labelX-3,height),13,studio_ui::ink(),group);
+        if(group){
+            studio_ui::label(g,count,RectF(countCell.left/dpi,y,(countCell.right-countCell.left)/dpi,height),12,studio_ui::muted(),false,true,true);
+            RectF track(mode.left/dpi,mode.top/dpi,(mode.right-mode.left)/dpi,(mode.bottom-mode.top)/dpi);
+            studio_ui::round(g,track,6,palette.tab);
+            bool folded=popupFoldDraft.at(menuHeaders.at(i));
+            for(int side=0;side<2;++side){
+                bool active=bool(side)==folded;
+                RectF segment(track.X+side*track.Width*.5f+2,track.Y+2,track.Width*.5f-4,track.Height-4);
+                if(active)studio_ui::round(g,segment,4,Color::White);
+                studio_ui::label(g,side?L"子菜单":L"平铺",segment,11.5f,active?palette.strong:studio_ui::muted(),active,true);
+            }
+        }
+        if(selected&&GetFocus()==list){
+            SolidBrush bar(palette.accent);g.FillRectangle(&bar,x,y+5,2.f,height-10);
+        }
+        return CDRF_SKIPDEFAULT;
+    }
+    static LRESULT CALLBACK menuListProc(HWND list,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data){
+        auto self=reinterpret_cast<StudioSettingsWindow*>(data);
+        if(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK){
+            LVHITTESTINFO hit={};hit.pt.x=GET_X_LPARAM(l);hit.pt.y=GET_Y_LPARAM(l);
+            int index=ListView_SubItemHitTest(list,&hit);auto header=self->menuHeaders.find(index);
+            if(index>=0&&size_t(index)<self->menuRows.size()&&hit.iSubItem==0){
+                RECT bounds={};ListView_GetItemRect(list,index,&bounds,LVIR_BOUNDS);
+                UINT dpi=GetDpiForWindow(list);bool group=header!=self->menuHeaders.end();
+                int left=bounds.left+MulDiv(group?0:25,dpi,96);
+                if(hit.pt.x>=left&&hit.pt.x<left+MulDiv(28,dpi,96)){
+                    if(msg==WM_LBUTTONDOWN){
+                        SetFocus(list);ListView_SetItemState(list,index,LVIS_FOCUSED|LVIS_SELECTED,LVIS_FOCUSED|LVIS_SELECTED);
+                        ListView_SetCheckState(list,index,!ListView_GetCheckState(list,index));
+                    }
+                    return 0;
+                }
+                // The report list's original checkbox is still at the far left.
+                if(!group&&hit.pt.x<left)return 0;
+            }
+            if(header!=self->menuHeaders.end()&&hit.iSubItem==2){
+                auto buttons=menuModeBounds(list,index);if(!PtInRect(&buttons,hit.pt))return 0;
+                if(msg==WM_LBUTTONDOWN){
+                    SetFocus(list);ListView_SetItemState(list,index,LVIS_FOCUSED|LVIS_SELECTED,LVIS_FOCUSED|LVIS_SELECTED);
+                    self->popupFoldDraft.at(header->second)=hit.pt.x>=(buttons.left+buttons.right)/2;
+                    self->showPopupMode(list,index);
+                }
+                return 0;
+            }
+            RECT label={};
+            // Full-row selection can report all item flags even over the label.
+            // The checkbox occupies the space before the native label bounds.
+            if(header!=self->menuHeaders.end()&&hit.iSubItem==0&&ListView_GetItemRect(list,index,&label,LVIR_LABEL)&&hit.pt.x>=label.left){
+                if(msg==WM_LBUTTONDOWN){SetFocus(list);self->foldMenuCategory(index,!self->expandedCategories.count(header->second));}
+                return 0;
+            }
+        }
+        if(msg==WM_NCDESTROY)RemoveWindowSubclass(list,menuListProc,id);
+        return DefSubclassProc(list,msg,w,l);
+    }
+    void changeMenuChoice(NMLISTVIEW* evt){
+        if(changingMenu||evt->iItem<0||size_t(evt->iItem)>=menuRows.size()||
+           !((evt->uOldState^evt->uNewState)&LVIS_STATEIMAGEMASK))return;
+        changingMenu=true;auto list=evt->hdr.hwndFrom;int i=evt->iItem;
+        bool on=ListView_GetCheckState(list,i)!=FALSE;
+        if(auto row=menuRows[i]){
+            menuDraft[row]=on;while(i>0&&menuRows[i])--i;
+        }else{
+            const auto& category=menuHeaders.at(i);
+            for(auto& entry:menuDraft)if(category==entry.first->category)entry.second=on;
+            for(int j=i+1;j<int(menuRows.size())&&menuRows[j];++j)ListView_SetCheckState(list,j,on);
+        }
+        menuSummary(list,i);changingMenu=false;
     }
     void saveMenuChoices(){
-        auto list=GetDlgItem(hwnd,kMenuList);
-        if(!list)return;
-        for(size_t i=0;i<contextmenu::options().size();++i){
-            const auto& row=contextmenu::options()[i];bool enabled=ListView_GetCheckState(list,i)!=FALSE;
-            if(enabled!=savedMenuChoices.at(i)){recovery::put(row.key,enabled);savedMenuChoices[i]=enabled;}
-        }
+        for(auto& entry:menuDraft)if(entry.second!=contextmenu::visible(*entry.first))recovery::put(entry.first->key,entry.second);
+        for(auto& entry:popupFoldDraft)if(entry.second!=contextmenu::folded(entry.first))recovery::put(contextmenu::foldKey(entry.first),entry.second);
     }
     void filterShortcuts(){
         if(!shortcutSummary)return;
@@ -576,7 +749,9 @@ struct StudioSettingsWindow {
         move(981,x,px(388),content,px(32));
         move(kMenuList,x,px(103),content,std::max(px(160),h-px(205)));
         auto menuList=GetDlgItem(hwnd,kMenuList);
-        if(menuList){ListView_SetColumnWidth(menuList,0,std::max(px(150),(content-px(20))*2/3));ListView_SetColumnWidth(menuList,1,std::max(px(72),(content-px(20))/3));}
+        if(menuList){int available=content-px(20);int countWidth=px(70),modeWidth=px(146);
+            ListView_SetColumnWidth(menuList,0,std::max(px(150),available-countWidth-modeWidth));
+            ListView_SetColumnWidth(menuList,1,countWidth);ListView_SetColumnWidth(menuList,2,modeWidth);}
         move(kPresetButton,x,px(490),px(140),px(34));
         move(kShortcutSearch,x,px(143),content-px(164),px(35));
         int order[]={0,1,2,3,kContext,5,kRecovery,kSkin,7,8};for(int i=0;i<10;i++)move(810+order[i],px(16),px(85+i*42),px(146),px(40));
@@ -662,6 +837,17 @@ struct StudioSettingsWindow {
         switch(m){case WM_SIZE:self->layout();RedrawWindow(h,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)l;UINT dpi=GetDpiForWindow(h);p->ptMinTrackSize={MulDiv(740,dpi,96),MulDiv(660,dpi,96)};return 0;}
         case WM_DPICHANGED:{auto r=(RECT*)l;SetWindowPos(h,0,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER);self->updateFont();self->layout();return 0;}
         case WM_NOTIFY:{auto navInfo=reinterpret_cast<NMHDR*>(l);
+            if(navInfo&&navInfo->idFrom==kMenuList&&navInfo->code==NM_CUSTOMDRAW)
+                return self->drawMenuRow(reinterpret_cast<NMLVCUSTOMDRAW*>(l));
+            if(navInfo&&navInfo->idFrom==kMenuList&&navInfo->code==LVN_KEYDOWN){
+                auto key=reinterpret_cast<NMLVKEYDOWN*>(l)->wVKey;
+                int i=ListView_GetNextItem(navInfo->hwndFrom,-1,LVNI_FOCUSED);auto header=self->menuHeaders.find(i);
+                if(header!=self->menuHeaders.end()&&key==VK_F2){self->togglePopupMode(navInfo->hwndFrom,i);return 0;}
+                if(header!=self->menuHeaders.end()&&(key==VK_LEFT||key==VK_RIGHT||key==VK_RETURN)){
+                    self->foldMenuCategory(i,key==VK_RIGHT||(key==VK_RETURN&&!self->expandedCategories.count(header->second)));return 0;
+                }
+            }
+            if(navInfo&&navInfo->idFrom==kMenuList&&navInfo->code==LVN_ITEMCHANGED){self->changeMenuChoice(reinterpret_cast<NMLISTVIEW*>(l));return 0;}
             if(navInfo&&navInfo->hwndFrom==self->navTips&&navInfo->code==TTN_GETDISPINFOW){
                 auto tip=reinterpret_cast<NMTTDISPINFOW*>(l);
                 self->navTipText=self->text(GetDlgCtrlID(reinterpret_cast<HWND>(tip->hdr.idFrom)));
@@ -796,6 +982,11 @@ struct StudioSettingsWindow {
         clearCompletionFonts();auto old=font;font=next;
         for(auto control=GetWindow(hwnd,GW_CHILD);control;control=GetWindow(control,GW_HWNDNEXT))
             studio_i18n::sendMessage(control,WM_SETFONT,(WPARAM)font,TRUE);
+        if(auto list=GetDlgItem(hwnd,kMenuList)){
+            // The list owns the current image list. Its height sets the report row pitch.
+            auto spacer=ImageList_Create(1,MulDiv(29,GetDpiForWindow(list),96),ILC_COLOR32,0,1);
+            if(spacer){auto previous=ListView_SetImageList(list,spacer,LVSIL_SMALL);if(previous)ImageList_Destroy(previous);}
+        }
         if(old)DeleteObject(old);
     }
     void show(HWND parent,int initial=0,bool showGroups=false){owner=parent;groupsOnly=showGroups;if(!IsWindow(hwnd)){
@@ -845,11 +1036,12 @@ struct StudioSettingsWindow {
         button(L"github.com/chaobada10086/MoleculeStudio",984);
         edit(L"",kShortcutSearch);
         {
-            auto list=child(WC_LISTVIEWW,L"",kMenuList,WS_TABSTOP|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_BORDER);
+            auto list=child(WC_LISTVIEWW,L"",kMenuList,WS_TABSTOP|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|LVS_NOSORTHEADER);
+            SetWindowSubclass(list,menuListProc,kMenuList,reinterpret_cast<DWORD_PTR>(this));
             ListView_SetExtendedListViewStyle(list,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
-            const wchar_t* columns[]={L"命令",L"作用范围"};
-            for(int i=0;i<2;++i){
-                LVCOLUMNW column={};column.mask=LVCF_TEXT|LVCF_WIDTH;column.cx=i?140:320;column.pszText=const_cast<wchar_t*>(columns[i]);
+            const wchar_t* columns[]={L"分类与命令",L"已启用",L"右键菜单样式"};
+            for(int i=0;i<3;++i){
+                LVCOLUMNW column={};column.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;column.fmt=i?LVCFMT_CENTER:LVCFMT_LEFT;column.cx=i?140:320;column.pszText=const_cast<wchar_t*>(columns[i]);
                 studio_i18n::sendMessage(list,LVM_INSERTCOLUMNW,i,(LPARAM)&column);
             }
         }

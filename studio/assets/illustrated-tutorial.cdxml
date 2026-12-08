@@ -1283,7 +1283,7 @@
       <s font="4" size="13" face="1" color="4">恢复其中一份</s>
     </t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11" face="0" color="4">点“打开自动保存文件夹”，按日期时间选 .r62doc，在软件中打开。核对内容后</s>
+      <s font="4" size="11" face="0" color="4">点“打开自动保存文件夹”，按日期时间选 .molstudio，在软件中打开。核对内容后</s>
     </t>
     <t id="665" p="487.00 6564.00" Justification="Left" color="4">
       <s font="4" size="11" face="0" color="4">另存为新的 .molstudio 或 .cdxml。</s>

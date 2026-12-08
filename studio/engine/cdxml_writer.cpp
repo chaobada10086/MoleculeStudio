@@ -888,7 +888,7 @@ bool emitPreservedIfUnchanged(Writer& writer, const ObjectRef& ref,
     if(writer.document.extensions(ref).findValue("studio.text.rotation.edited"))return regenerate();
     if (!bytes || bytes->empty()) return false;
     if (!objectUnchanged(writer.document, ref, currentSignature)) return regenerate();
-    const auto& appearance=writer.document.extensions(ref);if(appearance.findValue("pst.attr.MoleculeStudioLocked")||bytes->find("MoleculeStudioLocked")!=std::string::npos||appearance.findValue("studio.color.override")||appearance.findValue("studio.text.colors.edited")||appearance.findValue("studio.graphics.width")){tinyxml2::XMLDocument raw;if(raw.Parse(bytes->c_str())==tinyxml2::XML_SUCCESS&&raw.RootElement()&&raw.RootElement()->Attribute("id"))writer.fileId[ref]=raw.RootElement()->IntAttribute("id");}
+    const auto& appearance=writer.document.extensions(ref);if(appearance.findValue("pst.attr.MoleculeStudioChargeAnchor")||appearance.findValue("pst.attr.MoleculeStudioLocked")||bytes->find("MoleculeStudioLocked")!=std::string::npos||appearance.findValue("studio.color.override")||appearance.findValue("studio.text.colors.edited")||appearance.findValue("studio.graphics.width")){tinyxml2::XMLDocument raw;if(raw.Parse(bytes->c_str())==tinyxml2::XML_SUCCESS&&raw.RootElement()&&raw.RootElement()->Attribute("id"))writer.fileId[ref]=raw.RootElement()->IntAttribute("id");}
     writer.out << *bytes;
     if (writer.fidelity) ++writer.fidelity->objectsFromSource;
     return true;
@@ -1247,6 +1247,7 @@ Error writeDocument(Writer& writer) {
             const auto lines=graphics::tableSegments(document,ref.id,data);
             for(auto& cell:data.cells)if(cell.kind==graphics::CellKind::Text){auto text=document.texts().alive(cell.text);if(!text)return fail("table text is missing",ErrorCode::NotFound);cell.text=writer.objectId(ObjectRef(ObjectKind::Text,text->id),text->sourceId);}
             out<<"<group";attributeInteger(out,"id",writer.objectId(ref,document.tables().get(ref.id)->sourceId));
+            if(auto links=document.extensions(ref).findValue("studio.chargeTable"))attribute(out,"MoleculeStudioChargeTable",*links);
             attribute(out,"MoleculeStudioTable",graphics::encodeTableParams(data));attribute(out,"MoleculeStudioStyle",graphics::tableStyle(document,ref.id));
             std::ostringstream box;box.precision(17);box<<data.grid.frame.min.x<<" "<<data.grid.frame.min.y<<" "<<data.grid.frame.max.x<<" "<<data.grid.frame.max.y;attribute(out,"BoundingBox",box.str());out<<">";
             for(const auto& line:lines){out<<"<graphic";attributeInteger(out,"id",writer.reserveFileId());attribute(out,"GraphicType",std::string("Line"));
@@ -1438,7 +1439,7 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
     bool needed=false;
     for(const auto& entry:objects){const auto& bag=writer.document.extensions(entry.first);
         if(bag.findValue("user.t13.query.atommap")||bag.findValue("user.t13.query.freesite")||bag.findValue(templates_queries::kKeyAltGroupDef)||bag.findValue(templates_queries::kKeyStereoFlagData))needed=true;
-        if(bag.findValue("pst.attr.MoleculeStudioLocked")||bag.findValue("studio.gradient")||entry.first.kind==ObjectKind::Path||experimental::isFigureObject(writer.document,entry.first)||bag.findValue("studio.color.override")||bag.findValue("studio.color")||bag.findValue("studio.text.colors")||bag.findValue("studio.graphics.width"))needed=true;
+        if(bag.findValue("pst.attr.MoleculeStudioChargeAnchor")||bag.findValue("pst.attr.MoleculeStudioLocked")||bag.findValue("studio.gradient")||entry.first.kind==ObjectKind::Path||experimental::isFigureObject(writer.document,entry.first)||bag.findValue("studio.color.override")||bag.findValue("studio.color")||bag.findValue("studio.text.colors")||bag.findValue("studio.graphics.width"))needed=true;
         if(auto tags=bag.findValue("studio.atom.tags"))if(tags->find("MoleculeStudio.NMR.")!=std::string::npos)needed=true;
     }
     if(!needed && source.find("MoleculeStudioLocked")==std::string::npos)return source;
@@ -1480,6 +1481,7 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
     };colorFigures(root);
     for(const auto& entry:objects){auto found=nodes.find(entry.second);if(found==nodes.end())continue;auto e=found->second;auto ref=entry.first;const auto& bag=writer.document.extensions(ref);
         if(bag.findValue("pst.attr.MoleculeStudioLocked"))e->SetAttribute("MoleculeStudioLocked","yes");else e->DeleteAttribute("MoleculeStudioLocked");
+        if(auto v=bag.findValue("pst.attr.MoleculeStudioChargeAnchor"))e->SetAttribute("MoleculeStudioChargeAnchor",v->c_str());
         if(ref.kind==ObjectKind::Atom){
             if(auto v=bag.findValue("user.t13.query.atommap"))e->SetAttribute("MoleculeStudioAtomMap",v->c_str());
             if(auto v=bag.findValue("user.t13.query.freesite"))e->SetAttribute("MoleculeStudioFreeSites",v->c_str());

@@ -148,19 +148,15 @@ core::Error RingTool::resolve(core::ToolHost& host, const core::PointerState& po
     policy_.angleStepDegrees = host.angleStepDegrees();
     policy_.rotationGiven = false;
 
-    // Alt on a RING placement releases the fixed-angle constraint by letting
-    // the caller supply a rotation derived from the drag. GUIDE proves Alt
-    // releases the constraints for a bond drag; applying the same release to a
-    // ring rotation is OUR extension and is recorded as such in RESULTS.md.
-    const bool alt = (pointer.modifiers & core::kModAlt) != 0u;
-    if (alt && policy_.anchorAtom != core::kInvalidObjectId) {
-        const core::AtomRecord* a = doc.atoms().alive(policy_.anchorAtom);
-        if (a) {
-            policy_.rotationDeg = core::angleOf(pointer.position - a->position);
-            policy_.rotationGiven = true;
-        }
+    const auto drag = pointer.position - pointer_;
+    if (core::length(drag) >= host.view().deviceRadiusToDocument(4*host.view().dpiScale) &&
+        policy_.anchorAtom != core::kInvalidObjectId && policy_.anchorBond == core::kInvalidObjectId) {
+        // Vertex zero points out from the centre; drag towards the centre.
+        policy_.rotationDeg = core::angleOf(pointer.position-doc.atoms().get(policy_.anchorAtom)->position)+180.;
+        policy_.rotationGiven = true;
     }
-
+    if(policy_.anchorBond!=core::kInvalidObjectId&&policy_.anchorBond2==core::kInvalidObjectId&&
+       core::length(drag)>=host.view().deviceRadiusToDocument(4*host.view().dpiScale))policy_.rotationGiven=true;
     // The pointer direction, used as the fallback for the no-neighbour case.
     if (policy_.anchorAtom != core::kInvalidObjectId) {
         const core::AtomRecord* a = doc.atoms().alive(policy_.anchorAtom);
@@ -176,7 +172,11 @@ core::Error RingTool::resolve(core::ToolHost& host, const core::PointerState& po
         }
     }
 
-    const RingRequest request = ringRequestFor(doc, preset_, pointer.position, policy_);
+    const bool freeDrag = policy_.anchorAtom == core::kInvalidObjectId &&
+        policy_.anchorBond == core::kInvalidObjectId &&
+        core::length(drag) >= host.view().deviceRadiusToDocument(4*host.view().dpiScale);
+    if(freeDrag){policy_.rotationDeg=core::angleOf(drag);policy_.rotationGiven=true;}
+    const RingRequest request = ringRequestFor(doc, preset_, freeDrag?pointer_:pointer.position, policy_);
     ++perf_.placementsResolved;
     return resolveRingPlacement(doc, request, &placement_);
 }
@@ -217,7 +217,6 @@ core::CommandResult RingTool::updateGesture(core::ToolHost& host,
                                             const core::PointerState& pointer,
                                             core::HitContext& hits) {
     if (!pressed_) return core::CommandResult::noChange();
-    pointer_ = pointer.position;
     // Hold the anchor captured at PointerDown. Only a gesture that STARTED on
     // empty canvas keeps looking, so a user who pressed on blank space and then
     // dragged onto an atom still gets a grow/fuse.
@@ -270,7 +269,6 @@ core::CommandResult RingTool::endGesture(core::ToolHost& host,
                                          core::HitContext& hits) {
     if (!pressed_) return core::CommandResult::noChange();
     pressed_ = false;
-    pointer_ = pointer.position;
     if (anchorCaptured_) {
         policy_.anchorAtom = anchorAtom_;
         policy_.anchorBond = anchorBond_;

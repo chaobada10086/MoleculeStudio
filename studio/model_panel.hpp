@@ -263,8 +263,8 @@ struct ModelPanel {
     struct ModelFormat{const wchar_t* label;const wchar_t* suffix;const wchar_t* pattern;const char* writer;};
     static const std::vector<ModelFormat>& modelFormats(){
         static const std::vector<ModelFormat> list={
-            {L"3D SDF (*.sdf; *.sd)",L"sdf",L"*.sdf;*.sd","sdf"},
             {L"Tripos MOL2 (*.mol2)",L"mol2",L"*.mol2","mol2"},
+            {L"3D SDF (*.sdf; *.sd)",L"sdf",L"*.sdf;*.sd","sdf"},
             {L"MDL MOL (*.mol; *.mdl)",L"mol",L"*.mol;*.mdl","mol"},
             {L"MDL V3000 (*.mol; *.v3k)",L"mol",L"*.mol;*.v3k","v3000"},
             {L"PDB (*.pdb; *.ent)",L"pdb",L"*.pdb;*.ent","pdb"},
@@ -314,13 +314,16 @@ struct ModelPanel {
         auto& formats=modelFormats();
         if(!saveAs&&!savedModelPath.empty())return writeModel(savedModelPath,formats[savedFormat]);
         wchar_t path[32768]={};
-        if(!savedModelPath.empty())wcsncpy(path,savedModelPath.c_str(),32767);
+        if(!savedModelPath.empty()){
+            auto suggested=savedModelPath.substr(0,savedModelPath.find_last_of(L'.'))+L"."+formats.front().suffix;
+            if(suggested.size()<sizeof(path)/sizeof(*path))wcscpy(path,suggested.c_str());
+        }
         std::wstring filters;
         for(const auto& fmt:formats){filters+=fmt.label;filters.push_back(0);filters+=fmt.pattern;filters.push_back(0);}
         filters.push_back(0);
         OPENFILENAMEW of={};of.lStructSize=sizeof(of);of.hwndOwner=hwnd;
-        of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=filters.c_str();of.nFilterIndex=DWORD(savedFormat+1);
-        of.lpstrDefExt=formats[savedFormat].suffix;of.lpfnHook=modelSaveHook;
+        of.lpstrFile=path;of.nMaxFile=32768;of.lpstrFilter=filters.c_str();of.nFilterIndex=1;
+        of.lpstrDefExt=formats.front().suffix;of.lpfnHook=modelSaveHook;
         of.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
         if(!studio_i18n::saveFileName(&of))return false;
         std::wstring dest=path;auto dot=dest.find_last_of(L'.'),slash=dest.find_last_of(L"\\/");

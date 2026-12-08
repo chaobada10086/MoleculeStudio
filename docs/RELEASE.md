@@ -53,3 +53,15 @@ python tools/split_ai_package.py --source MoleculeStudio-0.95-20261107-canvas-fi
 安装器窗口按工作区自适应，内容可滚动、底部操作栏固定；发布前用
 `MoleculeStudio-OnlineSetup.exe --preview out\preview-1024x600.png 1024x600 select`
 与 `--small-screen-test` 检查 1024×600 及 125%/150% 缩放布局。
+
+## Windows 崩溃定位
+
+用 `build.cmd` 构建 x64 发布主程序时，构建脚本在输出目录的 `symbols/<EXE 的 SHA-256>/` 中保存交付的 EXE、MinGW DWARF 行号符号和转储验证结果。把该目录随发布记录私下备份。同一版本号的不同构建请按哈希区分。构建会在独立的空进程中生成临时测试转储，验证解析出的函数和源码行，然后删除测试转储。
+
+取得真实故障的 Windows minidump 后，在仓库根目录运行：
+
+```powershell
+python studio/tools/resolve_dump.py <符号归档目录> <转储文件> --addr2line C:/tools/mingw64/bin/addr2line.exe
+```
+
+如果异常停在 Windows 系统 DLL，用调试器查看异常线程的调用栈，找到其中的 `MoleculeStudio.exe+偏移`，给同一命令加上 `--frame-rva 0x偏移`。归档用于开发者本地分析；商店详情中的 Unknown 是否可解析仍取决于后台收集的诊断资料。此流程不采集或上传用户转储。

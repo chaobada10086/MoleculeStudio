@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">Открыть папку автосохранения</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="8.21" face="0" color="4">Выберите файл .r62doc по времени и откройте в программе.</s>
+      <s font="4" size="8.21" face="0" color="4">Выберите файл .molstudio по времени и откройте в программе.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Сохраните как .molstudio или .cdxml.</s>
@@ -1853,7 +1853,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">восстановить копию</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Откройте папку AutoSave, выберите .r62doc по своему временному знаку и</s></t>
+      <s font="4" size="11.00" face="0" color="4">Откройте папку AutoSave, выберите .molstudio по своему временному знаку и</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">открывайте ее в приложении. Проверьте содержимое и сохраните его как</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">

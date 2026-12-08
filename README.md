@@ -7,11 +7,11 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.7.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.7.0/MoleculeStudio-1.1.7.0-win64.zip)（约 867 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
-| GitHub 下载器 | 希望选择安装目录、创建桌面快捷方式 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.7.0/MoleculeStudio-OnlineSetup.exe)。下载器获取同一份 ZIP，核对 SHA-256 后安装。 |
-| GitHub 离线安装包 | 希望一次下载后离线安装 | 运行 [1.1.7.0 离线安装包](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.7.0/MoleculeStudio-1.1.7.0-Setup-x64.exe)。 |
+| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.8.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.8.0/MoleculeStudio-1.1.8.0-win64.zip)（约 867 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 下载器 | 希望选择安装目录、创建桌面快捷方式 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.8.0/MoleculeStudio-OnlineSetup.exe)。下载器获取同一份 ZIP，核对 SHA-256 后安装。 |
+| GitHub 离线安装包 | 希望一次下载后离线安装 | 运行 [1.1.8.0 离线安装包](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.8.0/MoleculeStudio-1.1.8.0-Setup-x64.exe)。 |
 
-**从旧版升级**　打开已有的 1.1.0.0 在线下载器即可检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.7.0 发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.7.0)
+**从旧版升级**　打开已有的 1.1.0.0 在线下载器即可检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.8.0 发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.8.0)
 
 ## 1.1.0.0 更新亮点
 
@@ -50,7 +50,7 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 
 ### 自动保存与恢复
 
-在 **设置 → 自动保存** 中启用功能并保存设置。默认间隔为 10 分钟，有改动的文档会生成恢复副本。要找回某一版，点击“打开自动保存文件夹”，按时间选取 `.r62doc` 在软件中打开，核对后另存为 `.molstudio` 或 `.cdxml`。副本数量、总容量和保留天数均可调整。
+在 **设置 → 自动保存** 中启用功能并保存设置。默认间隔为 10 分钟，首次编辑后会先生成一份 `.molstudio` 草稿，后续按设置的间隔保存。异常退出后，可从启动界面的草稿列表恢复。要找回历史版本，点击“打开自动保存文件夹”，按时间选取文档。旧版 `.r62doc` 副本也可打开。副本数量、总容量和保留天数均可调整。
 
 ## AI 助手与外部 MCP
 

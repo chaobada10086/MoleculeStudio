@@ -267,6 +267,8 @@ def expand_display(source):
 def one_molecule(source, mime='text/xml', allow_disconnected=False, allow_queries=False, max_atoms=200, preserve_hydrogens=False):
     if mime == 'chemical/x-daylight-smiles':
         mols = [Chem.MolFromSmiles(source.strip())]
+    elif mime == 'chemical/x-inchi':
+        mols = [Chem.MolFromInchi(source.strip())]
     elif mime == 'chemical/x-helm':
         mols = [Chem.MolFromHELM(source.strip())]
     elif mime.startswith('chemical/x-mdl-molfile'):
@@ -1925,7 +1927,72 @@ def enumeration_drawing(source):
     return ET.tostring(root,encoding='unicode')
 
 
+def reaction_exchange(source, action):
+    from rdkit.Chem import rdChemReactions as reactions
+    if action.startswith('export-rxn'):
+        reaction = reactions.ChemicalReaction()
+        writers = (reaction.AddReactantTemplate, reaction.AddAgentTemplate, reaction.AddProductTemplate)
+        for component in ET.fromstring(source):
+            drawing = component.find('CDXML')
+            mol = one_molecule(ET.tostring(drawing, encoding='unicode'), preserve_hydrogens=True)
+            nodes = {int(n.get('id')): n for n in drawing.iter('n')}
+            for atom in mol.GetAtoms():
+                if atom.HasProp('_STUDIO_CDX_ID'):
+                    n = nodes.get(atom.GetIntProp('_STUDIO_CDX_ID'))
+                    if n is not None: atom.SetAtomMapNum(int(n.get('MoleculeStudioAtomMap') or n.get('AtomMap', '0')))
+            writers[int(component.get('role'))](mol)
+        if not reaction.GetNumReactantTemplates() or not reaction.GetNumProductTemplates():
+            raise ValueError('请同时选中反应物、反应箭头和产物')
+        writer = reactions.ReactionToV3KRxnBlock if action.endswith('3000') else reactions.ReactionToRxnBlock
+        return writer(reaction, separateAgents=True)
+    reaction = reactions.ReactionFromRxnBlock(source, sanitize=False, removeHs=False)
+    if reaction is None or not reaction.GetNumReactantTemplates() or not reaction.GetNumProductTemplates():
+        raise ValueError('RXN 文件缺少反应物或产物')
+    root = ET.Element('CDXML', BondLength='30')
+    page = ET.SubElement(root,'page',id='1')
+    next_id = 2
+    def components(mols, x, y):
+        nonlocal next_id
+        for mol in mols:
+            maps = [a.GetAtomMapNum() for a in mol.GetAtoms()]
+            for atom in mol.GetAtoms(): atom.SetAtomMapNum(0)
+            Chem.SanitizeMol(mol)
+            conf = mol.GetConformer() if mol.GetNumConformers() else None
+            has_drawing = conf is not None and not conf.Is3D() and any(
+                (conf.GetAtomPosition(b.GetBeginAtomIdx()) -
+                 conf.GetAtomPosition(b.GetEndAtomIdx())).Length() > 1e-6 for b in mol.GetBonds())
+            fragment = ET.fromstring(to_cdxml(mol, preserve_coordinates=has_drawing)).find('page/fragment')
+            nodes = list(fragment.iter('n'))
+            positions = [list(map(float,n.get('p').split())) for n in nodes]
+            left = min(p[0] for p in positions)
+            top = (min(p[1] for p in positions)+max(p[1] for p in positions))/2
+            ids = {}
+            for obj in fragment.iter():
+                if 'id' in obj.attrib:
+                    ids[obj.get('id')]=str(next_id);obj.set('id',str(next_id));next_id+=1
+            for node,pos,mapping in zip(nodes,positions,maps):
+                node.set('p',f'{x+pos[0]-left:.6f} {y+pos[1]-top:.6f}')
+                if mapping: node.set('MoleculeStudioAtomMap',str(mapping))
+            for bond in fragment.iter('b'):
+                for side in ('B','E'):bond.set(side,ids[bond.get(side)])
+            page.append(fragment)
+            x += max(p[0] for p in positions)-left+65
+        return x
+    start = components(reaction.GetReactants(),0,0)-30
+    end = max(start+85, components(reaction.GetAgents(),start+10,-75)-35)
+    ET.SubElement(page,'arrow',id=str(next_id),Tail3D=f'{start} 0 0',Head3D=f'{end} 0 0',
+                  BoundingBox=f'{start} 0 {end} 0',ArrowheadHead='Full',ArrowheadType='Solid')
+    next_id += 1
+    components(reaction.GetProducts(),end+40,0)
+    return ET.tostring(root,encoding='unicode')
+
+
 def convert_molecule(mol, out_mime):
+    if out_mime in ('chemical/x-inchi', 'chemical/x-inchikey'):
+        identifier = Chem.MolToInchi(mol) if out_mime == 'chemical/x-inchi' else Chem.MolToInchiKey(mol)
+        if not identifier:
+            raise ValueError('当前结构无法生成 InChI 标识符')
+        return identifier
     if out_mime == 'chemical/x-daylight-smiles':
         return Chem.MolToSmiles(mol, isomericSmiles=True)
     if out_mime == 'chemical/x-helm':
@@ -1973,6 +2040,8 @@ def run(source, in_mime, out_mime, action):
         _,solvent,mhz,flags=action.split(';')
         analyte, _ = nmr_sample(source,in_mime)
         return spectrum(analyte, solvent,float(mhz),flags,predict_ml_nmr)
+    if action in ('export-rxn2000','export-rxn3000','import-rxn'):
+        return reaction_exchange(source, action)
     if action.startswith('import3d;'):
         return import_model(source,action.split(';')[1],';planar' in action)
     if action.startswith('export3d;'):

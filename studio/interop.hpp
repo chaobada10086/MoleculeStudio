@@ -20,6 +20,26 @@
 #include "clipboard_image.hpp"
 namespace studioio {
 using namespace r62; using namespace core;
+// Only endpoints orphaned by the erased bonds belong to this edit.
+inline std::vector<ObjectRef> eraserTargets(const Document& doc,std::vector<ObjectRef> targets){
+    std::set<ObjectId> bonds,ends;
+    auto includeBond=[&](ObjectId id){
+        if(auto b=doc.bonds().alive(id)){bonds.insert(id);ends.insert(b->beginAtom);ends.insert(b->endAtom);}
+    };
+    for(auto ref:targets){
+        if(ref.kind==ObjectKind::Bond)includeBond(ref.id);
+        else if(ref.kind==ObjectKind::Atom&&doc.atoms().alive(ref.id))
+            for(auto bond:doc.incidentBonds(ref.id))includeBond(bond);
+    }
+    for(auto id:ends){
+        const auto& incident=doc.incidentBonds(id);
+        if(std::all_of(incident.begin(),incident.end(),[&](ObjectId bond){return bonds.count(bond)!=0;})){
+            ObjectRef atom(ObjectKind::Atom,id);
+            if(std::find(targets.begin(),targets.end(),atom)==targets.end())targets.push_back(atom);
+        }
+    }
+    return targets;
+}
 struct Page {
     double width=595.2756,height=841.8898,x=-297.6378,y=-420.9449; int across=1,down=1;
     // A document without its own studio.page (a fresh document) follows the
@@ -203,7 +223,7 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         // re-emitted at their pre-paste coordinates on a later CDXML save.
         // A pasted copy gets fresh object ids, so a stored structure link would
         // point at unrelated objects; the copy starts unlinked instead.
-        for(auto& v:src.extensions(old).entries())if((v.key.compare(0,4,"pst.")!=0||v.key.find("pst.attr.MoleculeStudioCatalytic")==0||v.key.compare(0,30,"pst.attr.MoleculeStudioProject")==0||v.key=="pst.attr.MoleculeStudioRole"||v.key=="pst.attr.MoleculeStudioLonePairs"||
+        for(auto& v:src.extensions(old).entries())if((v.key.compare(0,4,"pst.")!=0||v.key.find("pst.attr.MoleculeStudioCatalytic")==0||v.key.compare(0,30,"pst.attr.MoleculeStudioProject")==0||v.key=="pst.attr.AtomMap"||v.key=="pst.attr.MoleculeStudioRole"||v.key=="pst.attr.MoleculeStudioLonePairs"||
             v.key=="pst.attr.MoleculeStudioRadicalPosition"||v.key=="pst.attr.MoleculeStudioChargePosition"||
             v.key=="pst.attr.MoleculeStudioLiteralLabel"||v.key=="pst.attr.MoleculeStudioLonePairColor"||v.key=="pst.attr.MoleculeStudioLonePairPositions"||
             v.key=="pst.attr.ShowPerspective"||v.key=="pst.attr.MoleculeStudioChargeCircle"||v.key=="pst.attr.BoldWidth"||v.key=="pst.attr.IgnoreWarnings"||v.key=="pst.attr.InterpretChemically"||v.key=="pst.attr.Visible"||v.key=="pst.attr.ElementList"||v.key=="pst.attr.MoleculeStudioCandidates"||v.key=="pst.attr.GenericNickname"||
@@ -269,6 +289,32 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         if(owners.size()!=1)continue;
         const auto found=map.find(owners.front());
         if(found!=map.end())dst.extensions(entry.second).set("studio.stereo.owner",namelink::encodeRefs({found->second}));
+    }
+    // Retarget a duplicated reaction table to the duplicated molecules. A table
+    // copied by itself remains a usable snapshot of the displayed quantities.
+    std::map<std::string,std::string> anchors;
+    for(const auto& entry:map)if(entry.first.kind==ObjectKind::Table){
+        auto old=src.extensions(entry.first).findValue("studio.chargeTable");if(!old)continue;
+        std::istringstream in(*old);std::ostringstream out;std::string key;bool linked=false;
+        while(in>>key){
+            auto cached=anchors.find(key);
+            if(cached==anchors.end()){
+                std::string fresh="-";
+                for(const auto& atom:map)if(atom.first.kind==ObjectKind::Atom||atom.first.kind==ObjectKind::Text){
+                    auto tag=src.extensions(atom.first).findValue("pst.attr.MoleculeStudioChargeAnchor");
+                    if(!tag||*tag!=key)continue;
+                    GUID guid;wchar_t text[40]={};
+                    if(FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,text,40))
+                        return Error(ErrorCode::IoError,"无法复制投料表关联");
+                    fresh.assign(text,text+wcslen(text));
+                    dst.extensions(atom.second).set("pst.attr.MoleculeStudioChargeAnchor",fresh);break;
+                }
+                cached=anchors.emplace(key,fresh).first;
+            }
+            linked|=cached->second!="-";out<<cached->second<<' ';
+        }
+        auto& bag=dst.extensions(entry.second);
+        if(linked)bag.set("studio.chargeTable",out.str());else bag.erase("studio.chargeTable");
     }
     if(mapping)mapping->swap(map);
     return error;

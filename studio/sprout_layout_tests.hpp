@@ -150,6 +150,35 @@ static void sproutLayoutCheck(App&,const std::string& dir){
         if(blocked){ObjectId id;d.addAtom(Vec2(20,0),6,&id);}
         auto result=sprout_layout::resolve(d,a);require(blocked?!result.ok:result.ok&&sprout_layout::gap(result.directionDeg,0)<1e-7,"alkyne keeps straight continuation or refuses when blocked");
     }
+    // A new single bond sweeps freely at fixed length. Only the pointer can
+    // acquire a neighbour, even when the projected tip passes through it.
+    for(double zoom:{1.,4.})for(double dpi:{1.,1.5}){
+        Session s;const double unit=24;
+        const Vec2 start(80,70),target=start+Vec2(unit,0);
+        ObjectId a,b,neighbour;s.doc.setDefaultBondLength(unit);
+        s.doc.addAtom(start,6,&a);s.doc.addAtom(target,6,&b);
+        s.doc.addAtom(target+Vec2(unit,0),6,&neighbour);s.doc.addBond(b,neighbour,nullptr);s.refresh();
+        auto view=s.view();view.scale=zoom;view.dpiScale=dpi;s.setView(view);
+        s.activateCommand("chooseBondTool_Solid");const auto before=s.doc.digest();
+        auto at=[&](double angle,double len){return start+core::direction(angle)*len;};
+        require(s.gesture(PointerPhase::Down,start).ok(),"start single-bond sweep");
+        for(double angle:{1.,7.,15.,16.,91.,179.,181.,274.,359.}){
+            require(s.gesture(PointerPhase::Move,at(angle,unit*3)).ok()&&!s.bondSnap.joined&&
+                    length(s.bondSnap.endpoint-at(angle,unit))<1e-7,"single-bond sweep follows the exact pointer angle");
+        }
+        require(s.gesture(PointerPhase::Move,at(21.,unit*3),kModShift).ok()&&
+                length(s.bondSnap.endpoint-at(15.,unit))<1e-7,"Shift engages the angle grid");
+        require(s.gesture(PointerPhase::Move,at(21.,unit*3),kModAlt).ok()&&
+                length(s.bondSnap.endpoint-at(21.,unit*3))<1e-7,"Alt allows free bond length");
+        require(s.gesture(PointerPhase::Move,target+Vec2(0,view.deviceRadiusToDocument(2*dpi))).ok()&&
+                s.bondSnap.joined&&s.bondSnap.endpoint==target,"pointer can join a nearby atom");
+        const Vec2 away=target+Vec2(0,view.deviceRadiusToDocument(8*dpi));
+        require(s.gesture(PointerPhase::Move,away).ok()&&!s.bondSnap.joined,"leaving the atom releases the join");
+        const auto release=at(34.,unit*3);
+        require(s.doc.digest()==before&&s.gesture(PointerPhase::Up,release).ok()&&
+                length(s.doc.atoms().records().back().position-at(34.,unit))<1e-7,"commit uses the final pointer angle");
+        require(s.undo().ok()&&s.doc.digest()==before,"single-bond sweep undoes exactly");
+    }
     // Explicit dragging still allows intentional atom joins/ring closure.
     {
         Session s;s.doc.setDefaultBondLength(20);ObjectId a,b;

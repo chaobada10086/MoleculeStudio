@@ -342,7 +342,7 @@
       <s font="4" size="10.44" face="1" color="9">Ouvrir le dossier d’enregistrement automatique</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="8.53" face="0" color="4">Choisissez un .r62doc par date et ouvrez-le dans l’application.</s>
+      <s font="4" size="8.53" face="0" color="4">Choisissez un .molstudio par date et ouvrez-le dans l’application.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Enregistrez sous .molstudio ou .cdxml.</s>
@@ -1839,7 +1839,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">Récupérer une copie</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Ouvrez le dossier AutoSave, choisissez un .r62doc par son timestamp et</s></t>
+      <s font="4" size="11.00" face="0" color="4">Ouvrez le dossier AutoSave, choisissez un .molstudio par son timestamp et</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">ouvrez-le dans l’application. Veuillez vérifier le contenu et le sauvegarder</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">

@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">Abrir pasta de salvamento automático</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">Escolha o .r62doc pela data e abra-o no aplicativo.</s>
+      <s font="4" size="9.2" face="0" color="4">Escolha o .molstudio pela data e abra-o no aplicativo.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Salve como .molstudio ou .cdxml.</s>
@@ -1823,7 +1823,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">Recuperar uma cópia</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Abra a pasta AutoSave, selecione uma .r62doc com o seu timestamp e abra na</s></t>
+      <s font="4" size="11.00" face="0" color="4">Abra a pasta AutoSave, selecione uma .molstudio com o seu timestamp e abra na</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">aplicação. Verifique o conteúdo e salve-o como um novo arquivo .molstudio</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">

@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">Open autosave folder</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">Choose a .r62doc by timestamp and open it in the app.</s>
+      <s font="4" size="9.2" face="0" color="4">Choose a .molstudio by timestamp and open it in the app.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Save As .molstudio or .cdxml.</s>
@@ -1793,7 +1793,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">Recover a copy</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Open the autosave folder, choose a .r62doc by its timestamp and open it in the</s></t>
+      <s font="4" size="11.00" face="0" color="4">Open the autosave folder, choose a .molstudio by its timestamp and open it in the</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">application. Check the content and save it as a new .molstudio or .cdxml file.</s></t>
     <t id="666" p="461.00 6603.00" Justification="Left" color="7">

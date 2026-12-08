@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">자동 저장 폴더 열기</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="9.2" face="0" color="4">시간을 기준으로 .r62doc 파일을 골라 앱에서 여세요.</s>
+      <s font="4" size="9.2" face="0" color="4">시간을 기준으로 .molstudio 파일을 골라 앱에서 여세요.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">.molstudio 또는 .cdxml로 다른 이름 저장하세요.</s>
@@ -1793,7 +1793,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">복사본 복구</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">AutoSave 폴더를 열고, 시간표에 따라 .r62doc을 선택하고 응용 프로그램에서</s></t>
+      <s font="4" size="11.00" face="0" color="4">AutoSave 폴더를 열고, 시간표에 따라 .molstudio을 선택하고 응용 프로그램에서</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">열어보세요. 내용을 확인하고 새 .molstudio 또는 .cdxml 파일로 저장합니다.</s></t>
     <t id="666" p="461.00 6603.00" Justification="Left" color="7">

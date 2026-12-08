@@ -3,6 +3,7 @@
 #include "session.hpp"
 #include "engine/projection_interop.hpp"
 #include "interop.hpp"
+#include "charge_table.hpp"
 #include "ring_geometry.hpp"
 #include "engine/molecular_render.hpp"
 #include "engine/mechanism_electrons.hpp"
@@ -472,6 +473,16 @@ Error Session::submit(const Command& c,const std::string& tag){
             if(e.ok()&&infer){bool changed=false;e=studio::diazo::normalize(context.document,changed);}
             if(e.ok())e=arrowsBefore.apply(context.document);
             return e.ok()?result:CommandResult::fail(e.code,e.message);
+        });command=&effective;
+    }
+    if(!doc.tables().empty()){
+        const Command base=*command;
+        effective=Command(base.name(),base.invalidation(),[base](CommandContext& context){
+            auto result=base.execute(context);if(!result.ok())return result;
+            for(const auto& table:context.document.tables().records())if(table.isAlive()){
+                auto e=chargegrid::recalculate(context.document,table.id);if(!e.ok())return CommandResult::fail(e.code,e.message);
+            }
+            return result;
         });command=&effective;
     }
     CommandContext ctx(doc);ctx.view=&renderView.transform;ctx.tag=tag;const size_t cursorBefore=history.cursor();const double tExec0=traceNow();Error e=history.execute(doc,*command,&ctx);const double tExec=traceNow()-tExec0;
@@ -1182,6 +1193,8 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             }
             target=bondOrigin.point+core::direction(angle)*doc.defaultBondLength();
         }
+        const bool singleDrag=!click&&e.command=="chooseBondTool_Solid";
+        const bool freeDirection=singleDrag&&!(mods&kModShift);
         bool chairExact=false;
         if(bondOrigin.joined&&preset->axes.order==BondOrder::Single&&!(mods&kModAlt)&&(click||fixedAngle)){
             // Intentional atom joins retain normal capture. Otherwise use the
@@ -1189,7 +1202,8 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             auto hit=nearestAtom(p,snapRadiusDevice());
             if(click||hit==kInvalidObjectId||hit==bondOrigin.target.id){
                 auto chair=chair_layout::target(doc,bondOrigin.target.id,p,click);
-                if(chair.recognized&&chair.available){
+                if(chair.recognized&&chair.available&&(!freeDirection||
+                    sprout_layout::gap(core::angleOf(p-bondOrigin.point),core::angleOf(chair.end-bondOrigin.point))<=2.)){
                     target=chair.end;chairExact=true;
                     if(!click&&!fixedLen){auto v=target-bondOrigin.point;target=bondOrigin.point+v*(length(p-bondOrigin.point)/length(v));}
                 }
@@ -1207,11 +1221,20 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             }
         }
         auto profile=input.profile();profile.fixedLength=fixedLen;profile.fixedAngles=fixedAngle;
-        // Try the mouse first, then the actual end of a constrained preview.
-        // A deliberate drag can close a ring at either of these positions.
-        profile.captureRadiusDevice=std::max(16.*view().dpiScale,profile.captureRadiusDevice);
-        profile.releaseRadiusDevice=std::max(profile.captureRadiusDevice+3.0,profile.releaseRadiusDevice);
-        profile.snapConstrainedEndpoint=!click&&!(mods&kModAlt)&&(fixedLen||fixedAngle);
+        if(singleDrag){
+            // A deliberate sweep follows the pointer just like a newly placed ring.
+            // Measure join intent at the pointer, not at the fixed-length tip.
+            profile.fixedAngles=(mods&kModShift)!=0;
+            const double dpi=view().dpiScale;
+            const double bondPixels=doc.defaultBondLength()/view().docPerDevice();
+            profile.captureRadiusDevice=std::max(2.*dpi,std::min(5.*dpi,bondPixels*.18));
+            profile.releaseRadiusDevice=profile.captureRadiusDevice+1.5*dpi;
+            profile.snapConstrainedEndpoint=false;
+        }else{
+            profile.captureRadiusDevice=std::max(16.*view().dpiScale,profile.captureRadiusDevice);
+            profile.releaseRadiusDevice=std::max(profile.captureRadiusDevice+3.0,profile.releaseRadiusDevice);
+            profile.snapConstrainedEndpoint=!click&&!(mods&kModAlt)&&(fixedLen||fixedAngle);
+        }
         // Automatic growth must not be rounded into an obstacle or snapped to
         // an unintended atom after the placement algorithm has checked it.
         if((click||linearDouble||chairExact)&&bondOrigin.joined){bondSnap=interaction::SnapResult();bondSnap.endpoint=target;}
@@ -1253,7 +1276,8 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             if(add.ok()&&createdBond)*createdBond=addedBond;
             return add;
         }
-        status=bondSnap.joined?"Snap: exact atom join (green)":"Preview: fixed length / 15 degree angle; Alt releases constraints";
+        if(singleDrag&&!bondSnap.joined)status="拖动调整单键方向 · Shift 对齐角度 · Alt 自由键长";
+        else status=bondSnap.joined?"Snap: exact atom join (green)":"Preview: fixed length / 15 degree angle; Alt releases constraints";
         return Error();
     }
     // T16 owns plate placement and spot placement. A press inside an existing
@@ -1374,7 +1398,7 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
         }
         targets=topLevelSelection(targets);
         if(targets.empty())return Error();
-        auto result=submit(commands::deleteObjects(targets),"erase");if(result.ok())selected.clear();return result;
+        auto result=submit(commands::deleteObjects(studioio::eraserTargets(doc,targets)),"erase");if(result.ok())selected.clear();return result;
     }
     if(phase==PointerPhase::Down){press=p;lasso.clear();lasso.push_back(p);ObjectRef hit=pick(p);
         if(hit.kind==ObjectKind::Arrow){arrows::ArrowParams arrow;bool valid=false;if(arrows::readArrow(doc,hit.id,&arrow,&valid).ok()&&valid&&!arrows::isMechanismArrow(arrow)&&!arrow.virtualBond){
@@ -1387,7 +1411,7 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
         moving=hit.valid()||(within&&!(mods&kModShift));selecting=!moving;
         if(moving&&hit.valid()&&!within&&std::find(selected.begin(),selected.end(),hit)==selected.end()){if(!(mods&kModShift))selected.clear();addToSelection({hit});}
         else if(selecting&&!(mods&kModShift))selected.clear();
-        if(moving){movingRefs=studioio::expanded(doc,selected);
+        if(moving){++moveGesture;movingRefs=studioio::expanded(doc,selected);
             dragScene=gpuScene;deferredDragArrows.clear();dragCatalytic=false;
             movingSlots.clear();movingBoundary=false;
             std::set<ObjectId> movingAtoms;
@@ -1637,6 +1661,27 @@ render::Primitive Session::captureMarker(ObjectRef ref) const{
     }
     return studio_capture::baseMarker(view());
 }
+// The hover target and the red frame use the same document-space glyph bounds.
+const std::map<ObjectId,Box>& Session::staleCaptionBounds(){
+    if(captionBoundsDocument==doc.id()&&captionBoundsSerial==serial)return captionBounds;
+    captionBounds.clear();
+    for(auto id:namelink::staleTexts(doc))captionBounds.emplace(id,Box({1,1},{-1,-1}));
+    if(!captionBounds.empty()){
+        for(const auto& p:scene.primitives()){
+            if(p.source.kind!=ObjectKind::Text||p.bounds.empty())continue;
+            auto hit=captionBounds.find(p.source.id);if(hit==captionBounds.end())continue;
+            if(hit->second.empty())hit->second=p.bounds;
+            else{hit->second.add(p.bounds.min);hit->second.add(p.bounds.max);}
+        }
+        for(auto& entry:captionBounds)if(entry.second.empty()){
+            const auto* t=doc.texts().alive(entry.first);
+            if(t){double size=t->size>0?t->size:doc.defaultTextSize();
+                entry.second=Box(t->position,t->position+Vec2(std::max(8.,size*2.),std::max(4.,size*1.2)));}
+        }
+    }
+    captionBoundsDocument=doc.id();captionBoundsSerial=serial;
+    return captionBounds;
+}
 render::OverlayScene Session::overlay(bool showCapture){
     render::OverlayScene o;auto nodes=dynamic_cast<arrows::CurveNodes*>(entries[activeIndex].tool.get());if(!moving&&!nodes)studioio::selectionOverlay(*this,o);size_t previewBegin=o.scene().size();
     core::PreviewScene drawingPreview,capturePreview;
@@ -1704,29 +1749,9 @@ render::OverlayScene Session::overlay(bool showCapture){
     // A naming caption whose linked structure was edited shows a red frame
     // around the TEXT (in document space, so it follows zoom and pan). State is
     // re-derived only after a document edit, never on a mouse move or zoom.
-    static const Session* linkOwner=nullptr;static DocumentId linkDocument=0;
-    static uint64_t linkSerial=0;static std::map<ObjectId,Box> staleLinkBounds;
-    if(linkOwner!=this||linkDocument!=doc.id()||linkSerial!=serial){
-        staleLinkBounds.clear();
-        const std::vector<ObjectId> stale=namelink::staleTexts(doc);
-        for(size_t k=0;k<stale.size();++k){
-            Box bounds(Vec2(1,1),Vec2(-1,-1));
-            for(const auto& q:scene.primitives())if(q.source==ObjectRef(ObjectKind::Text,stale[k])&&!q.bounds.empty()){bounds.add(q.bounds.min);bounds.add(q.bounds.max);}
-            if(bounds.empty()){
-                // A caption with no generated glyphs (empty string) still has an
-                // anchor; frame a nominal box so the state stays visible.
-                const TextRecord* text=doc.texts().alive(stale[k]);
-                if(text){double size=text->size>0?text->size:doc.defaultTextSize();bounds=Box(text->position,text->position+Vec2(std::max(8.,size*2.),std::max(4.,size*1.2)));}
-            }
-            if(bounds.empty())continue;
-            const double pad=std::max(.6,doc.defaultTextSize()*.08);
-            bounds.min=bounds.min-Vec2(pad,pad);bounds.max=bounds.max+Vec2(pad,pad);
-            staleLinkBounds.emplace(stale[k],bounds);
-        }
-        linkOwner=this;linkDocument=doc.id();linkSerial=serial;
-    }
-    for(std::map<ObjectId,Box>::const_iterator it=staleLinkBounds.begin();it!=staleLinkBounds.end();++it){
-        const Box& b=it->second;
+    for(const auto& entry:staleCaptionBounds()){
+        const double pad=std::max(.6,doc.defaultTextSize()*.08);
+        Box b(entry.second.min-Vec2(pad,pad),entry.second.max+Vec2(pad,pad));
         render::Primitive q;q.kind=render::PrimKind::Polyline;
         q.points={b.min,Vec2(b.max.x,b.min.y),b.max,Vec2(b.min.x,b.max.y),b.min};
         q.style.fill.enabled=false;q.style.stroke=render::Paint(0xE02020FF,true);q.style.strokeWidth=.9;

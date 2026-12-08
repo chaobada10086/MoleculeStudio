@@ -18,11 +18,33 @@ void App::editorHotkey(int index){
     if(index<0||size_t(index)>=sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0]))return;
     s.input.refreshHotspot(&s);
     const auto spot=shortcutSpot();
+    const auto& binding=keymap::hotkeys[index];
+    if(spot.kind==interaction::HotspotKind::Atom&&std::string(binding.command)=="SPROUT"&&std::string(binding.value)=="1"){
+        // A live mouse hotspot owns consecutive branches. Keyboard navigation
+        // and a remembered hotspot in empty space continue at the new tip.
+        const bool mouseAnchor=pointerOverCanvas&&!s.input.holdingHotspot();
+        const auto id=spot.object.id;
+        const auto now=GetTickCount64();
+        std::vector<ObjectId> recent;
+        if(rapidSprout.continues(s.doc,id,now,s.serial,s.history.cursor()))recent=rapidSprout.tips;
+        auto added=std::make_shared<studio::rapid_sprout::Addition>();
+        int side=0;auto choice=s.autoBondDirection(id,s.doc.atoms().alive(id)->position,side);
+        auto result=s.submit(studio::rapid_sprout::command(id,recent,added,&choice),"添加结构片段");
+        error(result);
+        if(!result.ok()){rapidSprout.clear();return;}
+        if(mouseAnchor)s.input.refreshHotspot(&s);
+        else captureBondTip(added->atom);
+        if(!added->arranged)s.rememberBondDirection(s.doc.bondBetween(id,added->atom),side);
+        recent.push_back(added->atom);
+        rapidSprout.record(s.doc,id,now,s.serial,s.history.cursor(),recent);
+        if(added->arranged)status="已按连续添键整理支链角度";
+        return;
+    }
     editAtCapture(spot.object,[&]{applyEditorHotkey(index,spot);});
 }
 void App::applyEditorHotkey(int index,interaction::Hotspot spot){
     auto& key=keymap::hotkeys[index];std::string command=key.command,value=key.value;ObjectId id=spot.object.id;bool atom=spot.kind==interaction::HotspotKind::Atom,bond=spot.kind==interaction::HotspotKind::Bond;
-    if(command!="SPROUT"||value!="1"||!atom)rapidSprout.clear();
+    rapidSprout.clear();
     if(command=="CHARGE"){
         std::vector<ObjectId> ids;for(auto ref:s.selected)if(ref.kind==ObjectKind::Atom&&s.doc.atoms().alive(ref.id))ids.push_back(ref.id);
         if(ids.empty()&&atom)ids.push_back(id);
@@ -59,15 +81,6 @@ void App::applyEditorHotkey(int index,interaction::Hotspot spot){
     }if(command=="CHARGE"){auto a=s.doc.atoms().get(id);error(s.submit(chemistry::setChargeCommand({id},a->semantics.charge+(value=="+"?1:-1)),"原子电荷"));return;}
         if(command=="ATOMNUMBER"){error(s.submit(Command("原子编号",kInvalidateAppearance,[id](CommandContext& c){auto ref=ObjectRef(ObjectKind::Atom,id);auto& ext=c.document.extensions(ref);auto prev=ext.findValue("studio.atom.number");if(prev)ext.erase("studio.atom.number");else ext.set("studio.atom.number",std::to_string(id+1));return CommandResult::success();}),"原子编号"));return;}
         if(command=="ATTACHMENTPOINT"){error(s.submit(Command("连接点",kInvalidateStructure|kInvalidateAppearance,[id](CommandContext& c){auto sem=c.document.atoms().get(id)->semantics;sem.nodeType=uint8_t(NodeType::ExternalConnection);sem.showLabel=true;auto e=c.document.setAtomSemantics(id,sem);if(e.ok())e=c.document.setAtomLabel(id,"*");return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}),"连接点"));return;}
-        if(command=="SPROUT"&&value=="1"){
-            const uint64_t now=GetTickCount64();std::vector<ObjectId> recent;
-            if(rapidSprout.continues(s.doc,id,now,s.serial,s.history.cursor()))recent=rapidSprout.tips;
-            auto added=std::make_shared<studio::rapid_sprout::Addition>();
-            int side=0;auto choice=s.autoBondDirection(id,s.doc.atoms().alive(id)->position,side);
-            auto e=s.submit(studio::rapid_sprout::command(id,recent,added,&choice),"添加结构片段");error(e);
-            if(e.ok()){captureBondTip(added->atom);if(!added->arranged)s.rememberBondDirection(s.doc.bondBetween(id,added->atom),side);recent.push_back(added->atom);rapidSprout.record(s.doc,id,now,s.serial,s.history.cursor(),recent);if(added->arranged)status="已按连续添键整理支链角度";}
-            else rapidSprout.clear();return;
-        }
         if(command=="SPROUT"){int recipe=atoi(value.c_str());error(s.submit(Command("添加结构片段",kInvalidateStructure|kInvalidateGeometry,[id,recipe](CommandContext& c){auto& d=c.document;auto a=d.atoms().alive(id);if(!a)return CommandResult::fail(ErrorCode::NotFound,"原子不存在");auto env=rings_chains::buildSproutEnvironment(d,id,25);auto dir=sprout_layout::resolve(d,id,-30);if(!dir.ok)return CommandResult::fail(ErrorCode::InvalidArgument,dir.rejectReason);double angle=dir.directionDeg,L=d.defaultBondLength();Error e;auto add=[&](ObjectId from,int element,double deg,BondOrder order=BondOrder::Single,BondDisplay display=BondDisplay::Normal){ObjectId to=kInvalidObjectId,b;e=d.addAtom(d.atoms().get(from)->position+core::direction(deg)*L,element,&to);if(e.ok())e=d.addBond(from,to,&b);if(e.ok())e=d.setBondOrder(b,order);if(e.ok())e=d.setBondDisplay(b,display);return to;};
             auto ring=[&](ObjectId anchor,rings_chains::RingPresetId preset){rings_chains::RingRequest r;r.preset=preset;r.mode=dir.neighbourCount>=2&&anchor==id?rings_chains::RingAttachMode::Spiro:rings_chains::RingAttachMode::GrowFromAtom;r.anchorAtom=anchor;r.pointer=d.atoms().get(anchor)->position+core::direction(angle)*L;r.bondLength=L;rings_chains::RingPlacement p;e=rings_chains::resolveRingPlacement(d,r,&p);if(e.ok()){auto result=rings_chains::commands::createRingCommand(p,0,0).execute(c);e=result.error;}};
             if(recipe==0||recipe==1||recipe==4||recipe==5)add(id,6,angle,BondOrder::Single,recipe==4?BondDisplay::Wedge:recipe==5?BondDisplay::WedgeHash:BondDisplay::Normal);

@@ -5,29 +5,29 @@ enum Scope { Selection, Blank, Electron, Valence, Table, TableEditor, Tlc, TlcEd
 struct Option { Scope scope; int command; const wchar_t* key; const wchar_t* category; const wchar_t* caption; bool initiallyVisible; };
 inline const std::vector<Option>& options(){
     static const std::vector<Option> rows={
-        {Selection,1,L"menu.copy",L"画布",L"复制",true},
-        {Selection,2,L"menu.cut",L"画布",L"剪切",true},
-        {Selection,3,L"menu.delete",L"画布",L"删除",true},
-        {Selection,8,L"menu.copyPng",L"画布",L"复制为 PNG",true},
-        {Selection,7,L"menu.tidyText",L"画布",L"文字整理",true},
-        {Selection,12,L"menu.untidyText",L"画布",L"撤销文字整理",true},
-        {Selection,4,L"menu.clean",L"画布",L"整理结构",true},
-        {Selection,181,L"menu.clean3d",L"画布",L"3D 结构整理",true},
-        {Selection,9,L"menu.expand",L"画布",L"展开官能团 / 化合物",true},
-        {Selection,10,L"menu.collapse",L"画布",L"收起官能团 / 化合物",true},
-        {Selection,11,L"contextMass",L"画布",L"分子式 / 分子量…",false},
-        {Selection,185,L"contextSmiles",L"画布",L"结构转 SMILES",true},
-        {Selection,5,L"menu.nmr",L"画布",L"预测核磁…",true},
-        {Selection,6,L"menu.name",L"画布",L"结构转命名",true},
-        {Selection,13,L"menu.branch",L"画布",L"换向",true},
-        {Selection,14,L"menu.stereo",L"画布",L"标注构型",true},
-        {Selection,186,L"menu.hideStereo",L"画布",L"收起构型标注",true},
-        {Selection,187,L"menu.rename",L"画布",L"重新命名",true},
-        {Selection,184,L"menu.ignoreName",L"画布",L"忽略本次结构变动",true},
-        {Selection,183,L"menu.expandRepeat",L"画布",L"展开重复结构",true},
-        {Selection,182,L"menu.editRepeat",L"画布",L"修改重复次数…",true},
-        {Selection,80,L"menu.cycle",L"画布",L"添加催化循环路径…",true},
-        {Blank,1,L"menu.paste",L"画布",L"粘贴",true},
+        {Selection,1,L"menu.copy",L"编辑",L"复制",true},
+        {Selection,2,L"menu.cut",L"编辑",L"剪切",true},
+        {Selection,3,L"menu.delete",L"编辑",L"删除",true},
+        {Selection,8,L"menu.copyPng",L"导出与标识符",L"复制为 PNG",true},
+        {Selection,7,L"menu.tidyText",L"编辑",L"文字整理",true},
+        {Selection,12,L"menu.untidyText",L"编辑",L"撤销文字整理",true},
+        {Selection,4,L"menu.clean",L"结构编辑",L"整理结构",true},
+        {Selection,181,L"menu.clean3d",L"结构编辑",L"3D 结构整理",true},
+        {Selection,9,L"menu.expand",L"结构编辑",L"展开官能团 / 化合物",true},
+        {Selection,10,L"menu.collapse",L"结构编辑",L"收起官能团 / 化合物",true},
+        {Selection,11,L"contextMass",L"性质与命名",L"分子式 / 分子量…",false},
+        {Selection,185,L"contextSmiles",L"导出与标识符",L"结构转 SMILES",true},
+        {Selection,5,L"menu.nmr",L"性质与命名",L"预测核磁…",true},
+        {Selection,6,L"menu.name",L"性质与命名",L"结构转命名",true},
+        {Selection,13,L"menu.branch",L"结构编辑",L"换向",true},
+        {Selection,14,L"menu.stereo",L"立体化学",L"标注构型",true},
+        {Selection,186,L"menu.hideStereo",L"立体化学",L"收起构型标注",true},
+        {Selection,187,L"menu.rename",L"性质与命名",L"重新命名",true},
+        {Selection,184,L"menu.ignoreName",L"性质与命名",L"忽略本次结构变动",true},
+        {Selection,183,L"menu.expandRepeat",L"结构编辑",L"展开重复结构",true},
+        {Selection,182,L"menu.editRepeat",L"结构编辑",L"修改重复次数…",true},
+        {Selection,80,L"menu.cycle",L"反应",L"添加催化循环路径…",true},
+        {Blank,1,L"menu.paste",L"编辑",L"粘贴",true},
         {Selection,79,L"menu.projections",L"转换立体投影",L"转换立体投影",true},
         {Selection,70,L"menu.fischer",L"转换立体投影",L"费歇尔投影",true},
         {Selection,71,L"menu.sawA",L"转换立体投影",L"锯架式 · 交叉",true},
@@ -81,10 +81,28 @@ inline const std::vector<Option>& options(){
         {TlcEditor,2,L"menu.TlcEditor.2",L"薄层板点样设置",L"复制到右侧",true},
         {TlcEditor,3,L"menu.TlcEditor.3",L"薄层板点样设置",L"复制到全部样品列",true},
         {TlcEditor,4,L"menu.TlcEditor.4",L"薄层板点样设置",L"删除斑点",true},
+        {Selection,201,L"menu.svg",L"导出与标识符",L"导出选区为 SVG…",true},
+        {Selection,202,L"menu.inchi",L"导出与标识符",L"复制 InChI",true},
+        {Selection,203,L"menu.inchikey",L"导出与标识符",L"复制 InChIKey",true},
+        {Blank,204,L"menu.pasteInchi",L"编辑",L"粘贴 InChI 为结构",true},
+        {Selection,205,L"menu.rxnOut",L"反应",L"导出所选反应为 RXN…",true},
+        {Blank,206,L"menu.rxnIn",L"反应",L"导入 RXN 反应…",true},
+        {Selection,207,L"menu.charges",L"反应",L"插入投料表…",true},
+        {Table,208,L"menu.editCharges",L"表格",L"编辑投料表…",true},
+        {Selection,8201,L"menu.inspect0",L"结构分析",L"检查立体化学…",true},
+        {Selection,8202,L"menu.inspect1",L"结构分析",L"选择对称等价原子或键",true},
+        {Selection,8203,L"menu.inspect2",L"结构分析",L"高亮互变异构区域…",true},
+        {Selection,8204,L"menu.inspect3",L"结构分析",L"枚举取代基并导出 SDF…",true},
+        {Selection,8205,L"menu.inspect4",L"结构分析",L"生成互变异构体并点击插入",true},
+        {Selection,8206,L"menu.inspect5",L"结构分析",L"在旁边生成枚举产物…",true},
     };return rows;
 }
 inline bool visible(const Option& row){
-    return GetPrivateProfileIntW(L"Options",row.key,row.initiallyVisible,apppaths::dataFile(L"recovery.ini").c_str())!=0;
+    auto path=apppaths::dataFile(L"recovery.ini");
+    bool initial=row.initiallyVisible;
+    if(row.scope==Selection&&row.command>=70&&row.command<=74)
+        initial=initial&&GetPrivateProfileIntW(L"Options",L"menu.projections",1,path.c_str());
+    return GetPrivateProfileIntW(L"Options",row.key,initial,path.c_str())!=0;
 }
 inline const Option* find(Scope scope,int command){
     for(const auto& row:options())if(row.scope==scope&&row.command==command)return &row;
@@ -107,8 +125,80 @@ inline void filter(HMENU menu,Scope scope){
     }
     if(GetMenuItemCount(menu)>0&&(GetMenuState(menu,0,MF_BYPOSITION)&MF_SEPARATOR))DeleteMenu(menu,0,MF_BYPOSITION);
 }
-inline int show(Scope scope,HMENU menu,UINT flags,int x,int y,int reserved,HWND owner,const RECT* bounds){
+inline const wchar_t* foldKey(const std::wstring& category){
+    static const std::map<std::wstring,const wchar_t*> keys={
+        {L"编辑",L"submenu.edit"},{L"导出与标识符",L"submenu.export"},
+        {L"结构编辑",L"submenu.structure"},{L"性质与命名",L"submenu.properties"},
+        {L"反应",L"submenu.reaction"},{L"结构分析",L"submenu.analysis"},
+        {L"立体化学",L"submenu.stereo"},{L"转换立体投影",L"submenu.projection"},
+        {L"电子状态",L"submenu.electrons"},{L"弧形箭头",L"submenu.arcs"},
+        {L"表格",L"submenu.tables"},{L"表格编辑",L"submenu.tableEditor"},
+        {L"薄层板",L"submenu.tlc"},{L"薄层板点样设置",L"submenu.tlcSpots"}
+    };
+    auto found=keys.find(category);return found==keys.end()?L"submenu.other":found->second;
+}
+inline bool folded(const std::wstring& category){
+    return GetPrivateProfileIntW(L"Options",foldKey(category),category==L"反应"||category==L"结构分析",
+        apppaths::dataFile(L"recovery.ini").c_str())!=0;
+}
+inline ULONG_PTR separatorTag(){static const char marker=0;return reinterpret_cast<ULONG_PTR>(&marker);}
+inline LRESULT CALLBACK separatorProc(HWND owner,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR){
+    if(msg==WM_MEASUREITEM){
+        auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+        if(item&&item->CtlType==ODT_MENU&&item->itemData==separatorTag()){
+            item->itemHeight=MulDiv(7,GetDpiForWindow(owner),96);item->itemWidth=1;return TRUE;
+        }
+    }else if(msg==WM_DRAWITEM){
+        auto item=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+        if(item&&item->CtlType==ODT_MENU&&item->itemData==separatorTag()){
+            RECT r=item->rcItem;FillRect(item->hDC,&r,GetSysColorBrush(COLOR_MENU));
+            const auto bg=GetSysColor(COLOR_MENU),fg=GetSysColor(COLOR_MENUTEXT);
+            auto blend=[](int ink,int paper){return (ink*3+paper*2)/5;};
+            auto color=RGB(blend(GetRValue(fg),GetRValue(bg)),blend(GetGValue(fg),GetGValue(bg)),blend(GetBValue(fg),GetBValue(bg)));
+            int dpi=GetDpiForWindow(owner);int inset=MulDiv(5,dpi,96);
+            r.left+=inset;r.right-=inset;r.top=(r.top+r.bottom)/2;r.bottom=r.top+std::max(1,MulDiv(1,dpi,96));
+            auto brush=CreateSolidBrush(color);FillRect(item->hDC,&r,brush);DeleteObject(brush);return TRUE;
+        }
+    }
+    return DefSubclassProc(owner,msg,w,l);
+}
+inline HMENU groupedMenu(Scope scope,HMENU menu){
     filter(menu,scope);
-    return GetMenuItemCount(menu)?TrackPopupMenu(menu,flags,x,y,reserved,owner,bounds):0;
+    struct Entry{UINT id,state;std::wstring caption;};
+    std::vector<std::wstring> order;
+    std::map<std::wstring,std::vector<Entry>> sections;
+    std::function<void(HMENU)> collect=[&](HMENU source){
+        for(int i=0;i<GetMenuItemCount(source);++i){
+            if(auto child=GetSubMenu(source,i)){collect(child);continue;}
+            auto state=GetMenuState(source,i,MF_BYPOSITION);if(state&MF_SEPARATOR)continue;
+            UINT id=GetMenuItemID(source,i);auto option=find(scope,id);
+            std::wstring category=option?option->category:L"其他";
+            auto& commands=sections[category];if(commands.empty())order.push_back(category);
+            wchar_t label[512]={};GetMenuStringW(source,i,label,512,MF_BYPOSITION);
+            commands.push_back({id,state&(MF_CHECKED|MF_GRAYED|MF_DISABLED),label});
+        }
+    };
+    collect(menu);
+    HMENU grouped=CreatePopupMenu();
+    for(const auto& category:order){
+        if(GetMenuItemCount(grouped)>0){
+            MENUITEMINFOW divider={};divider.cbSize=sizeof(divider);divider.fMask=MIIM_FTYPE|MIIM_DATA;
+            divider.fType=MFT_SEPARATOR|MFT_OWNERDRAW;divider.dwItemData=separatorTag();
+            InsertMenuItemW(grouped,GetMenuItemCount(grouped),TRUE,&divider);
+        }
+        HMENU target=grouped;
+        if(folded(category)){
+            target=CreatePopupMenu();studio_i18n::appendMenu(grouped,MF_POPUP,UINT_PTR(target),category.c_str());
+        }
+        for(const auto& command:sections[category])AppendMenuW(target,MF_STRING|command.state,command.id,command.caption.c_str());
+    }
+    return grouped;
+}
+inline int show(Scope scope,HMENU menu,UINT flags,int x,int y,int reserved,HWND owner,const RECT* bounds){
+    HMENU grouped=groupedMenu(scope,menu);
+    const auto hook=SetWindowSubclass(owner,separatorProc,separatorTag(),0);
+    int choice=GetMenuItemCount(grouped)?TrackPopupMenu(grouped,flags,x,y,reserved,owner,bounds):0;
+    if(hook)RemoveWindowSubclass(owner,separatorProc,separatorTag());
+    DestroyMenu(grouped);return choice;
 }
 }

@@ -3,7 +3,8 @@
 struct ClipboardFixture {
     std::vector<std::pair<UINT,HANDLE>> saved;bool changed=false,available=true;
     static void release(UINT format,HANDLE handle){if(!handle)return;STGMEDIUM medium={};medium.tymed=format==CF_BITMAP?TYMED_GDI:format==CF_ENHMETAFILE?TYMED_ENHMF:format==CF_METAFILEPICT?TYMED_MFPICT:TYMED_HGLOBAL;medium.hGlobal=(HGLOBAL)handle;ReleaseStgMedium(&medium);}
-    ClipboardFixture(HWND owner){
+    HWND owner;
+    ClipboardFixture(HWND owner):owner(owner){
         if(!OpenClipboard(owner)){available=false;return;}UINT format=0;
         while((format=EnumClipboardFormats(format))!=0){auto original=GetClipboardData(format);auto duplicate=original?OleDuplicateData(original,format,0):nullptr;if(!duplicate){available=false;break;}saved.push_back({format,duplicate});}CloseClipboard();
     }
@@ -13,12 +14,42 @@ struct ClipboardFixture {
         if(!EmptyClipboard()){GlobalFree(dib);CloseClipboard();return false;}changed=true;bool ok=SetClipboardData(CF_DIB,dib)!=nullptr;if(!ok)GlobalFree(dib);CloseClipboard();return ok;
     }
     ~ClipboardFixture(){
-        if(changed&&OpenClipboard(nullptr)){EmptyClipboard();for(auto& item:saved)if(SetClipboardData(item.first,item.second))item.second=nullptr;CloseClipboard();}
+        if(changed&&OpenClipboard(owner)){EmptyClipboard();for(auto& item:saved)if(SetClipboardData(item.first,item.second))item.second=nullptr;CloseClipboard();}
         for(const auto& item:saved)release(item.first,item.second);
     }
 };
 void App::settingsAiCheck(const std::string& dir){
     auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    if(std::getenv("MOLECULE_STUDIO_COPY_NOTICE_CHECK")){
+        ClipboardFixture original(canvas);
+        require(original.available,"clipboard formats must be restorable before copy tests");
+        ObjectId a,b;s.doc.addAtom({0,0},6,&a);s.doc.addAtom({25,0},6,&b);
+        s.doc.addBond(a,b,nullptr);s.refresh();s.selected.clear();
+        execute(Button("","","","@copyPng"));
+        require(!IsWindowVisible(copyNotice),"empty selection has no success notice");
+        s.selected=s.all();original.changed=true;
+        for(const char* cmd:{"copyPng","copySMILES","copyInChI","copyInChIKey"}){
+            execute(Button("","","","@"+std::string(cmd)));
+            require(IsWindowVisible(copyNotice),("no copy confirmation: "+status).c_str());
+            if(std::string(cmd)=="copyPng"){
+                require(IsClipboardFormatAvailable(RegisterClipboardFormatW(L"PNG"))&&IsClipboardFormatAvailable(CF_DIB),"PNG on clipboard");
+                SettingsButtonAudit::capture(copyNotice,W(dir+"/copied.png"),true);
+            }else{
+                require(OpenClipboard(canvas),"open copied identifier");
+                HANDLE data=GetClipboardData(CF_UNICODETEXT);
+                auto chars=data?static_cast<const wchar_t*>(GlobalLock(data)):nullptr;
+                std::wstring value=chars?chars:L"";if(chars)GlobalUnlock(data);CloseClipboard();
+                bool valid=std::string(cmd)=="copySMILES"?value.find(L"CC")!=std::wstring::npos:
+                           std::string(cmd)=="copyInChI"?value.find(L"InChI=1S/C2H6")==0:value.find(L"OTMSDBZUPAUEDD-UHFFFAOYSA-N")==0;
+                require(valid,"copied ethane identifier matches selected format");
+            }
+            require(GetFocus()!=copyNotice&&SendMessageW(copyNotice,WM_NCHITTEST,0,0)==HTTRANSPARENT,"copy confirmation preserves input");
+            SendMessageW(copyNotice,WM_TIMER,1,0);
+            require(!IsWindowVisible(copyNotice),"copy notification expires");
+        }
+        std::ofstream(dir+"/passed.txt")<<"PNG, SMILES, InChI, InChIKey, empty selection and notification";
+        PostQuitMessage(0);return;
+    }
     if(std::getenv("MOLECULE_STUDIO_BUTTON_AUDIT")){
         require(std::getenv("MOLECULE_STUDIO_DATA_DIR"),"button audit needs isolated data directory");
         studio_i18n::pathOverride()=W(dir+"/language.ini");studio_i18n::save(0);drawingSettings.path=W(dir+"/drawing.ini");
@@ -389,11 +420,42 @@ void App::settingsAiCheck(const std::string& dir){
         auto& sw=settingsWindow;
         sw.select(sw.kContext);
         auto list=GetDlgItem(sw.hwnd,sw.kMenuList);
-        require(IsWindowVisible(list)&&size_t(ListView_GetItemCount(list))==contextmenu::options().size(),"all context actions visible in settings");
+        require(IsWindowVisible(list)&&!sw.menuRows.empty()&&sw.menuHeaders.size()==sw.menuRows.size(),"categories start collapsed");
+        auto clickHeader=[&](int row){
+            RECT bounds={};ListView_GetItemRect(list,row,&bounds,LVIR_BOUNDS);
+            LPARAM at=MAKELPARAM(95,(bounds.top+bounds.bottom)/2);
+            SendMessageW(list,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(list,WM_LBUTTONUP,0,at);
+        };
+        auto collapsed=sw.menuRows.size();
+        for(auto& header:sw.menuHeaders){
+            bool expected=header.second==L"反应"||header.second==L"结构分析";
+            require(sw.popupFoldDraft.at(header.second)==expected,"default menu presentation");
+        }
+        SettingsButtonAudit::capture(sw.hwnd,W(dir+"/menu-layout.png"));
+        auto clickMode=[&](int header,bool folded){
+            RECT cell={};ListView_GetSubItemRect(list,header,2,LVIR_BOUNDS,&cell);
+            LPARAM at=MAKELPARAM(cell.left+(cell.right-cell.left)*(folded?3:1)/4,(cell.top+cell.bottom)/2);
+            SendMessageW(list,WM_LBUTTONDOWN,MK_LBUTTON,at);SendMessageW(list,WM_LBUTTONUP,0,at);
+        };
+        auto firstCategory=sw.menuHeaders.at(0);clickMode(0,true);clickMode(0,true);
+        require(sw.menuRows.size()==collapsed&&sw.popupFoldDraft.at(firstCategory)&&!contextmenu::folded(firstCategory),"popup mode independent from settings fold and pending until save");
+        sw.saveMenuChoices();sw.fillMenuChoices();require(sw.popupFoldDraft.at(firstCategory),"reload saved submenu choice");
+        clickMode(0,false);sw.saveMenuChoices();clickHeader(0);
+        require(sw.menuRows.size()>collapsed&&sw.menuRows[1],"click expands category");
+        bool old=ListView_GetCheckState(list,1);ListView_SetCheckState(list,1,!old);
+        clickHeader(0);require(sw.menuRows.size()==collapsed,"click collapses category");
+        clickHeader(0);require(bool(ListView_GetCheckState(list,1))!=old,"fold preserves pending checkbox");
+        ListView_SetCheckState(list,1,old);clickHeader(0);
+        bool initial=ListView_GetCheckState(list,0);
+        ListView_SetCheckState(list,0,!initial);
+        require(sw.menuRows.size()==collapsed,"collapsed checkbox does not expand category");
+        for(size_t i=0;i<sw.menuRows.size();++i)if(!sw.menuRows[i])sw.foldMenuCategory(int(i),true);
+        sw.fillMenuChoices();
+        std::vector<int> commands;for(size_t i=0;i<sw.menuRows.size();++i)if(sw.menuRows[i])commands.push_back(int(i));
         std::vector<bool> original;
         auto verifyAll=[&](){
-            for(size_t i=0;i<contextmenu::options().size();++i){
-                const auto& option=contextmenu::options()[i];
+            for(int i:commands){
+                const auto& option=*sw.menuRows[i];
                 HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,option.command,option.caption);
                 contextmenu::filter(menu,option.scope);
                 require((GetMenuItemCount(menu)==1)==bool(ListView_GetCheckState(list,i)),"context action follows its own preference");
@@ -409,9 +471,37 @@ void App::settingsAiCheck(const std::string& dir){
             DestroyMenu(menu);
         };
         verifyAll();verifySelection();
-        for(size_t i=0;i<contextmenu::options().size();++i){original.push_back(ListView_GetCheckState(list,i)!=FALSE);ListView_SetCheckState(list,i,!original.back());}
+        {
+            std::vector<bool> restored;
+            for(int i:commands)restored.push_back(ListView_GetCheckState(list,i)!=FALSE);
+            ListView_SetCheckState(list,0,TRUE);ListView_SetCheckState(list,0,FALSE);
+            for(size_t i=1;i<sw.menuRows.size()&&sw.menuRows[i];++i)
+                require(!ListView_GetCheckState(list,i),"disable whole category");
+            ListView_SetCheckState(list,1,TRUE);sw.saveMenuChoices();verifyAll();
+            HMENU flat=CreatePopupMenu();appendSelectionContextMenu(flat,true,true);
+            HMENU grouped=contextmenu::groupedMenu(contextmenu::Selection,flat);
+            require(GetMenuItemCount(grouped)>0,"visible categories");
+            int separators=0;
+            for(int i=0;i<GetMenuItemCount(grouped);++i){
+                if(auto child=GetSubMenu(grouped,i)){
+                    auto option=contextmenu::find(contextmenu::Selection,GetMenuItemID(child,0));
+                    require(option&&contextmenu::folded(option->category),"only folded groups use submenus");
+                }else if(!(GetMenuState(grouped,i,MF_BYPOSITION)&MF_SEPARATOR)){
+                    auto option=contextmenu::find(contextmenu::Selection,GetMenuItemID(grouped,i));
+                    require(!option||!contextmenu::folded(option->category),"expanded groups at top level");
+                }
+                if(GetMenuState(grouped,i,MF_BYPOSITION)&MF_SEPARATOR){
+                    ++separators;require(i>0&&i+1<GetMenuItemCount(grouped)&&!(GetMenuState(grouped,i-1,MF_BYPOSITION)&MF_SEPARATOR),"only between visible groups");
+                }
+            }
+            require(separators>0,"separators between categories");
+            DestroyMenu(grouped);DestroyMenu(flat);
+            for(size_t i=0;i<restored.size();++i)ListView_SetCheckState(list,commands[i],restored[i]);
+            sw.saveMenuChoices();
+        }
+        for(int i:commands){original.push_back(ListView_GetCheckState(list,i)!=FALSE);ListView_SetCheckState(list,i,!original.back());}
         require(sw.save(),"save all context preferences");verifyAll();verifySelection();
-        for(size_t i=0;i<original.size();++i)ListView_SetCheckState(list,i,original[i]);
+        for(size_t i=0;i<original.size();++i)ListView_SetCheckState(list,commands[i],original[i]);
         require(sw.save(),"restore context preferences");verifyAll();verifySelection();
         sw.select(8);require(IsWindowVisible(GetDlgItem(sw.hwnd,sw.kStorePage))&&sw.text(sw.kStorePage).find(L"9nc68npqh23x")!=std::wstring::npos,"verified Store product link visible");
         auto guide=GetDlgItem(sw.hwnd,sw.kTutorialButton);
@@ -429,8 +519,8 @@ void App::settingsAiCheck(const std::string& dir){
             require(IsWindowVisible(btn)&&sw.text(sw.kLang+i)==studio_i18n::name(i),"language button shows native name");
             SendMessageW(btn,BM_CLICK,0,0);require(studio_i18n::current()==i&&studio_i18n::load()==i,"language button persists");
             wchar_t entry[256]={};
-            LVITEMW first={};first.iSubItem=0;first.pszText=entry;first.cchTextMax=256;SendMessageW(list,LVM_GETITEMTEXTW,0,(LPARAM)&first);
-            require(std::wstring(entry)==studio_i18n::tr(contextmenu::options().front().caption),"context command translated");
+            LVITEMW first={};first.iSubItem=0;first.pszText=entry;first.cchTextMax=256;SendMessageW(list,LVM_GETITEMTEXTW,commands.front(),(LPARAM)&first);
+            require(std::wstring(entry)==L"      "+studio_i18n::tr(sw.menuRows[commands.front()]->caption),"context command translated");
         }
         SendMessageW(GetDlgItem(sw.hwnd,sw.kLang+savedLanguage),BM_CLICK,0,0);sw.select(0);
         std::ofstream(dir+"/menu-language-check.txt")<<"context menu toggles, shortcut search, 15 native language buttons: PASS";

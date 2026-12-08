@@ -5,6 +5,48 @@ static void checkHoverDelete(App& app,const std::string& dir){
     auto& s=app.s;int cases=0;
     auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error("hover Delete: "+why);};
     auto reset=[&](const Document& doc){s.cancel();s.doc=doc;s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.activateCommand("chooseSelectionTool_Marquee");app.rapidSprout.clear();app.selectedElectronMarker={};app.down=false;app.pointerOverCanvas=true;s.refresh();};
+    if(std::getenv("MOLECULE_STUDIO_CHECK_HOVER_LATENCY")){
+        Document page;
+        for(int row=0;row<16;++row){
+            ObjectId previous=kInvalidObjectId;
+            for(int col=0;col<30;++col){
+                ObjectId id;page.addAtom(Vec2(col*20,row*34+(col%2)*8),6,&id);
+                if(col)page.addBond(previous,id,nullptr);
+                previous=id;
+            }
+        }
+        std::ofstream report(dir+"/hover-latency.tsv");
+        report<<"case\tfull_repaint_p95_ms\tcached_p95_ms\n";
+        for(int mode=0;mode<3;++mode){
+            if(mode==2){
+                ObjectId root;page.addAtom(Vec2(10,-40),6,&root);
+                for(int i=0;i<5;++i){ObjectId id;page.addAtom(Vec2(10,-40)+direction(i*72)*17,6,&id);page.addBond(root,id,nullptr);}
+            }
+            reset(page);s.fit();
+            if(mode==0)s.selected={ObjectRef(ObjectKind::Atom,0)};
+            app.rulers=mode==1;
+            require(mode!=2||!s.valenceWarnings().empty(),"warning scenario contains a visible warning");
+            auto benchmark=[&](bool cached){
+                std::vector<double> elapsed;
+                for(int i=0;i<31;++i){
+                    auto pt=s.view().toDevice(s.doc.atoms().get(215+i%12)->position);
+                    LPARAM at=MAKELPARAM(int(std::lround(pt.x)),int(std::lround(pt.y)));
+                    app.pointerOverCanvas=true;app.pointerPixel=pt;
+                    const double start=app.now();
+                    app.route(interaction::InputKind::PointerMove,at);
+                    require(s.input.hotspot().valid(),"benchmark hit");
+                    if(cached)require(app.paintCaptureMove(),"fast redraw in benchmark scenario");
+                    else app.render();
+                    if(i)elapsed.push_back(app.now()-start);
+                }
+                std::sort(elapsed.begin(),elapsed.end());return elapsed[28];
+            };
+            UpdateWindow(app.h);UpdateWindow(app.canvas);
+            double full=benchmark(false),fast=benchmark(true);
+            report<<(mode==0?"selection":mode==1?"rulers":"valence")<<"\t"<<full<<"\t"<<fast<<"\n";
+        }
+        app.rulers=false;return;
+    }
     auto hover=[&](Vec2 world){auto view=s.view();view.center=world;view.scale=4;view.dpiScale=1;s.setView(view);auto p=view.toDevice(world);SendMessageW(app.canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(std::lround(p.x)),int(std::lround(p.y))));s.input.refreshHotspot(&s);};
     auto del=[&](){SendMessageW(app.canvas,WM_KEYDOWN,VK_DELETE,0);SendMessageW(app.canvas,WM_KEYUP,VK_DELETE,0);};
     auto undoRedo=[&](const Document& before){auto after=s.doc.digest();require(app.shortcut('Z',kModControl,false)&&s.doc.digest()==before.digest(),"Ctrl+Z restores exact document");require(app.shortcut('Y',kModControl,false)&&s.doc.digest()==after,"Ctrl+Y restores exact deletion");};
@@ -42,7 +84,7 @@ static void checkHoverDelete(App& app,const std::string& dir){
         reset(vertical);hover(Vec2());key(VK_UP);
         require(s.input.hotspot().object==ObjectRef(ObjectKind::Bond,link),"up picks vertical bond");
         key(VK_UP);key(VK_DOWN);del();
-        require(!s.doc.bonds().alive(link)&&s.doc.stats().aliveAtoms==2,"down then Delete acts on navigated bond");
+        require(!s.doc.bonds().alive(link)&&s.doc.stats().aliveAtoms==0,"down then Delete removes isolated bond and its endpoints");
         // The left edge of a substituted benzene ring is vertical. A slight
         // tilt covers coordinates rounded during import.
         for(double tilt:{0.,.18,-.18}){
@@ -241,9 +283,20 @@ static void checkHoverDelete(App& app,const std::string& dir){
         bool caption=false;for(auto ref:made)if(ref.kind==ObjectKind::Text)caption|=doc.plainText(ref.id)=="− H2O";
         require(caption,"new water appears over reaction arrow");++cases;
     }
-    for(auto target:{a,b,c}){reset(chain);hover(chain.atoms().alive(target)->position);require(s.input.hotspot().kind==interaction::HotspotKind::Atom&&s.input.hotspot().object.id==target,"real atom capture");del();require(!s.doc.atoms().alive(target)&&s.doc.stats().aliveAtoms==2,"delete atom, not its label or entire structure");for(auto id:{ab,bc}){auto bond=chain.bonds().alive(id);require(bool(s.doc.bonds().alive(id))==(bond->beginAtom!=target&&bond->endAtom!=target),"only incident bonds cascade");}undoRedo(chain);++cases;}
-    reset(chain);hover(Vec2(-16,0));require(s.input.hotspot().kind==interaction::HotspotKind::Bond,"real bond capture");del();require(!s.doc.bonds().alive(ab)&&s.doc.bonds().alive(bc)&&s.doc.stats().aliveAtoms==3,"bond deletion preserves endpoint atoms");undoRedo(chain);++cases;
+    for(auto target:{a,b,c}){reset(chain);hover(chain.atoms().alive(target)->position);require(s.input.hotspot().kind==interaction::HotspotKind::Atom&&s.input.hotspot().object.id==target,"real atom capture");del();require(!s.doc.atoms().alive(target)&&s.doc.stats().aliveAtoms==(target==b?0:2),"delete atom and any newly orphaned endpoints");for(auto id:{ab,bc}){auto bond=chain.bonds().alive(id);require(bool(s.doc.bonds().alive(id))==(bond->beginAtom!=target&&bond->endAtom!=target),"only incident bonds cascade");}undoRedo(chain);++cases;}
+    reset(chain);hover(Vec2(-16,0));require(s.input.hotspot().kind==interaction::HotspotKind::Bond,"real bond capture");del();require(!s.doc.bonds().alive(ab)&&s.doc.bonds().alive(bc)&&!s.doc.atoms().alive(a)&&s.doc.atoms().alive(b),"bond deletion removes only orphaned endpoint");undoRedo(chain);++cases;
     {Document ring;std::vector<ObjectId> atoms;ObjectId first;for(int i=0;i<6;++i){ObjectId id;ring.addAtom(direction(i*60)*32,6,&id);atoms.push_back(id);}for(int i=0;i<6;++i){ObjectId id;ring.addBond(atoms[i],atoms[(i+1)%6],&id);if(!i)first=id;}reset(ring);hover((ring.atoms().alive(atoms[0])->position+ring.atoms().alive(atoms[1])->position)*.5);del();require(s.doc.stats().aliveAtoms==6&&s.doc.stats().aliveBonds==5&&!s.doc.bonds().alive(first),"ring bond opens ring without deleting atoms");undoRedo(ring);++cases;}
+    for(bool selected:{false,true})for(int element:{6,35}){
+        Document fragment;ObjectId root,middle,tip,separate,branch;
+        fragment.addAtom(Vec2(-32,0),6,&root);fragment.addAtom(Vec2(),6,&middle);
+        fragment.addAtom(Vec2(32,0),element,&tip);fragment.addAtom(Vec2(0,80),8,&separate);
+        fragment.addBond(root,middle,nullptr);fragment.addBond(middle,tip,&branch);
+        reset(fragment);if(selected)s.selected={{ObjectKind::Bond,branch}};
+        hover(selected?Vec2(-32,0):Vec2(16,0));del();
+        require(!s.doc.atoms().alive(tip)&&s.doc.atoms().alive(separate)&&s.doc.stats().aliveBonds==1,
+            "Delete terminal methyl or bromide preserves unrelated atoms");
+        undoRedo(fragment);++cases;
+    }
     for(auto kind:{ObjectKind::Atom,ObjectKind::Bond}){reset(chain);ObjectRef selected(kind,kind==ObjectKind::Atom?a:ab);s.selected={selected};hover(chain.atoms().alive(c)->position);del();require(s.doc.atoms().alive(c)&&(kind==ObjectKind::Atom?!s.doc.atoms().alive(a):!s.doc.bonds().alive(ab)),"explicit selection has priority over hover");undoRedo(chain);++cases;}
     reset(chain);hover(Vec2(180,140));del();require(s.doc.digest()==chain.digest()&&s.history.cursor()==0,"empty canvas has no deletion or undo step");hover(Vec2());app.pointerOverCanvas=false;del();require(s.doc.digest()==chain.digest()&&s.history.cursor()==0,"canvas leave cannot delete stale capture");++cases;
     reset(chain);hover(Vec2());app.down=true;require(app.shortcut(VK_DELETE,0,false)&&s.doc.digest()==chain.digest(),"active gesture is not interrupted by hover deletion");app.down=false;require(!app.shortcut(VK_DELETE,0,true)&&s.doc.digest()==chain.digest(),"editor shortcut does not delete geometry");++cases;
@@ -253,7 +306,7 @@ static void checkHoverDelete(App& app,const std::string& dir){
     reset(chain);app.execute(Button("erase","橡皮","erase","chooseEdittingTool_Eraser"));
     auto mouse=[&](UINT message,Vec2 at){auto q=s.view().toDevice(at);SendMessageW(app.canvas,message,message==WM_LBUTTONUP?0:MK_LBUTTON,MAKELPARAM(int(q.x),int(q.y)));};
     mouse(WM_LBUTTONDOWN,Vec2(-42,-10));mouse(WM_MOUSEMOVE,Vec2(8,10));mouse(WM_LBUTTONUP,Vec2(8,10));
-    require(!s.doc.atoms().alive(a)&&!s.doc.atoms().alive(b)&&s.doc.atoms().alive(c),"eraser marquee deletes enclosed atoms");
+    require(!s.doc.atoms().alive(a)&&!s.doc.atoms().alive(b)&&!s.doc.atoms().alive(c),"eraser marquee clears newly orphaned endpoint");
     undoRedo(chain);++cases;
     reset(chain);s.selected={ObjectRef(ObjectKind::Atom,c)};
     app.execute(Button("erase","橡皮","erase","chooseEdittingTool_Eraser"));
@@ -276,7 +329,7 @@ static void checkHoverDelete(App& app,const std::string& dir){
     SetTimer(app.canvas,7751,150,[](HWND hwnd,UINT,UINT_PTR id,DWORD){
         auto popup=FindWindowW(L"#32768",nullptr);
         auto menu=popup?reinterpret_cast<HMENU>(SendMessageW(popup,0x01E1,0,0)):nullptr;
-        pasteVisible=menu&&GetMenuItemID(menu,0)==1&&GetMenuItemCount(menu)==1;
+        pasteVisible=menu&&GetMenuState(menu,1,MF_BYCOMMAND)!=UINT(-1)&&!GetSubMenu(menu,0);
         EndMenu();KillTimer(hwnd,id);
     });
     POINT at={180,150};ClientToScreen(app.canvas,&at);SendMessageW(app.canvas,WM_CONTEXTMENU,WPARAM(app.canvas),MAKELPARAM(at.x,at.y));

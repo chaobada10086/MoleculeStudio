@@ -131,14 +131,22 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
                     bool exposed=true;
                     for(const auto& branch:edges[id]){
                         if(branch.second==b.id||branch.second==edge.second)continue;
-                        // A centered terminal C=O has no stroke on its axis.
-                        // Its two offset strokes do not cover the vertex miter.
+                        // A centered double leaves the shared vertex between its
+                        // strokes. Join the two singles across that empty space.
                         const auto* neighbor=doc.bonds().alive(branch.second);
-                        if(edges[id].size()==3 && doc.atoms().get(id)->element==6 &&
-                           doc.atoms().get(branch.first)->element==8 && edges[branch.first].size()==1 &&
-                           neighbor->order==BondOrder::Double && neighbor->display==BondDisplay::Normal &&
-                           neighbor->stereo==BondStereo::None && b.order==BondOrder::Single && other->order==BondOrder::Single)
-                            continue;
+                        if(edges[id].size()==3&&b.order==BondOrder::Single&&other->order==BondOrder::Single&&
+                           neighbor->order==BondOrder::Double&&neighbor->display==BondDisplay::Normal&&neighbor->stereo==BondStereo::None){
+                            const auto geometry=build(*neighbor,moving,delta);
+                            bool hasStroke=false,throughVertex=false;
+                            for(const auto& shape:geometry.shapes){
+                                if(shape.kind!=bonds::BondShapeKind::Stroke||shape.points.size()!=2)continue;
+                                auto segment=shape.points[1]-shape.points[0];double span=length(segment);
+                                if(span<1e-6)continue;
+                                hasStroke=true;
+                                if(std::abs(cross(segment,vertex-shape.points[0]))<=span*1e-6)throughVertex=true;
+                            }
+                            if(hasStroke&&!throughVertex)continue;
+                        }
                         Vec2 ray=pos(branch.first)-vertex;
                         if(cross(inward,ray)*turn< -1e-8||cross(ray,v)*turn< -1e-8){
                             exposed=false;

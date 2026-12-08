@@ -342,7 +342,7 @@
       <s font="4" size="11" face="1" color="9">Ordner für automatische Sicherungen öffnen</s>
     </t>
     <t id="538" p="526.00 507.00" Justification="Left" color="4" MoleculeStudioGuideWidth="240">
-      <s font="4" size="7.82" face="0" color="4">Eine .r62doc-Datei nach Zeitstempel wählen und in der App öffnen.</s>
+      <s font="4" size="7.82" face="0" color="4">Eine .molstudio-Datei nach Zeitstempel wählen und in der App öffnen.</s>
     </t>
     <t id="539" p="526.00 523.00" Justification="Left" color="4" MoleculeStudioGuideWidth="238">
       <s font="4" size="9.4" face="0" color="4">Als .molstudio oder .cdxml speichern.</s>
@@ -1865,7 +1865,7 @@
     <t id="663" p="486.00 6530.00" Justification="Left" color="4">
       <s font="4" size="13.00" face="1" color="4">Wiederherstellen einer Kopie</s></t>
     <t id="664" p="487.00 6549.00" Justification="Left" color="4">
-      <s font="4" size="11.00" face="0" color="4">Öffnen Sie die AutoSave-Folder, wählen Sie eine .r62doc nach seiner</s></t>
+      <s font="4" size="11.00" face="0" color="4">Öffnen Sie die AutoSave-Folder, wählen Sie eine .molstudio nach seiner</s></t>
     <t id="105313" p="487.00 6563.00" Justification="Left" color="4">
       <s font="4" size="11.00" face="0" color="4">Zeitstempel und öffnen Sie sie in der Anwendung. Überprüfen Sie die Inhalte</s></t>
     <t id="105314" p="487.00 6577.00" Justification="Left" color="4">
