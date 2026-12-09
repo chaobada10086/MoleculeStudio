@@ -2,6 +2,7 @@
 #include "app_paths.hpp"
 namespace contextmenu {
 enum Scope { Selection, Blank, Electron, Valence, Table, TableEditor, Tlc, TlcEditor };
+constexpr UINT convertTableStyle=11;
 struct Option { Scope scope; int command; const wchar_t* key; const wchar_t* category; const wchar_t* caption; bool initiallyVisible; };
 inline const std::vector<Option>& options(){
     static const std::vector<Option> rows={
@@ -63,6 +64,7 @@ inline const std::vector<Option>& options(){
         {Table,8,L"menu.Table.8",L"表格",L"复制表格",true},
         {Table,9,L"menu.Table.9",L"表格",L"粘贴表格",true},
         {Table,10,L"menu.Table.10",L"表格",L"编辑表格…",true},
+        {Table,convertTableStyle,L"menu.Table.convertStyle",L"表格",L"切换普通表格 / 三线表",true},
         {TableEditor,1,L"menu.TableEditor.1",L"表格编辑",L"上方插入行",true},
         {TableEditor,2,L"menu.TableEditor.2",L"表格编辑",L"下方插入行",true},
         {TableEditor,3,L"menu.TableEditor.3",L"表格编辑",L"删除所选行",true},
@@ -72,6 +74,7 @@ inline const std::vector<Option>& options(){
         {TableEditor,7,L"menu.TableEditor.7",L"表格编辑",L"行间距…",true},
         {TableEditor,8,L"menu.TableEditor.8",L"表格编辑",L"复制所选单元格",true},
         {TableEditor,9,L"menu.TableEditor.9",L"表格编辑",L"粘贴多行多列",true},
+        {TableEditor,convertTableStyle,L"menu.TableEditor.convertStyle",L"表格编辑",L"切换普通表格 / 三线表",true},
         {Tlc,1,L"menu.Tlc.1",L"薄层板",L"复制到左侧样品列",true},
         {Tlc,2,L"menu.Tlc.2",L"薄层板",L"复制到右侧样品列",true},
         {Tlc,3,L"menu.Tlc.3",L"薄层板",L"复制到全部样品列",true},
@@ -142,7 +145,48 @@ inline bool folded(const std::wstring& category){
         apppaths::dataFile(L"recovery.ini").c_str())!=0;
 }
 inline ULONG_PTR separatorTag(){static const char marker=0;return reinterpret_cast<ULONG_PTR>(&marker);}
-inline LRESULT CALLBACK separatorProc(HWND owner,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR){
+struct MenuText {
+    HFONT font=nullptr;
+    std::map<ULONG_PTR,std::wstring> labels;
+    ~MenuText(){if(font)DeleteObject(font);}
+    void prepare(HMENU menu){
+        for(int i=0;i<GetMenuItemCount(menu);++i){
+            if(GetMenuState(menu,i,MF_BYPOSITION)&MF_SEPARATOR)continue;
+            wchar_t title[512]={};GetMenuStringW(menu,i,title,512,MF_BYPOSITION);
+            auto key=labels.size()+1;labels[key]=title;
+            MENUITEMINFOW item={};item.cbSize=sizeof(item);item.fMask=MIIM_FTYPE|MIIM_DATA;
+            item.fType=MFT_OWNERDRAW;item.dwItemData=key;SetMenuItemInfoW(menu,i,TRUE,&item);
+            if(auto child=GetSubMenu(menu,i))prepare(child);
+        }
+    }
+};
+inline LRESULT CALLBACK separatorProc(HWND owner,UINT msg,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
+    auto& text=*reinterpret_cast<MenuText*>(data);int dpi=GetDpiForWindow(owner);
+    if(msg==WM_MEASUREITEM||msg==WM_DRAWITEM){
+        bool measure=msg==WM_MEASUREITEM;
+        auto m=reinterpret_cast<MEASUREITEMSTRUCT*>(l);auto d=reinterpret_cast<DRAWITEMSTRUCT*>(l);
+        if(m->CtlType==ODT_MENU){
+            auto it=text.labels.find(measure?m->itemData:d->itemData);
+            if(it!=text.labels.end()){
+                auto split=it->second.find(L'\t');auto title=it->second.substr(0,split);
+                auto key=split==std::wstring::npos?std::wstring():it->second.substr(split+1);
+                HDC dc=measure?GetDC(owner):d->hDC;int saved=SaveDC(dc);SelectObject(dc,text.font);
+                int pad=MulDiv(8,dpi,96);
+                if(measure){
+                    SIZE a={},b={};GetTextExtentPoint32W(dc,title.c_str(),int(title.size()),&a);GetTextExtentPoint32W(dc,key.c_str(),int(key.size()),&b);
+                    m->itemWidth=a.cx+b.cx+pad*(key.empty()?3:5);m->itemHeight=a.cy+pad;
+                }else{
+                    RECT r=d->rcItem;bool selected=d->itemState&ODS_SELECTED;
+                    FillRect(dc,&r,GetSysColorBrush(selected?COLOR_HIGHLIGHT:COLOR_MENU));SetBkMode(dc,TRANSPARENT);
+                    SetTextColor(dc,GetSysColor(d->itemState&(ODS_DISABLED|ODS_GRAYED)?COLOR_GRAYTEXT:selected?COLOR_HIGHLIGHTTEXT:COLOR_MENUTEXT));
+                    r.left+=2*pad;r.right-=2*pad;UINT flags=DT_SINGLELINE|DT_VCENTER;
+                    if(d->itemState&ODS_CHECKED){RECT check=d->rcItem;DrawTextW(dc,L"✓",1,&check,flags);}
+                    DrawTextW(dc,title.c_str(),-1,&r,flags);DrawTextW(dc,key.c_str(),-1,&r,flags|DT_RIGHT);
+                }
+                RestoreDC(dc,saved);if(measure)ReleaseDC(owner,dc);return TRUE;
+            }
+        }
+    }
     if(msg==WM_MEASUREITEM){
         auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
         if(item&&item->CtlType==ODT_MENU&&item->itemData==separatorTag()){
@@ -196,7 +240,13 @@ inline HMENU groupedMenu(Scope scope,HMENU menu){
 }
 inline int show(Scope scope,HMENU menu,UINT flags,int x,int y,int reserved,HWND owner,const RECT* bounds){
     HMENU grouped=groupedMenu(scope,menu);
-    const auto hook=SetWindowSubclass(owner,separatorProc,separatorTag(),0);
+    MenuText text;NONCLIENTMETRICSW metrics={};metrics.cbSize=sizeof(metrics);
+    UINT dpi=GetDpiForWindow(owner);
+    SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0,dpi);
+    metrics.lfMenuFont.lfHeight-=MulDiv(2,dpi,72);
+    text.font=CreateFontIndirectW(&metrics.lfMenuFont);
+    const auto hook=SetWindowSubclass(owner,separatorProc,separatorTag(),reinterpret_cast<DWORD_PTR>(&text));
+    if(hook&&text.font)text.prepare(grouped);
     int choice=GetMenuItemCount(grouped)?TrackPopupMenu(grouped,flags,x,y,reserved,owner,bounds):0;
     if(hook)RemoveWindowSubclass(owner,separatorProc,separatorTag());
     DestroyMenu(grouped);return choice;

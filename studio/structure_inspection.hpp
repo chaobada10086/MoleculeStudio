@@ -373,7 +373,7 @@ void App::fragmentAnalysis(const std::string& requested,ObjectId inputSite,const
             throw std::runtime_error(out);
         if(op=="generate-tautomer"){
             std::string drawing;
-            if(!tautomerpicker::choose(h,out,drawing)){status="已取消互变异构体选择";invalidate();return;}
+            if(!tautomerpicker::choose(h,xml.str(),out,drawing)){status="已取消互变异构体选择";invalidate();return;}
             out=std::move(drawing);
         }
         if(placing){

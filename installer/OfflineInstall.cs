@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.8.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.9.0")]
 
 class OfflineInstall : Form {
     TextBox destination = new TextBox { Left=24, Top=65, Width=540 };
@@ -84,9 +84,14 @@ class OfflineInstall : Form {
     void CreateShortcut(string root) {
         dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MoleculeStudio.lnk");
-        if(File.Exists(path)) path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MoleculeStudio-Offline-"+DateTime.Now.ToString("yyyyMMddHHmmss")+".lnk");
+        string exe=Path.Combine(root,"MoleculeStudio.exe");
         dynamic link=shell.CreateShortcut(path);
-        link.TargetPath=Path.Combine(root,"MoleculeStudio.exe"); link.WorkingDirectory=root; link.IconLocation=link.TargetPath+",0"; link.Save();
+        if(File.Exists(path)&&!String.Equals((string)link.TargetPath,exe,StringComparison.OrdinalIgnoreCase)
+            &&!ShellRegistration.IsExplorerShortcut((string)link.TargetPath,(string)link.Arguments)){
+            path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"MoleculeStudio-Offline-"+DateTime.Now.ToString("yyyyMMddHHmmss")+".lnk");
+            link=shell.CreateShortcut(path);
+        }
+        link.TargetPath=exe; link.Arguments=""; link.WorkingDirectory=root; link.IconLocation=exe+",0"; link.Save();
     }
     // A unified release carries its Core ZIP after the PE image. ZIP offsets
     // are written relative to the entire executable, so the normal extractor
@@ -174,6 +179,7 @@ class OfflineInstall : Form {
                         });
                     }
                 });
+                ShellRegistration.Register(root);
                 if(withShortcut)CreateShortcut(root);
                 progress.Value=progress.Maximum;
                 status.Text="安装完成："+root+(withShortcut?"\n可通过桌面快捷方式启动。":"");

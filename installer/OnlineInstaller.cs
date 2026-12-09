@@ -17,7 +17,7 @@ using System.Windows.Markup;
 using System.Windows.Media;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.8.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.9.0")]
 class OnlineInstaller {
  // Four component model: Core -> AIBasic -> AIAdvanced -> OCSR.
  // Protocol 3 also supports the standalone drawing plugin without the retired DSH runtime.
@@ -711,6 +711,7 @@ class OnlineInstaller {
    CommitTransaction();
   }catch{RollbackTransaction();throw;}
   File.WriteAllText(LastRoot,Path.GetFullPath(root));
+  ShellRegistration.Register(root);
   if(shortcut)Shortcut(root,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),false);
   Report("已完成安装："+Names(plan)+(shortcut?" · 桌面快捷方式已就绪":""),100);
  }
@@ -779,8 +780,12 @@ class OnlineInstaller {
     try{
      bool same=string.Equals((string)ComGet(link,"TargetPath"),target,StringComparison.OrdinalIgnoreCase);
      if(remove){if(same&&(string)ComGet(link,"Description")==ShortcutDescription)File.Delete(path);continue;}
-     if(exists){if(same)return;if(i==0)continue;throw new IOException("桌面存在同名快捷方式，已保留，请手动处理："+path);}
-     ComSet(link,"TargetPath",target);ComSet(link,"WorkingDirectory",root);ComSet(link,"IconLocation",target+",0");ComSet(link,"Description",ShortcutDescription);link.GetType().InvokeMember("Save",BindingFlags.InvokeMethod,null,link,null);return;
+     if(exists&&!same&&!ShellRegistration.IsExplorerShortcut((string)ComGet(link,"TargetPath"),(string)ComGet(link,"Arguments"))){
+      if(i==0)continue;
+      throw new IOException("桌面存在同名快捷方式，已保留，请手动处理："+path);
+     }
+     if(same&&String.IsNullOrEmpty((string)ComGet(link,"Arguments")))return;
+     ComSet(link,"TargetPath",target);ComSet(link,"Arguments","");ComSet(link,"WorkingDirectory",root);ComSet(link,"IconLocation",target+",0");ComSet(link,"Description",ShortcutDescription);link.GetType().InvokeMember("Save",BindingFlags.InvokeMethod,null,link,null);return;
     }finally{Marshal.FinalReleaseComObject(link);}
    }
   }finally{Marshal.FinalReleaseComObject(shell);}

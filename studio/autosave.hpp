@@ -37,7 +37,13 @@ struct Draft {
     HANDLE lock=INVALID_HANDLE_VALUE;
     ~Draft(){release();}
     void release(){if(lock!=INVALID_HANDLE_VALUE)CloseHandle(lock);lock=INVALID_HANDLE_VALUE;path.clear();}
-    void discard(){if(lock!=INVALID_HANDLE_VALUE)DeleteFileW(path.c_str());release();}
+    void discard(){
+        if(lock!=INVALID_HANDLE_VALUE){
+            DeleteFileW(path.c_str());
+            DeleteFileW((path+L".large").c_str());
+        }
+        release();
+    }
     bool attach(const std::wstring& name){
         lock=claim(name);
         if(lock==INVALID_HANDLE_VALUE)return false;
@@ -52,7 +58,7 @@ struct Draft {
         return attach(folder()+L"\\draft-"+guid+L"-"+title+L".molstudio");
     }
 };
-struct Entry {std::wstring path,title; SYSTEMTIME time; ULONGLONG stamp;};
+struct Entry {std::wstring path,title; SYSTEMTIME time; ULONGLONG stamp;bool large;};
 inline std::vector<Entry> pending(){
     std::vector<Entry> result;
     WIN32_FIND_DATAW f;auto dir=folder()+L"\\";
@@ -64,7 +70,9 @@ inline std::vector<Entry> pending(){
         HANDLE lock=claim(path);if(lock==INVALID_HANDLE_VALUE)continue;
         CloseHandle(lock);FILETIME local;SYSTEMTIME time={};
         FileTimeToLocalFileTime(&f.ftLastWriteTime,&local);FileTimeToSystemTime(&local,&time);
-        result.push_back({path,name.substr(split+2,name.rfind(L'.')-split-2),time,ticks(f.ftLastWriteTime)});
+        bool large=((ULONGLONG(f.nFileSizeHigh)<<32)|f.nFileSizeLow)>file_open::largeThreshold||
+                   GetFileAttributesW((path+L".large").c_str())!=INVALID_FILE_ATTRIBUTES;
+        result.push_back({path,name.substr(split+2,name.rfind(L'.')-split-2),time,ticks(f.ftLastWriteTime),large});
     }while(FindNextFileW(it,&f));
     FindClose(it);
     std::sort(result.begin(),result.end(),[](const Entry& a,const Entry& b){return a.stamp>b.stamp;});
@@ -81,7 +89,13 @@ inline bool snapshot(Session& s,const std::wstring& draft=L""){
     FILE* fp=_wfopen(temp.c_str(),L"wb");if(!fp)return false;
     bool ok=fwrite(data.data(),1,data.size(),fp)==data.size();ok=fclose(fp)==0&&ok;
     if(ok&&MoveFileExW(temp.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
-        if(!draft.empty())CopyFileW(draft.c_str(),target.c_str(),TRUE);
+        if(!draft.empty()){
+            if(!s.sourcePath.empty()&&file_open::large(W(s.sourcePath))){
+                HANDLE marker=CreateFileW((draft+L".large").c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+                if(marker!=INVALID_HANDLE_VALUE)CloseHandle(marker);
+            }
+            CopyFileW(draft.c_str(),target.c_str(),TRUE);
+        }
         return true;
     }
     DeleteFileW(temp.c_str());return false;

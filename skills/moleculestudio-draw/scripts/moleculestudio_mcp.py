@@ -259,7 +259,8 @@ async def serve():
         'mode':{'type':'string','enum':['color','mono']},
         'detail':{'type':'string','enum':['low','normal','high']},
         'gap':{'type':'integer','minimum':0,'maximum':3}},['image','output'])
-    entries=[trace_tool,
+    import brush_tools
+    entries=brush_tools.entries(tool)+[trace_tool,
         tool('draw','Run ordered {tool,args} calls. File coordinates are CDXML points from top left. '
              'new:N and created refer to objects staged in this execution segment. Inspect the saved file for durable refs. '
              'Long requests return job_id; poll job_status.',{'calls':{'type':'array','minItems':1,'maxItems':120,
@@ -284,7 +285,9 @@ async def serve():
     @server.call_tool()
     async def call_tool(name,arguments):
         args=dict(arguments or {})
-        if name=='trace_image':
+        if name in ('paint_brush','brush_presets','save_brush_preset'):
+            value=await asyncio.to_thread(brush_tools.call,name,args,Path(CLI).resolve().parents[3])
+        elif name=='trace_image':
             script=Path(CLI).resolve().parents[3]/'trace_image.py'
             run=await asyncio.to_thread(subprocess.run,[PYTHON,'-X','utf8',str(script),'--mcp'],
                 input=json.dumps(args).encode(),capture_output=True,timeout=90)

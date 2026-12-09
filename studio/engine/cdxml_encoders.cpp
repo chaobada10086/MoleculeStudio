@@ -272,6 +272,19 @@ std::string bondSignature(const core::BondRecord& bond) {
 // A path or annotation signature covers exactly the fields the writer can emit for
 // that object, so an edited shape is regenerated while an untouched one is re-emitted.
 std::string pathSignature(const core::Document& document, const core::PathRecord& path) {
+    // Signatures are internal edit detectors. Encode exact values without decimal formatting.
+    // Legacy native documents retain their old signature until their CDXML is regenerated.
+    const auto* previous=document.extensions(core::ObjectRef(core::ObjectKind::Path,path.id)).findValue(signatureKey(core::ObjectKind::Path,path.id));
+    if(!previous||previous->compare(0,5,"path ")!=0){
+        std::string key="path2:";key.reserve(80+path.points.size()*33);
+        auto hex=[&](uint64_t bits){for(int shift=60;shift>=0;shift-=4)key+="0123456789abcdef"[(bits>>shift)&15];};
+        auto number=[&](double v){uint64_t bits;static_assert(sizeof(bits)==sizeof(v),"double width");std::memcpy(&bits,&v,sizeof(bits));hex(bits);};
+        for(auto point:path.points){number(point.x);number(point.y);}
+        key+='|';for(auto kind:path.pointKind)key+=char('0'+kind);
+        key+='|';key+=path.closed?'1':'0';key+=path.fillEnabled?'1':'0';hex(path.fillRGBA);number(path.style.width);hex(path.style.colorRGBA);hex(path.style.dash);
+        return key;
+    }
+
     std::ostringstream out;
     out << "path";
     for (size_t i = 0; i < path.points.size(); ++i)

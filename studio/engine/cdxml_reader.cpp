@@ -442,6 +442,7 @@ bool sliceSource(ReaderContext& ctx, const XMLElement* element,
         size_t close=after;char quote=0;for(;close<bytes.size();++close){char c=bytes[close];if(quote){if(c==quote)quote=0;}else if(c==34||c==39)quote=c;else if(c==62)break;}
         if(close>=bytes.size())return false;
         if(!wanted)break;
+        if(bytes.compare(at,needle.size(),needle)==0)break; // Exact first id attribute, already decoded by the main DOM.
         std::string tag=bytes.substr(at,close-at+1);if(tag.size()>1&&tag[tag.size()-2]!='/')tag.insert(tag.size()-1,"/");
         tinyxml2::XMLDocument candidate;if(candidate.Parse(tag.c_str())==tinyxml2::XML_SUCCESS){auto node=candidate.RootElement();auto id=node?node->Attribute("id"):nullptr;if(id&&std::strcmp(id,wanted)==0)break;}
         at=bytes.find(open,close+1);
@@ -1218,7 +1219,7 @@ Error readGraphic(ReaderContext& ctx, const XMLElement* element, const char* ele
     Error r = declareId(ctx, element, true, &sourceId);
     if (!r.ok()) return r;
 
-    AttrTable table;
+    static const AttrTable table=[](){AttrTable attributes;
     const char* const allowed[] = {
         "id", "GraphicType", "ArrowType", "BracketType", "OrbitalType", "SymbolType",
         "BoundingBox", "LineWidth", "Color", "color", "FillType", "FadePercent",
@@ -1231,7 +1232,8 @@ Error readGraphic(ReaderContext& ctx, const XMLElement* element, const char* ele
         "PrintTrimMarks", "xyz", "Visible"
     };
     for (size_t i = 0; i < sizeof(allowed) / sizeof(allowed[0]); ++i)
-        table.allow(allowed[i]);
+        attributes.allow(allowed[i]);
+    return attributes;}();
     r = applyAttributeGate(ctx, element, table, ObjectRef(), false);
     if (!r.ok()) return r;
 
@@ -1278,15 +1280,30 @@ Error readGraphic(ReaderContext& ctx, const XMLElement* element, const char* ele
             record.pointKind.assign(2, 0);
         }
         record.closed = (type == "rectangle" || type == "oval");
-        if(const char* curve=element->Attribute("CurvePoints")){record.points.clear();std::istringstream input(curve);double x,y;while(input>>x>>y)record.points.push_back(core::Vec2(x,y));record.pointKind.assign(record.points.size(),0);record.closed=(element->IntAttribute("CurveType")&1)!=0;}
-        if(const char* vertices=element->Attribute("MoleculeStudioPath")){record.points.clear();std::istringstream input(vertices);double x,y;while(input>>x>>y)record.points.push_back(core::Vec2(x,y));record.pointKind.assign(record.points.size(),0);record.fillEnabled=(element->IntAttribute("CurveType")&128)!=0;record.fillRGBA=element->UnsignedAttribute("MoleculeStudioFill");}
-        // Older exports translated the standard curve but left the private
-        // vertices at the document origin. Both encodings start at the same knot.
-        if(element->Attribute("MoleculeStudioPath") && !record.points.empty()){
-            if(const char* native=element->Attribute("CurvePoints")){
-                double x,y; std::istringstream in(native);
-                if(in>>x>>y){auto delta=core::Vec2(x,y)-record.points.front();
-                    for(auto& pt:record.points)pt=pt+delta;}
+        const char* controls=element->Attribute("CurvePoints");
+        const char* vertices=element->Attribute("MoleculeStudioPath");
+        if(controls||vertices){
+            if(controls)record.closed=(element->IntAttribute("CurveType")&1)!=0;
+            record.points.clear();
+            std::istringstream coordinates(vertices?vertices:controls);
+            double x,y;while(coordinates>>x>>y)record.points.emplace_back(x,y);
+            record.pointKind.assign(record.points.size(),0);
+            if(vertices){
+                record.fillEnabled=(element->IntAttribute("CurveType")&128)!=0;
+                record.fillRGBA=element->UnsignedAttribute("MoleculeStudioFill");
+                // Recover the translation used in older exports from just the first knot.
+                if(controls&&!record.points.empty()){
+                    const char* stop=controls;
+                    for(int i=0;i<2;++i){
+                        while(*stop&&std::isspace(static_cast<unsigned char>(*stop)))++stop;
+                        while(*stop&&!std::isspace(static_cast<unsigned char>(*stop)))++stop;
+                    }
+                    std::istringstream first(std::string(controls,stop));
+                    if(first>>x>>y){
+                        auto delta=core::Vec2(x,y)-record.points.front();
+                        if(delta.x!=0||delta.y!=0)for(auto& point:record.points)point=point+delta;
+                    }
+                }
             }
         }
         if(const char* value=element->Attribute("MoleculeStudioPathKinds")){
@@ -1991,6 +2008,7 @@ static void resolveNameLinks(core::Document& document) {
 // diagram groups; chemical fragments and arbitrary source envelopes keep their
 // existing lossless import behaviour.
 static void resolveProjectionGroups(const std::string& bytes, core::Document& document) {
+    if(bytes.find("<group")==std::string::npos&&bytes.find("MoleculeStudioRepeatMembers")==std::string::npos)return;
     tinyxml2::XMLDocument xml;if(xml.Parse(bytes.c_str())!=tinyxml2::XML_SUCCESS)return;
     std::map<int,core::ObjectRef> ids;
     for(const auto& t:document.texts().records())if(t.isAlive()&&t.sourceId>0)ids[t.sourceId]=core::ObjectRef(core::ObjectKind::Text,t.id);
@@ -2014,7 +2032,7 @@ static void resolveProjectionGroups(const std::string& bytes, core::Document& do
                 core::ObjectId id;document.addGroup(group,&id);
             }
         }
-        if(std::string(e->Name())=="group"&&(name=="Fischer projection"||name=="Sawhorse projection"||name=="Newman projection")){
+        if(std::string(e->Name())=="group"&&(name=="Fischer projection"||name=="Sawhorse projection"||name=="Newman projection"||name=="Brush stroke")){
             core::GroupRecord g;g.label=name;g.sourceId=e->IntAttribute("id",0);
             std::function<void(const tinyxml2::XMLElement*)> members=[&](const tinyxml2::XMLElement* n){for(;n;n=n->NextSiblingElement()){auto found=ids.find(n->IntAttribute("id",0));if(found!=ids.end())g.members.push_back(found->second);else members(n->FirstChildElement());}};
             members(e->FirstChildElement());if(g.members.size()>1){core::ObjectId id;document.addGroup(g,&id);}
@@ -2061,10 +2079,18 @@ core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
     RefusalReport localRefusals;
     // Parse into a scratch document: a refusal must leave the caller untouched.
     core::Document scratch;
-    std::string input=studio_projection_io::normalize(studio_projection_export::strip(bytes));repairUnreferencedArrowIds(input);std::map<size_t,std::string> chargeTables;std::vector<std::pair<graphics::TableData,std::string>> tables;std::set<size_t> lockedTables,lockedFigures;
+    std::string prepared;
+    const bool projections=bytes.find("MoleculeStudioProjection")!=std::string::npos||bytes.find("<group")!=std::string::npos;
+    const bool arrows=bytes.find("<arrow")!=std::string::npos;
+    if(projections)prepared=studio_projection_io::normalize(studio_projection_export::strip(bytes));
+    else if(arrows)prepared=bytes;
+    if(arrows)repairUnreferencedArrowIds(prepared);
+    const std::string& input=(projections||arrows)?prepared:bytes;
+    std::string tableInput;
+    std::map<size_t,std::string> chargeTables;std::vector<std::pair<graphics::TableData,std::string>> tables;std::set<size_t> lockedTables,lockedFigures;
     std::vector<std::pair<experimental::PlateFigure,experimental::PlateFrame>> figures;std::vector<double> figureDiameters;std::vector<bool> figureRf;
     tinyxml2::XMLDocument tableXml;
-    if(tableXml.Parse(input.c_str())==tinyxml2::XML_SUCCESS&&tableXml.RootElement()){
+    if((input.find("<tlcplate")!=std::string::npos||input.find("MoleculeStudioTLC")!=std::string::npos||input.find("MoleculeStudioTable")!=std::string::npos)&&tableXml.Parse(input.c_str())==tinyxml2::XML_SUCCESS&&tableXml.RootElement()){
         std::function<Error(tinyxml2::XMLElement*)> scan=[&](tinyxml2::XMLElement* parent)->Error{
             for(auto node=parent->FirstChildElement();node;){auto next=node->NextSiblingElement();
                 if(std::strcmp(node->Name(),"tlcplate")==0){
@@ -2105,9 +2131,10 @@ core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
                 }else{auto e=scan(node);if(!e.ok())return e;}node=next;
             }return Error();};
         auto e=scan(tableXml.RootElement());if(!e.ok())return e;
-        if(!tables.empty()||!figures.empty()){tinyxml2::XMLPrinter out;tableXml.Print(&out);input=out.CStr();}
+        if(!tables.empty()||!figures.empty()){tinyxml2::XMLPrinter out;tableXml.Print(&out);tableInput=out.CStr();}
     }
-    Error parsed = readInto(input, scratch, &local, &localRefusals, options);
+    const std::string& sceneInput=tableInput.empty()?input:tableInput;
+    Error parsed = readInto(sceneInput, scratch, &local, &localRefusals, options);
     if (!parsed.ok()) {
         if (refusals) *refusals = localRefusals;
         return parsed;
@@ -2143,7 +2170,7 @@ core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
             core::ObjectId id;auto e=experimental::addFigure(scratch,item.first,item.second,scratch.defaultLineWidth(),&id);if(!e.ok())return e;if(lockedFigures.count(figureIndex))scratch.extensions(experimental::figureRef(id)).set("pst.attr.MoleculeStudioLocked","yes");scratch.extensions(experimental::figureRef(id)).set("studio.tlc.spotDiameter",std::to_string(figureDiameters[figureIndex]));scratch.extensions(experimental::figureRef(id)).set("studio.tlc.showRf",figureRf[figureIndex++]?"1":"0");
         }
     }
-    resolveProjectionGroups(input,scratch);
+    resolveProjectionGroups(sceneInput,scratch);
     projection_molecule::migrateLegacy(scratch);
     resolveNameLinks(scratch);
     for(const auto& atom:scratch.atoms().records())if(atom.isAlive()){

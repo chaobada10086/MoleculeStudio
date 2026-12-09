@@ -1,7 +1,7 @@
 # MoleculeStudio AI 绘图工具（当前版）
 
-适配 MoleculeStudio 1.1.8.0，绘图增强插件 1.9.0，更新于 2026-12-04。
-基础工具 43 个，插件工具 24 个，文件工具 12 个，合计 79 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
+适配 MoleculeStudio 1.1.9.0，绘图增强插件 1.9.0，更新于 2026-12-04。
+基础工具 46 个，插件工具 24 个，文件工具 12 个，合计 82 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
 
 ## 桌面助手、文件批绘与 MCP
 
@@ -93,6 +93,9 @@
 | `draw_curve` | 绘制可编辑的平滑二次贝塞尔曲线。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。 |
 | `search_drawing_templates` | 查询与新版软件结构库同步的 110 类母体、112 个环变体；支持中文、英文、别名和分类。返回准确模板 ID，离线可用。 |
 | `draw_library_template` | 按查询返回的模板 ID 绘制新版环库的精确二维骨架，保持原子、键级、楔键和当前文档键长。返回可继续编辑的引用。 |
+| `paint_brush` | 用命名画笔预设或自定义笔尖在当前页面绘制独立笔迹或套索渐变。坐标与 draw_path 一致。 |
+| `brush_presets` | List brush presets shared with the graphics ribbon. |
+| `save_brush_preset` | Save a named brush preset for the desktop and MCP. |
 | `layout_report` | 查看当前画布的顶层对象组、包围盒、组间重叠、建议插入位置和 ASCII 布局图。排版、检查遮挡或落笔前使用；不会修改文档。 |
 | `draw_reaction` | 一次绘制完整反应式：反应物 + 反应箭头 + 产物 + 条件 + 可选名称，自动横向排版并留出间距。反应物/产物项支持 name:名称、smiles:SMILES、cid:CID；中文常用名可直接写；可用 reactant_labels/product_labels 指定 1a 等编号。优先用它画反应式，不要逐个手摆分子和箭头。 |
 | `draw_curved_arrow` | 绘制原生可编辑机理箭头，自动避开键和文字。优先用 source/target 原子或键引用精确定位，也可传坐标。fishhook=true 为单电子；route=false 固定 bend。 |

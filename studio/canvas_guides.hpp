@@ -23,19 +23,19 @@ void App::appendTableDragControls(render::OverlayScene& overlay){
     };
     label("行",c.addRow.X-15,c.addRow.Y+13);label("列",c.addCol.X+4,c.addCol.Y-4);
 }
-void App::canvasGuides(){
+void App::canvasGuides(HDC target){
     if(firstSheetPreview){
         const auto page=studioio::Page::get(s.doc);
         auto view=s.view();
         auto tl=view.toDevice(Vec2(page.x,page.y));
         auto br=view.toDevice(Vec2(page.x+page.width,page.y+page.height));
-        int saved=SaveDC(dc);
-        ExcludeClipRect(dc,int(std::floor(tl.x)),int(std::floor(tl.y)),int(std::ceil(br.x)),int(std::ceil(br.y)));
+        int saved=SaveDC(target);
+        ExcludeClipRect(target,int(std::floor(tl.x)),int(std::floor(tl.y)),int(std::ceil(br.x)),int(std::ceil(br.y)));
         RECT client;GetClientRect(canvas,&client);
-        SetDCBrushColor(dc,s.whiteCanvas?RGB(255,255,255):RGB(238,240,242));
-        FillRect(dc,&client,(HBRUSH)GetStockObject(DC_BRUSH));RestoreDC(dc,saved);
+        SetDCBrushColor(target,s.whiteCanvas?RGB(255,255,255):RGB(238,240,242));
+        FillRect(target,&client,(HBRUSH)GetStockObject(DC_BRUSH));RestoreDC(target,saved);
     }
-    TableControls tableControls;bool hasTableControls=!tableDragActive&&tableControlLayout(&tableControls);if(!crosshairs&&!rulers&&!splitter&&!hasTableControls)return;Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);Pen pen(Color(170,130,146,157),1);int w=s.renderView.widthPx,height=s.renderView.heightPx;auto v=s.view();if(crosshairs){pen.SetDashStyle(DashStyleDot);g.DrawLine(&pen,0.f,float(pointerPixel.y),float(w),float(pointerPixel.y));g.DrawLine(&pen,float(pointerPixel.x),0.f,float(pointerPixel.x),float(height));pen.SetDashStyle(DashStyleSolid);}if(rulers){SolidBrush bg(Color(255,246,247,248));g.FillRectangle(&bg,0,0,w,22);g.FillRectangle(&bg,0,0,22,height);auto tl=v.toDocument(Vec2()),br=v.toDocument(Vec2(w,height));double step=v.scale<.4?100:v.scale<1?50:10;for(double x=std::floor(tl.x/step)*step;x<=br.x;x+=step){float px=float(v.toDevice(Vec2(x,0)).x);g.DrawLine(&pen,px,17.f,px,22.f);txt(g,std::to_string(int(x)),RectF(px+2,0,45,16),9,muted);}for(double y=std::floor(tl.y/step)*step;y<=br.y;y+=step){float py=float(v.toDevice(Vec2(0,y)).y);g.DrawLine(&pen,17.f,py,22.f,py);txt(g,std::to_string(int(y)),RectF(0,py+2,24,16),8,muted);}txt(g,"pt",RectF(1,0,19,18),8,muted);}
+    TableControls tableControls;bool hasTableControls=!tableDragActive&&tableControlLayout(&tableControls);if(!crosshairs&&!rulers&&!splitter&&!hasTableControls)return;Graphics g(target);g.SetSmoothingMode(SmoothingModeAntiAlias);Pen pen(Color(170,130,146,157),1);int w=s.renderView.widthPx,height=s.renderView.heightPx;auto v=s.view();if(crosshairs){pen.SetDashStyle(DashStyleDot);g.DrawLine(&pen,0.f,float(pointerPixel.y),float(w),float(pointerPixel.y));g.DrawLine(&pen,float(pointerPixel.x),0.f,float(pointerPixel.x),float(height));pen.SetDashStyle(DashStyleSolid);}if(rulers){SolidBrush bg(Color(255,246,247,248));g.FillRectangle(&bg,0,0,w,22);g.FillRectangle(&bg,0,0,22,height);auto tl=v.toDocument(Vec2()),br=v.toDocument(Vec2(w,height));double step=v.scale<.4?100:v.scale<1?50:10;for(double x=std::floor(tl.x/step)*step;x<=br.x;x+=step){float px=float(v.toDevice(Vec2(x,0)).x);g.DrawLine(&pen,px,17.f,px,22.f);txt(g,std::to_string(int(x)),RectF(px+2,0,45,16),9,muted);}for(double y=std::floor(tl.y/step)*step;y<=br.y;y+=step){float py=float(v.toDevice(Vec2(0,y)).y);g.DrawLine(&pen,17.f,py,22.f,py);txt(g,std::to_string(int(y)),RectF(0,py+2,24,16),8,muted);}txt(g,"pt",RectF(1,0,19,18),8,muted);}
     if(hasTableControls){auto drawControl=[&](const RectF& r,const char* glyph){roundbox(g,r,4,Color(255,255,255,255));Pen edge(Color(255,0,126,115),1);g.DrawRectangle(&edge,r.X,r.Y,r.Width,r.Height);txt(g,glyph,r,18*scale,teal,true,true);};drawControl(tableControls.addRow,"+");drawControl(tableControls.delRow,"−");drawControl(tableControls.addCol,"+");drawControl(tableControls.delCol,"−");txt(g,"行",RectF(tableControls.addRow.X-17,tableControls.addRow.Y,15,18),9,muted,false,true);txt(g,"列",RectF(tableControls.addCol.X,tableControls.addCol.Y-16,18,15),9,muted,false,true);}
     if(splitter){
         auto page=studioio::Page::get(s.doc);

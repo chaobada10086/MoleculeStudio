@@ -2,6 +2,7 @@
 namespace tautomerpicker {
 struct Picker {
     std::vector<std::string> keys,drawings;
+    std::string source;
     groupchoice::Dialog painter{};
     std::vector<std::unique_ptr<Session>> pictures;
     size_t first=0,chosen=0;
@@ -11,7 +12,7 @@ struct Picker {
     bool load(HWND owner){
         const size_t n=count();
         if(drawings[first].empty()){
-            std::string input,out;
+            std::string input=source+char(30),out;
             for(size_t i=0;i<n;++i)input+=keys[first+i]+"\n";
             if(!chemservice::run(owner,input,"text/plain","text/xml","tautomer-previews",&out)){error=out;return false;}
             std::istringstream in(out);
@@ -88,8 +89,8 @@ struct Picker {
         if(msg==WM_CLOSE){EndDialog(h,IDCANCEL);return TRUE;}return FALSE;
     }
 };
-inline bool choose(HWND owner,const std::string& list,std::string& out){
-    Picker d;std::istringstream stream(list);
+inline bool choose(HWND owner,const std::string& source,const std::string& list,std::string& out){
+    Picker d;d.source=source;std::istringstream stream(list);
     for(std::string key;std::getline(stream,key);)if(!key.empty())d.keys.push_back(key);
     if(d.keys.empty())throw std::runtime_error("未找到其他互变异构体");
     d.drawings.resize(d.keys.size());

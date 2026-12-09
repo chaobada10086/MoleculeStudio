@@ -34,6 +34,7 @@ std::vector<Group> makeExpandedTools(bool text){
         group("箭头样式");result.back().items.push_back(Button("graphics.arrowStyle","选择箭头样式","arrow","@arrows"));
         group("括号与标注");result.back().items.push_back(Button("graphics.radical","自由基","radical","chooseSymbolTool_Radical"));for(const char* command:{"chooseBracketTool_SquareBrackets","chooseBracketTool_Parenthesis"})copy(3,command);
         group("排列与变换");for(auto b:home[5].items)if(b.enabled){b.id="graphics."+b.id;result.back().items.push_back(b);}
+        group("画笔");result.back().items.push_back(Button("graphics.paintBrush","页面画笔","paintBrush","@paintBrush"));result.back().items.push_back(Button("graphics.paintGradient","套索渐变","lasso","@paintGradient"));result.back().items.push_back(Button("graphics.brushOptions","画笔参数","pen","@pageBrushOptions"));
         group("线宽与颜色");result.back().items.push_back(Button("graphics.width","线宽","bold","@graphicsWidth"));result.back().items.push_back(Button("graphics.color","颜色","color","@graphicsColor"));
 
     }

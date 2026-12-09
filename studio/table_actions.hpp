@@ -85,9 +85,11 @@ void App::tableContextMenu(Vec2 point,POINT screen){
     studio_i18n::appendMenu(menu,MF_STRING,1,L"上方插入行");studio_i18n::appendMenu(menu,MF_STRING,2,L"下方插入行");studio_i18n::appendMenu(menu,MF_STRING,3,L"删除行");
     studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,4,L"左侧插入列");studio_i18n::appendMenu(menu,MF_STRING,5,L"右侧插入列");studio_i18n::appendMenu(menu,MF_STRING,6,L"删除列");
     studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,7,L"行间距…");studio_i18n::appendMenu(menu,MF_STRING,8,L"复制表格	Ctrl+C");studio_i18n::appendMenu(menu,MF_STRING,9,L"粘贴表格	Ctrl+V");studio_i18n::appendMenu(menu,MF_STRING,10,L"编辑表格…");
+    tableEditor.appendStyleConversion(menu);
     if(s.doc.extensions({ObjectKind::Table,id}).findValue("studio.chargeTable"))studio_i18n::appendMenu(menu,MF_STRING,208,L"编辑投料表…");
     int choice=contextmenu::show(contextmenu::Table,menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,screen.x,screen.y,0,h,0);DestroyMenu(menu);
     if(choice==208)chargeTable(id);
+    else if(choice==contextmenu::convertTableStyle)tableEditor.toggleStyle();
     else if(choice==1)tableEditor.apply("rowAbove");else if(choice==2)tableEditor.apply("rowBelow");else if(choice==3)tableEditor.apply("deleteRows");
     else if(choice==4)tableEditor.apply("colLeft");else if(choice==5)tableEditor.apply("colRight");else if(choice==6)tableEditor.apply("deleteCols");
     else if(choice==7)tableEditor.rowSpacingDialog();else if(choice==8)execute(Button("ctxCopyTable","复制表格","","@copy"));

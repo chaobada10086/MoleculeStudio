@@ -51,6 +51,16 @@ inline int count(int element,const std::string& label,bool* hydrogenFirst=nullpt
     return digits.empty()?1:n;
 }
 
+// Some condensed hydrides store the heteroatom as a carbon placeholder.
+inline int nicknameHydride(const r62::core::AtomRecord& atom,const std::string& label){
+    using r62::core::NodeType;
+    const auto type=static_cast<NodeType>(atom.semantics.nodeType);
+    if(type!=NodeType::Nickname&&type!=NodeType::Fragment)return 0;
+    for(int element:{7,8,16})
+        if((atom.element==6||atom.element==element)&&count(element,label)>0)return element;
+    return 0;
+}
+
 inline bool legacyHydroxyl(const r62::core::AtomRecord& atom,const std::string& label){
     using r62::core::NodeType;
     const auto type=static_cast<NodeType>(atom.semantics.nodeType);

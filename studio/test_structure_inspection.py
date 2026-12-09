@@ -63,6 +63,29 @@ class StructureInspectionTests(unittest.TestCase):
             positions = [tuple(map(float,n.get('p').split())) for n in ET.fromstring(preview).iter('n')]
             self.assertGreater(min(math.dist(a,b) for a,b in itertools.combinations(positions,2)), 10)
 
+    def test_tautomer_preview_matches_drawn_bond_length_and_ring_pose(self):
+        import math
+        source = drawing('O=CCc1ccccc1')
+        for node in source.iter('n'):
+            x, y = map(float, node.get('p').split())
+            node.set('p', f'{.48*x:.9f} {.48*y:.9f}')
+        key, = backend.tautomer_candidates(xml(source))
+        result = backend.run(xml(source)+'\x1e'+key, 'text/plain', 'text/xml', 'tautomer-previews')
+        self.assertEqual(result, backend.alternate_tautomer(xml(source)))
+        self.assertEqual(backend.identity(backend.one_molecule(result)), key)
+        product = ET.fromstring(result)
+        self.assertAlmostEqual(float(product.get('BondLength')), 14.4)
+        positions = [{node.get('id'): tuple(map(float,node.get('p').split())) for node in root.iter('n')}
+                     for root in (source, product)]
+        for edge in product.iter('b'):
+            a, b = edge.get('B'), edge.get('E')
+            self.assertAlmostEqual(math.dist(positions[1][a], positions[1][b]), 14.4, places=6)
+            if int(a)>=13 and int(b)>=13:
+                for axis in (0,1):
+                    self.assertAlmostEqual(positions[0][b][axis]-positions[0][a][axis],
+                                           positions[1][b][axis]-positions[1][a][axis], places=6)
+        self.assertTrue(any(edge.get('MoleculeStudioUnspecifiedEZ')=='yes' for edge in product.iter('b')))
+
     def test_mixed_candidate_separators_preserve_group_names(self):
         self.assertEqual(backend.split_site_choices('cl，br ／ me；ET、f'), ['Cl','Br','Me','Et','F'])
         self.assertEqual(backend.split_site_choices('t-Bu；Ns(CAS),Me'), ['t-Bu','Ns(CAS)','Me'])

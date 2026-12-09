@@ -47,6 +47,25 @@ inline void bondHydrogenCheck(const std::string& dir){
     {Session v;ObjectId a,b;v.doc.addAtom(Vec2(),8,&a);auto sem=v.doc.atoms().get(a)->semantics;sem.implicitHydrogens=1;v.doc.setAtomSemantics(a,sem);v.doc.setAtomLabel(a,"OH");v.doc.addAtom(Vec2(30,0),6,&b);ObjectId bond;v.doc.addBond(a,b,&bond);
      require(v.doc.atoms().get(a)->semantics.implicitHydrogens==1&&v.doc.atomLabel(a)=="OH","raw import/paste building preserves source H");++cases;}
     {Session v;ObjectId a,b,ab;v.doc.addAtom(Vec2(),8,&a);v.doc.addAtom(Vec2(-30,0),6,&b);v.doc.addBond(a,b,&ab);v.doc.setAtomLabel(a,"OMe");v.refresh();v.activateCommand("chooseBondTool_Solid");v.gesture(PointerPhase::Down,Vec2());v.gesture(PointerPhase::Up,Vec2());require(v.doc.atomLabel(a)=="OMe","opaque abbreviation untouched");++cases;}
+    for(const std::string label:{"CN","OMe","Ph","NH2","H2N","SH"}){
+        Session v;ObjectId group,parent;
+        v.doc.addAtom(Vec2(),6,&group);v.doc.addAtom(Vec2(-30,0),6,&parent);v.doc.addBond(group,parent,nullptr);
+        auto sem=v.doc.atoms().alive(group)->semantics;sem.nodeType=uint8_t(NodeType::Nickname);
+        v.doc.setAtomSemantics(group,sem);v.doc.setAtomLabel(group,label);v.refresh();
+        v.activateCommand("chooseBondTool_Solid");
+        auto before=v.doc.digest();v.gesture(PointerPhase::Down,Vec2());
+        auto result=v.gesture(PointerPhase::Up,Vec2());
+        if(label=="NH2"||label=="H2N"||label=="SH"){
+            require(result.ok()&&v.doc.stats().aliveBonds==2,"substitute one attached hydrogen");
+            require(v.doc.atoms().alive(group)->semantics.implicitHydrogens==(label=="SH"?0:1),"remaining hydrogens on expanded nickname");
+            require(v.undo().ok()&&v.doc.digest()==before,"substitution undoes in one step");
+        }else {
+            require(result.ok()&&v.doc.stats().aliveBonds==2&&v.valenceWarnings().count(group),"extra bond remains with group warning");
+            require(v.submit(studio::validation::setIgnored(group,true),"ignore").ok()&&v.valenceWarnings().empty()&&v.doc.stats().aliveBonds==2,"dismiss only the warning");
+            require(v.undo().ok()&&v.valenceWarnings().count(group)&&v.undo().ok()&&v.doc.digest()==before,"undo dismissal and bond");
+        }
+        ++cases;
+    }
     // Existing OH/HO labels must behave the same as newly typed hydroxyls.
     for(bool legacy:{false,true})for(bool constrained:{false,true})for(bool literal:{false,true}){
         Session v;
@@ -170,9 +189,11 @@ inline void bondHydrogenCheck(const std::string& dir){
         auto assessed=studio::validation::assess(v.doc,*v.doc.atoms().alive(center));
         require(assessed.used==5&&assessed.limit==4&&v.valenceWarnings().count(center)==1,"known covalent excess survives an incident query bond");
         auto overlay=v.overlay();
-        require(std::any_of(overlay.scene().primitives().begin(),overlay.scene().primitives().end(),[](const render::Primitive& p){
-            return p.style.stroke.enabled&&p.style.stroke.rgba==0xE02020FF&&p.points.size()==5;
-        }),"fifth bond immediately adds the red frame to the canvas overlay");
+        auto outline=v.captureMarker(ObjectRef(ObjectKind::Atom,center)).points;
+        outline.push_back(outline.front());
+        require(std::any_of(overlay.scene().primitives().begin(),overlay.scene().primitives().end(),[&](const render::Primitive& p){
+            return p.style.stroke.enabled&&p.style.stroke.rgba==0xE02020FF&&p.points==outline;
+        }),"valence warning matches capture outline");
         require(v.undo().ok()&&v.valenceWarnings().empty(),"undo immediately clears the warning");
         require(v.undo(true).ok()&&v.valenceWarnings().count(center)==1,"redo immediately restores the warning");
         ++cases;

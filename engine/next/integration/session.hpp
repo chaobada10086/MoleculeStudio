@@ -119,6 +119,8 @@ public:
     Error move(const std::vector<ObjectRef>& refs,Vec2 delta);
     Error moveFixedLength(const std::vector<ObjectRef>& refs,Vec2 delta);
     Error undo(bool redo=false);
+    static Error readOpenDocument(const std::string& path,Document& scratch,bool& repaired);
+    void installOpenDocument(const std::string& path,Document&& scratch,bool repaired);
     Error open(const std::string& path);
     Error save(const std::string& path,bool cdxml=false);
     std::vector<ObjectRef> all() const;

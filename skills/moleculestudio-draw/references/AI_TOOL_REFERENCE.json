@@ -1,9 +1,9 @@
 {
   "application": "MoleculeStudio",
   "revision": "2026-12-04",
-  "application_version": "1.1.8.0",
+  "application_version": "1.1.9.0",
   "plugin_version": "1.9.0",
-  "count": 79,
+  "count": 82,
   "functions": [
     {
       "name": "set_structure_query",
@@ -1751,6 +1751,282 @@
         },
         "required": [
           "template"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "paint_brush",
+      "description": "用命名画笔预设或自定义笔尖在当前页面绘制独立笔迹或套索渐变。坐标与 draw_path 一致。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "marks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "points"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "mode": {
+                  "enum": [
+                    "stroke",
+                    "gradient"
+                  ]
+                },
+                "brush": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "size": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 256
+                    },
+                    "opacity": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "flow": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "hardness": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "spacing": {
+                      "type": "number",
+                      "minimum": 0.04,
+                      "maximum": 2
+                    },
+                    "angle": {
+                      "type": "number",
+                      "minimum": -180,
+                      "maximum": 180
+                    },
+                    "roundness": {
+                      "type": "number",
+                      "minimum": 0.08,
+                      "maximum": 1
+                    },
+                    "angleJitter": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "dynamics": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "scatter": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "transfer": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "texture": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "grain": {
+                      "enum": [
+                        "paper",
+                        "canvas",
+                        "bristle"
+                      ]
+                    },
+                    "shape": {
+                      "enum": [
+                        "round",
+                        "flat",
+                        "square"
+                      ]
+                    },
+                    "color": {
+                      "type": "string",
+                      "pattern": "^#[0-9A-Fa-f]{6}$"
+                    },
+                    "end": {
+                      "type": "string",
+                      "pattern": "^#[0-9A-Fa-f]{6}$"
+                    },
+                    "gradient": {
+                      "type": "boolean"
+                    },
+                    "follow": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "preset": {
+                  "type": "string"
+                },
+                "seed": {
+                  "type": "integer"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "number"
+                    },
+                    "minItems": 2,
+                    "maxItems": 3
+                  },
+                  "minItems": 1,
+                  "maxItems": 50000,
+                  "description": "Pixel coordinates [x,y] or [x,y,pressure 0..1]. For a gradient, the closed selection polygon."
+                },
+                "axis": {
+                  "type": "array",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number"
+                  },
+                  "description": "Gradient drag endpoints [x0,y0,x1,y1]."
+                }
+              }
+            },
+            "maxItems": 60000
+          }
+        },
+        "required": [
+          "marks"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "brush_presets",
+      "description": "List brush presets shared with the graphics ribbon.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "save_brush_preset",
+      "description": "Save a named brush preset for the desktop and MCP.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "brush": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "size": {
+                "type": "number",
+                "minimum": 1,
+                "maximum": 256
+              },
+              "opacity": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "flow": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "hardness": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "spacing": {
+                "type": "number",
+                "minimum": 0.04,
+                "maximum": 2
+              },
+              "angle": {
+                "type": "number",
+                "minimum": -180,
+                "maximum": 180
+              },
+              "roundness": {
+                "type": "number",
+                "minimum": 0.08,
+                "maximum": 1
+              },
+              "angleJitter": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "dynamics": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "scatter": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "transfer": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "texture": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "grain": {
+                "enum": [
+                  "paper",
+                  "canvas",
+                  "bristle"
+                ]
+              },
+              "shape": {
+                "enum": [
+                  "round",
+                  "flat",
+                  "square"
+                ]
+              },
+              "color": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "end": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "gradient": {
+                "type": "boolean"
+              },
+              "follow": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "required": [
+          "name",
+          "brush"
         ],
         "additionalProperties": false
       }

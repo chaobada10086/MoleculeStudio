@@ -93,6 +93,7 @@
             <uap:DisplayName>MoleculeStudio 文档</uap:DisplayName>
             <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
             <uap:SupportedFileTypes>
+              <uap:FileType>.molstudio</uap:FileType>
               <uap:FileType>.r62doc</uap:FileType>
               <uap:FileType>.t01doc</uap:FileType>
             </uap:SupportedFileTypes>

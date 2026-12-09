@@ -69,7 +69,7 @@ std::string App::aiContext(){
     if(!s.selected.empty()){auto bounds=studioio::selectionBounds(s);if(!bounds.empty())aiOrigin=Vec2((bounds.min.x+bounds.max.x)*.5,bounds.max.y+45);}
     if(aiFileCoordinates){auto page=studioio::Page::get(s.doc);aiOrigin=Vec2(page.x,page.y);}
     tinyxml2::XMLDocument xml;auto root=xml.NewElement("request");xml.InsertEndChild(root);aiAttachPlugin(xml,root);auto context=xml.NewElement("context");root->InsertEndChild(context);
-    context->SetAttribute("application_version","1.1.8.0");context->SetAttribute("ai_tools_revision","2026-11-18");context->SetAttribute("native_ring_variants",112);context->SetAttribute("text_size",s.doc.defaultTextSize());
+    context->SetAttribute("application_version","1.1.9.0");context->SetAttribute("ai_tools_revision","2026-11-18");context->SetAttribute("native_ring_variants",112);context->SetAttribute("text_size",s.doc.defaultTextSize());
     context->SetAttribute("selected",int(aiSelection.size()));context->SetAttribute("font",s.doc.defaultFont().c_str());context->SetAttribute("bond_length",s.doc.defaultBondLength());context->SetAttribute("line_width",aiWidth>0?aiWidth:s.doc.defaultLineWidth());context->SetAttribute("color",aiobjects::hexColor(aiColor).c_str());context->SetAttribute("atoms",int(s.doc.stats().aliveAtoms));context->SetAttribute("bonds",int(s.doc.stats().aliveBonds));
     auto page=studioio::Page::get(s.doc);
     context->SetAttribute("coordinate_system",aiFileCoordinates?"cdxml-page-pt":"insertion-relative-pt");
@@ -168,7 +168,13 @@ std::string App::applyAI(const std::string& bytes){
         if(p.setWidth)p.width=scalar(e,"width",0,.1,12);
         if(p.setColor){std::string color=e->Attribute("color");if(color.size()!=7||color[0]!='#'||color.find_first_not_of("0123456789abcdefABCDEF",1)!=std::string::npos)throw std::runtime_error("AI 颜色无效");p.color=(uint32_t(std::strtoul(color.c_str()+1,0,16))<<8)|255;}
         p.from=planOrigin+Vec2(scalar(e,"x",0,-200000,200000),scalar(e,"y",0,-200000,200000));p.to=planOrigin+Vec2(scalar(e,"x2",0,-200000,200000),scalar(e,"y2",0,-200000,200000));
-        if(p.kind=="molecule"){
+        if(p.kind=="brush_art"){
+            p.molecule=std::make_shared<Session>();
+            auto err=persistence::readCdxml(e->GetText()?e->GetText():"",p.molecule->doc);
+            if(!err.ok()||!p.molecule->doc.paths().size())throw std::runtime_error("无法载入 AI 画笔笔迹");
+            for(auto ref:p.molecule->all())if(ref.kind!=ObjectKind::Path&&ref.kind!=ObjectKind::Group)
+                throw std::runtime_error("画笔数据含非笔迹对象");
+        }else if(p.kind=="molecule"){
             p.molecule=std::make_shared<Session>();auto err=persistence::readCdxml(e->GetText()?e->GetText():"",p.molecule->doc);if(!err.ok())throw std::runtime_error("AI 结构导入失败："+err.message);
             auto& d=p.molecule->doc;
             for(auto ref:p.molecule->all()){auto ink=static_cast<const Document&>(d).extensions(ref).findValue("studio.color");if(ink&&*ink!="255"){p.sourcePalette=true;break;}}
@@ -335,7 +341,8 @@ std::string App::applyAI(const std::string& bytes){
         };
         for(const auto& p:plan){Error e;std::vector<ObjectRef> refs;ObjectId id=kInvalidObjectId;
             if(p.kind=="page"){studioio::Page page=studioio::Page::get(c.document);page.width=p.pageWidth;page.height=p.pageHeight;page.across=p.pageAcross;page.down=p.pageDown;if(!page.valid())return CommandResult::fail(ErrorCode::InvalidArgument,"纸张设置无效");page.store(c.document);*pageChanged=true;continue;}
-            if(p.kind=="molecule")e=studioio::append(p.molecule->doc,c.document,p.molecule->all(),Vec2(),&refs);
+            if(p.kind=="brush_art")e=studioio::append(p.molecule->doc,c.document,p.molecule->all(),p.from,&refs);
+            else if(p.kind=="molecule")e=studioio::append(p.molecule->doc,c.document,p.molecule->all(),Vec2(),&refs);
             else if(p.kind=="set_structure_query"){
                 std::vector<ObjectId> atoms;for(const auto& key:p.selector.refs){auto ref=exact(key);
                     if(ref.kind!=ObjectKind::Atom)throw std::runtime_error("需要原子引用");
@@ -642,7 +649,7 @@ std::string App::applyAI(const std::string& bytes){
             else if(p.kind=="move_selection")e=r62::integration::translateDocumentObjects(c.document,selection,p.from);
             else if(p.kind=="style_selection"){for(auto ref:studioio::expanded(c.document,selection)){e=graphic_style::apply(c.document,ref,p.width,p.color,p.setWidth,p.setColor);if(!e.ok())break;}}
             if(!e.ok())return fail(e);
-            if(p.kind!="duplicate_objects"&&p.kind!="mechanism_step"&&p.kind!="mechanism_symbol"&&p.kind!="catalytic_cycle")for(auto ref:refs){
+            if(p.kind!="brush_art"&&p.kind!="duplicate_objects"&&p.kind!="mechanism_step"&&p.kind!="mechanism_symbol"&&p.kind!="catalytic_cycle")for(auto ref:refs){
                 uint32_t ink=p.color;
                 if(p.sourcePalette && !p.setColor){
                     auto source=static_cast<const Document&>(c.document).extensions(ref).findValue("studio.color");

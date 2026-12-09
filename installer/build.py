@@ -16,5 +16,5 @@ subprocess.run([str(framework/'csc.exe'), '/nologo', '/target:winexe', '/platfor
                 *['/r:'+name+'.dll' for name in refs],
                 '/resource:'+str(feed)+',stable.json',
                 '/resource:'+str(root/'installer/Installer.xaml')+',Installer.xaml',
-                str(root/'installer/OnlineInstaller.cs')], check=True)
+                str(root/'installer/ShellRegistration.cs'), str(root/'installer/OnlineInstaller.cs')], check=True)
 print(out/'MoleculeStudio-OnlineSetup.exe')

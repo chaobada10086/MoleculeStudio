@@ -609,7 +609,8 @@ def face_site(mol, atom_number, side):
         conf.SetAtomPosition(i,(cos*p.x-sin*p.y,sin*p.x+cos*p.y,p.z))
 
 
-def to_cdxml(mol, explicit_hydrogens=False, preserve_coordinates=False, plain_unspecified_bonds=False):
+def to_cdxml(mol, explicit_hydrogens=False, preserve_coordinates=False,
+             plain_unspecified_bonds=False, bond_length=30.):
     # WedgeMolBonds replaces SMILES bond directions used by RemoveHs.
     # Compare the payload to the untouched input, never to the wedged copy.
     expected_identity = identity(mol)
@@ -633,10 +634,10 @@ def to_cdxml(mol, explicit_hydrogens=False, preserve_coordinates=False, plain_un
                       conf.GetAtomPosition(b.GetEndAtomIdx())).Length() for b in work.GetBonds())
     lengths = [v for v in lengths if math.isfinite(v) and v > 1e-8]
     median = (lengths[len(lengths)//2] + lengths[(len(lengths)-1)//2]) / 2 if lengths else 1.5
-    coordinate_scale = 30.0 / median
+    coordinate_scale = bond_length / median
 
     def build(y_sign, swap_wedges):
-        root = ET.Element('CDXML', {'BondLength': '30', 'LabelFont': '3', 'LabelSize': '10',
+        root = ET.Element('CDXML', {'BondLength': format(bond_length, '.12g'), 'LabelFont': '3', 'LabelSize': '10',
                                    'LineWidth': '0.6', 'BondSpacing': '18'})
         fonts = ET.SubElement(root, 'fonttable')
         ET.SubElement(fonts, 'font', {'id': '3', 'charset': 'iso-8859-1', 'name': 'Arial'})
@@ -1809,7 +1810,7 @@ def enumerate_sdf(source):
     return ''.join(records)
 
 
-def tautomer_candidates(source):
+def _tautomer_products(source):
     from rdkit.Chem.MolStandardize import rdMolStandardize
     mol = one_molecule(source)
     result = rdMolStandardize.TautomerEnumerator().Enumerate(mol)
@@ -1826,11 +1827,50 @@ def tautomer_candidates(source):
         changes = sum(a.GetTotalNumHs() != b.GetTotalNumHs() for a, b in zip(mol.GetAtoms(), product.GetAtoms()))
         changes += sum(a.GetBondType() != b.GetBondType() for a, b in zip(mol.GetBonds(), product.GetBonds()))
         return changes, key
-    return [key for key, _ in sorted(candidates,key=distance)]
+    return mol, dict(sorted(candidates, key=distance))
+
+
+def tautomer_candidates(source):
+    return list(_tautomer_products(source)[1])
+
+
+def _tautomer_bond_length(source):
+    from statistics import median
+    root = ET.fromstring(source)
+    hidden = {f for node in root.iter('n') for f in node.iter('fragment')}
+    lengths = []
+    for fragment in root.iter('fragment'):
+        if fragment in hidden:
+            continue
+        points = {node.get('id'): tuple(map(float, node.get('p').split()[:2]))
+                  for node in fragment.findall('n') if node.get('p')}
+        for edge in fragment.findall('b'):
+            a, b = points.get(edge.get('B')), points.get(edge.get('E'))
+            if a and b and edge.get('Order', '1') in ('1', '2', '3', '4', '1.5'):
+                span = math.dist(a, b)
+                if math.isfinite(span) and span > 1e-6:
+                    lengths.append(span)
+    return median(lengths) if lengths else float(root.get('BondLength', '30'))
+
+
+def _draw_tautomer(original, product, bond_length):
+    # Enumeration retains atom order. Use the source coordinates as the
+    # cleanup reference so the unchanged ring defines the product's frame.
+    conf = original.GetConformer()
+    reference = {}
+    for atom in product.GetAtoms():
+        i = atom.GetIdx()
+        atom.SetIntProp('_STUDIO_CDX_ID', i)
+        p = conf.GetAtomPosition(i)
+        reference[i] = (p.x, -p.y)
+    _clean_preserving_pose(product, reference, set(), 1.)
+    return to_cdxml(product, preserve_coordinates=True, plain_unspecified_bonds=True,
+                    bond_length=bond_length)
 
 
 def alternate_tautomer(source):
-    return to_cdxml(Chem.MolFromSmiles(tautomer_candidates(source)[0]))
+    original, products = _tautomer_products(source)
+    return _draw_tautomer(original, next(iter(products.values())), _tautomer_bond_length(source))
 
 
 def align_enumeration_product(mol, template):
@@ -2022,7 +2062,14 @@ def run(source, in_mime, out_mime, action):
         return inspect_drawing(source,action.split('-')[1])
     if action=='tautomer-list':return '\n'.join(tautomer_candidates(source))
     if action=='tautomer-previews':
-        return '\x1e'.join(to_cdxml(Chem.MolFromSmiles(key)) for key in source.splitlines() if key)
+        document, separator, keys = source.partition('\x1e')
+        if not separator:  # Compatibility with older MoleculeStudio clients.
+            return '\x1e'.join(clean_structure(to_cdxml(Chem.MolFromSmiles(key), plain_unspecified_bonds=True))
+                               for key in source.splitlines() if key)
+        original, products = _tautomer_products(document)
+        length = _tautomer_bond_length(document)
+        return '\x1e'.join(_draw_tautomer(original, products[key], length)
+                           for key in keys.splitlines() if key)
     if action=='generate-tautomer':return alternate_tautomer(source)
     if action=='enumerate-drawing':return enumeration_drawing(source)
     if action=='enumerate-sdf':return enumerate_sdf(source)

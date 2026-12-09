@@ -2,11 +2,8 @@
 #define STUDIO_MARQUEE_PREVIEW_HPP
 // Freeze the document pixels during selection. No hit tests, chemical analysis,
 // primitive hashing or GPU readback is needed for subsequent pointer frames.
-bool App::renderMarquee(){
-    if(!gl||!canvas)return false;
-    RECT client;GetClientRect(canvas,&client);int w=client.right,h=client.bottom;
-    if(w<=0||h<=0)return false;
-    auto& frame=marqueeBackdrop;
+bool App::prepareBackdrop(MarqueeBackdrop& frame,int w,int h){
+    if(!gl||!canvas||w<=0||h<=0)return false;
     if(!frame.valid||frame.width!=w||frame.height!=h||frame.serial!=s.serial||frame.viewSerial!=s.viewSerial){
         frame.clear();auto preview=s.ghost;s.ghost.clear();marqueeBuilding=true;
         render();marqueeBuilding=false;s.ghost=std::move(preview);
@@ -20,8 +17,16 @@ bool App::renderMarquee(){
         }
         ReleaseDC(canvas,surface);
         if(!frame.valid){frame.clear();return false;}
-        frame.width=w;frame.height=h;frame.serial=s.serial;frame.viewSerial=s.viewSerial;++marqueeBackgroundBuilds;
+        frame.width=w;frame.height=h;frame.serial=s.serial;frame.viewSerial=s.viewSerial;
     }
+    return true;
+}
+bool App::renderMarquee(){
+    RECT client;GetClientRect(canvas,&client);int w=client.right,h=client.bottom;
+    auto& frame=marqueeBackdrop;
+    bool rebuild=!frame.valid||frame.width!=w||frame.height!=h||frame.serial!=s.serial||frame.viewSerial!=s.viewSerial;
+    if(!prepareBackdrop(frame,w,h))return false;
+    if(rebuild)++marqueeBackgroundBuilds;
     HDC surface=GetDC(canvas);BitBlt(surface,0,0,w,h,frame.memory,0,0,SRCCOPY);
     const auto& points=s.selectionDragPoints();
     if(points.size()>1){

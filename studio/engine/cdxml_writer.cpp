@@ -1395,6 +1395,18 @@ std::string normalizeColorTable(const std::string& source) {
 std::string normalizeMoleculeContainers(const std::string& bytes){
     tinyxml2::XMLDocument xml;if(xml.Parse(bytes.c_str())!=tinyxml2::XML_SUCCESS)return bytes;
     auto root=xml.RootElement();if(!root)return bytes;int nextId=1;bool changed=false;
+    // A preserved, originally empty page can close before newly appended brush paths.
+    // Keep these objects on the preceding page so grouped components are read together.
+    XMLElement* brushPage=nullptr;
+    for(auto item=root->FirstChildElement();item;){
+        auto after=item->NextSiblingElement();
+        if(!strcmp(item->Name(),"page"))brushPage=item;
+        else if(brushPage && ((!strcmp(item->Name(),"curve")&&item->Attribute("MoleculeStudioPath"))||
+                (!strcmp(item->Name(),"group")&&item->Attribute("Name","Brush stroke")))){
+            brushPage->InsertEndChild(item);changed=true;
+        }
+        item=after;
+    }
     std::function<void(XMLElement*)> ids=[&](XMLElement* e){nextId=std::max(nextId,e->IntAttribute("id",0)+1);for(auto c=e->FirstChildElement();c;c=c->NextSiblingElement())ids(c);};ids(root);
     for(auto page=root->FirstChildElement("page");page;page=page->NextSiblingElement("page")){
         struct Site{XMLElement* node;XMLElement* fragment;};
@@ -1562,8 +1574,8 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
 // old envelopes first also makes ungroup/delete/save behave correctly, without
 // touching any other source group or fragment.
 std::string wrapProjectionGroups(Writer& writer,const std::string& bytes){
-    auto projection=[](const std::string& n){return n=="Fischer projection"||n=="Sawhorse projection"||n=="Newman projection";};
-    bool needed=bytes.find(" projection\"")!=std::string::npos || bytes.find("MoleculeStudioRepeatMembers=")!=std::string::npos;
+    auto projection=[](const std::string& n){return n=="Fischer projection"||n=="Sawhorse projection"||n=="Newman projection"||n=="Brush stroke";};
+    bool needed=bytes.find("Brush stroke")!=std::string::npos || bytes.find(" projection\"")!=std::string::npos || bytes.find("MoleculeStudioRepeatMembers=")!=std::string::npos;
     for(const auto& g:writer.document.groups().records())
         if(g.isAlive() && (projection(g.label)||g.label=="Repeat unit"))needed=true;
     if(!needed)return bytes;

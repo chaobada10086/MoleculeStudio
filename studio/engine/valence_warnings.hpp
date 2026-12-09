@@ -2,6 +2,7 @@
 #include "next/core/document.hpp"
 #include "next/core/commands.hpp"
 #include "hydride_labels.hpp"
+#include "../group_attachment.hpp"
 #include "../center_branches.hpp"
 #include <algorithm>
 #include <vector>
@@ -148,7 +149,7 @@ inline Assessment assess(const Document& doc,const AtomRecord& atom) {
     return result;
 }
 inline bool overValent(const Document& doc,const AtomRecord& atom) {
-    return assess(doc,atom).exceeded();
+    return atom.isAlive()&&(assess(doc,atom).exceeded()||group_attachment::exceeded(doc,atom.id));
 }
 inline std::vector<ObjectId> overValentAtoms(const Document& doc) {
     std::vector<ObjectId> ids;

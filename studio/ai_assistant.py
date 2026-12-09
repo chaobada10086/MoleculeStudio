@@ -181,6 +181,15 @@ TOOLS += [
 
 # Generate the reference from the same schemas used for function calling so the
 # built-in manual cannot silently omit a newly exposed parameter or tool.
+# Share the renderer and preset store with the external MCP server.
+import tempfile
+brush_scripts = Path("skills/moleculestudio-draw/scripts")
+sys.path.append(str((BASE if (BASE/brush_scripts).is_dir() else BASE.parent)/brush_scripts))
+import brush_tools
+brush_catalog = brush_tools.entries(tool)
+TOOLS += [tool("paint_brush","用命名画笔预设或自定义笔尖在当前页面绘制独立笔迹或套索渐变。坐标与 draw_path 一致。",
+               {"marks":brush_catalog[0]["function"]["parameters"]["properties"]["marks"]},["marks"])] + brush_catalog[1:]
+
 TOOL_MANUAL = json.dumps([t['function'] for t in TOOLS], ensure_ascii=False) + """
 调用示例（函数名及 JSON arguments；引用使用实际返回值替换）：
 search_drawing_templates({"query":"BCP"}) → draw_library_template({"template":"使用查询返回的id","x":0,"y":0})
@@ -320,7 +329,7 @@ def style(args):
 
 def validate_native_actions(actions):
     """Check computed action values before a tool reports successful staging."""
-    allowed = {'set_structure_query','tilt_structure','write_table', 'attach_fragment', 'graph_edit', 'replace_fragment', 'extend_methyl', 'molecule', 'draw_shape', 'draw_arrow', 'add_text', 'draw_path', 'edit_curve', 'style_objects',
+    allowed = {'brush_art','set_structure_query','tilt_structure','write_table', 'attach_fragment', 'graph_edit', 'replace_fragment', 'extend_methyl', 'molecule', 'draw_shape', 'draw_arrow', 'add_text', 'draw_path', 'edit_curve', 'style_objects',
                'move_objects', 'duplicate_objects', 'transform_objects', 'edit_text', 'arrange_objects',
                'delete_objects', 'style_selection', 'move_selection', 'page', 'mechanism_reagent', 'electron_state', 'mechanism_step', 'mechanism_symbol', 'catalytic_cycle'}
     limits = {'width': (.1, 12), 'size': (4, 96), 'angle': (-3600, 3600), 'scale': (.05, 20), 'gap': (0, 500)}
@@ -558,6 +567,18 @@ class DrawingTools(EditingTools):
             raise ValueError("未知工具或参数")
         if set(schema["parameters"]["required"]) - set(args):
             raise ValueError("缺少工具参数")
+        if name in ("brush_presets","save_brush_preset"):
+            return brush_tools.call(name,args,BASE)
+        if name == "paint_brush":
+            if not args.get("marks"):
+                raise ValueError("至少需要一笔")
+            with tempfile.TemporaryDirectory() as temp:
+                dest=Path(temp)/"strokes.cdxml"
+                brush_tools.call(name,{"marks":args["marks"],"output":str(dest)},BASE)
+                node=ET.Element("brush_art")
+                node.text=dest.read_text(encoding="utf-8-sig")
+            self.actions.append(node)
+            return {"staged":True,"marks":len(args["marks"])}
         if name == "set_structure_query":
             mode,refs=args["mode"],args["refs"]
             if not isinstance(refs,list) or not 1<=len(refs)<=500 or not all(isinstance(ref,str) for ref in refs):

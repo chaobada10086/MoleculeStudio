@@ -1,3 +1,4 @@
+#include "group_attachment.hpp"
 #include "engine/projection_export.hpp"
 #include "projection_molecule.hpp"
 #include "session.hpp"
@@ -865,12 +866,16 @@ Error Session::buildScene(){
     for(size_t i=0;i<resolved.size();++i){
         auto& p=resolved.mutablePrimitives()[i];
         auto end=static_cast<const Document&>(doc).extensions(p.source).findValue("studio.gradient");
-        if(end&&p.kind==render::PrimKind::Polygon&&p.style.fill.enabled&&p.points.size()>=3){
+        // Equal opaque stops produce a solid fill. Keep the gradient metadata editable,
+        // but skip clipping and tessellating 128 identical bands on every rebuild.
+        const uint32_t endColor=end?uint32_t(std::strtoull(end->c_str(),nullptr,10)):0;
+        const bool uniformOpaque=(p.style.fill.rgba&255)==255 && p.style.fill.rgba==endColor;
+        if(end&&!uniformOpaque&&p.kind==render::PrimKind::Polygon&&p.style.fill.enabled&&p.points.size()>=3){
             // Clip overlapping opaque bands to the original contour. Stable painter
             // order keeps a single outline above the fill on every export backend.
             double lo=p.points[0].x,hi=lo;
             for(auto pt:p.points){lo=std::min(lo,pt.x);hi=std::max(hi,pt.x);}
-            uint32_t from=p.style.fill.rgba,to=uint32_t(std::strtoull(end->c_str(),nullptr,10));
+            uint32_t from=p.style.fill.rgba,to=endColor;
             auto clip=[](const std::vector<Vec2>& poly,double x,bool right){
                 std::vector<Vec2> out;if(poly.empty())return out;
                 Vec2 a=poly.back();
@@ -1735,14 +1740,14 @@ render::OverlayScene Session::overlay(bool showCapture){
     if(bondDrawing&&!ghost.items().empty()){ring(bondOrigin.point,false);ring(bondSnap.endpoint,bondSnap.joined);}
     for(const auto& warning:valenceWarnings()){
         const auto id=warning.first;
-        const Box bounds=studio::validation::warningSquare(warning.second);
-        Vec2 p=(bounds.min+bounds.max)*.5;
-        if(moving&&movingRefs.count(ObjectRef(ObjectKind::Atom,id))&&!lasso.empty())p=p+lasso.back()-press;
-        double radius=(bounds.max.x-bounds.min.x)*.5;
-        render::Primitive q;q.kind=render::PrimKind::Polyline;
-        q.points={p+Vec2(-radius,-radius),p+Vec2(radius,-radius),p+Vec2(radius,radius),p+Vec2(-radius,radius),p+Vec2(-radius,-radius)};
+        const ObjectRef atom(ObjectKind::Atom,id);
+        auto q=captureMarker(atom);
+        if(q.points.empty())continue;
+        q.kind=render::PrimKind::Polyline;
+        q.points.push_back(q.points.front());
+        if(moving&&movingRefs.count(atom)&&!lasso.empty())
+            for(auto& point:q.points)point=point+lasso.back()-press;
         q.style.fill.enabled=false;q.style.stroke=render::Paint(0xE02020FF,true);
-        q.style.strokeWidth=std::max(.65,view().deviceRadiusToDocument(1.5));
         q.layer=render::LayerId(950);q.z=200;q.bounds=render::geom::computeBounds(q,q.style.strokeWidth);
         o.scene().add(q);
     }
@@ -1761,23 +1766,45 @@ render::OverlayScene Session::overlay(bool showCapture){
     // Overlay cache has the same ordinal issue as content; geometry is the key.
     for(auto& q:o.scene().mutablePrimitives()){q.version=versionOf(q,doc.id());q.source=ObjectRef();}return o;
 }
-Error Session::open(const std::string& path){
-    Document scratch;std::string bytes;Error e=persistence::readFileBytes(path,&bytes);if(!e.ok())return e;
+Error Session::readOpenDocument(const std::string& path,Document& scratch,bool& repaired){
+    repaired=false;
+    std::string bytes;Error e=persistence::readFileBytes(path,&bytes);if(!e.ok())return e;
     if(bytes.compare(0,8,"VjCD0100")==0){std::string xml,why;if(!cdxbinary::toXml(bytes,xml,why))return Error(ErrorCode::InvalidArgument,"ChemDraw CDX 解码失败："+why);bytes=std::move(xml);}
     if(bytes.size()>=2&&(bytes[0]=='<'||bytes[0]==0||(unsigned char)bytes[0]>=0xfe||bytes.compare(0,3,"\xef\xbb\xbf")==0)){
         e=cdxmlencoding::normalize(bytes);if(!e.ok())return e;
     }
-    if(bytes.find("<CDXML")!=std::string::npos){bytes=studio_projection_io::normalize(studio_projection_export::strip(bytes));persistence::repairUnreferencedArrowIds(bytes);e=persistence::readCdxml(bytes,scratch);if(e.ok()){studioio::readPage(bytes,scratch);e=studioio::readArrows(bytes,scratch);}}
+    if(bytes.find("<CDXML")!=std::string::npos){
+        if(bytes.find("MoleculeStudioProjection")!=std::string::npos||bytes.find("<group")!=std::string::npos)
+            bytes=studio_projection_io::normalize(studio_projection_export::strip(bytes));
+        const bool hasArrows=bytes.find("<arrow")!=std::string::npos;
+        if(hasArrows)persistence::repairUnreferencedArrowIds(bytes);
+        e=persistence::readCdxml(bytes,scratch);
+        if(e.ok()){
+            studioio::readPage(bytes,scratch);
+            if(hasArrows||bytes.find("MoleculeStudioArrow")!=std::string::npos)e=studioio::readArrows(bytes,scratch);
+            else studio_electron_graphics::importSymbols(scratch);
+        }
+    }
     else {std::istringstream in(bytes);e=loadSafeNative(scratch,in);}
     if(!e.ok())return e;
-    bool repaired=false;
     e=studio::bond_hydrogens::repairCondensedHydroxyls(scratch,repaired);
     if(!e.ok())return e;
+    std::unique_ptr<text::GlyphProvider> font(text::createGdiGlyphProvider("Arial","Microsoft YaHei"));
+    text::GlyphCache glyphs(font.get());
     e=studio::compact_radicals::upgrade(scratch,glyphs,repaired);if(!e.ok())return e;
     e=studio::alcohol_labels::upgrade(scratch,repaired);if(!e.ok())return e;
     e=studio::diazo::normalize(scratch,repaired);if(!e.ok())return e;
+    return Error();
+}
+void Session::installOpenDocument(const std::string& path,Document&& scratch,bool repaired){
     cancel();doc=std::move(scratch);sourcePath=path;history.clear();selected.clear();dirty=repaired;
-    input.bindDocument(doc.id());refresh();fit();return Error();
+    input.bindDocument(doc.id());refresh();fit();
+}
+Error Session::open(const std::string& path){
+    Document scratch;bool repaired=false;
+    auto result=readOpenDocument(path,scratch,repaired);
+    if(result.ok())installOpenDocument(path,std::move(scratch),repaired);
+    return result;
 }
 Error Session::save(const std::string& path,bool cdxml){
     auto dot=path.find_last_of('.');auto extension=dot==std::string::npos?std::string():path.substr(dot);for(auto& c:extension)c=char(std::tolower(static_cast<unsigned char>(c)));

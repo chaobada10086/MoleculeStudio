@@ -6,6 +6,11 @@ import subprocess, json, hashlib, sys, concurrent.futures, shutil, os
 root=Path(__file__).resolve().parents[1]
 base=root/'engine'; snap=base; studio=root/'studio'
 out=Path(sys.argv[sys.argv.index('--output-dir')+1]).resolve() if '--output-dir' in sys.argv else root/'out/Studio'
+out.mkdir(parents=True,exist_ok=True)
+csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+subprocess.run([str(csc),'/nologo','/target:winexe','/optimize+',
+                '/reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,System.Xml.Linq.dll',
+                '/out:'+str(out/'BrushWorkspace.exe'),str(studio/'BrushEngine.cs'),str(studio/'BrushWorkspace.cs')],check=True)
 engine=out/'engine'; engine.mkdir(parents=True,exist_ok=True)
 (out/"ChemistryJobs").mkdir(exist_ok=True)
 shutil.copyfile(studio/'chemistry_3d.py',out/'chemistry_3d.py')
@@ -60,6 +65,12 @@ compiler_arg=(sys.argv[sys.argv.index('--compiler')+1] if '--compiler' in sys.ar
 compiler=shutil.which(compiler_arg)
 if not compiler: raise SystemExit('MinGW-w64 g++ not found. Use --compiler C:/path/to/mingw64/bin/g++.exe or set MOLECULE_STUDIO_CXX.')
 compiler=str(Path(compiler).resolve())
+subprocess.run([compiler,'-std=c++11','-O2','-shared','-static','-I'+str(snap),
+                str(studio/'brush_swatch.cpp'),str(snap/'third_party/tinyxml2/tinyxml2.cpp'),
+                '-lgdiplus','-lgdi32','-o',str(out/'BrushSwatch.dll')],check=True)
+subprocess.run([compiler,'-std=c++11','-O2','-shared','-static','-I'+str(snap),str(studio/'cdxml_thumbnail.cpp'),
+                str(snap/'third_party/tinyxml2/tinyxml2.cpp'),'-lgdiplus','-lshlwapi','-lole32','-lgdi32','-luuid',
+                '-o',str(out/'MoleculeStudioThumb.dll')],check=True)
 jobs=int(sys.argv[sys.argv.index('--jobs')+1]) if '--jobs' in sys.argv else min(6,os.cpu_count() or 1)
 if jobs<1: raise SystemExit('--jobs must be positive')
 if not Path(compiler).with_name('windres.exe').exists(): raise SystemExit('windres.exe must be next to g++.exe')
@@ -95,7 +106,7 @@ def compile_engine(rel):
     src=overrides.get(rel,snap/rel); obj=engine/('_'.join(Path(rel).parts)+'.o')
     extra=(studio/'tlc_preferences.hpp').read_bytes() if rel in ('next/experimental/tools.cpp','next/integration/session.cpp','next/experimental/render_bridge.cpp') else ((studio/'tlc_cdxml_writer.inc').read_bytes() if Path(rel).name=='cdxml_writer.cpp' else b'')
     if Path(rel).name=="cdxml_writer.cpp":extra+=(studio/"chemdraw_branch_clearance.hpp").read_bytes()
-    if rel=="next/integration/session.cpp":extra+=(studio/"element_color_settings.hpp").read_bytes()+(studio/"charge_table.hpp").read_bytes()+(studio/"formula.hpp").read_bytes()
+    if rel=="next/integration/session.cpp":extra+=(studio/"group_attachment.hpp").read_bytes()+(studio/"element_color_settings.hpp").read_bytes()+(studio/"charge_table.hpp").read_bytes()+(studio/"formula.hpp").read_bytes()
     if Path(rel).name in ("cdxml_reader.cpp","session.cpp"):extra+=(studio/"cdxml_encoding.hpp").read_bytes()
     if Path(rel).name in ("cdxml_reader.cpp","cdxml_writer.cpp","session.cpp"):extra+=(studio/"ring_area.hpp").read_bytes()
     if rel=="next/integration/session.cpp":extra+=(studio/"interop.hpp").read_bytes()+(studio/"cdx_binary.hpp").read_bytes()+(studio/"cdx_schema.hpp").read_bytes()

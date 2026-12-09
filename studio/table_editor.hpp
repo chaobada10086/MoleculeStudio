@@ -85,16 +85,32 @@ struct StudioTableEditor {
         for(uint32_t row=top;row<=bottom;++row){for(uint32_t col=left;col<=right;++col){std::string text;r62::graphics::cellText(session->doc,table,row,col,&text,nullptr);if(col>left)out+=L'\t';out+=W(text);}if(row<bottom)out+=L"\r\n";}
         if(!OpenClipboard(hwnd))return;EmptyClipboard();size_t bytes=(out.size()+1)*sizeof(wchar_t);HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,bytes);if(memory){void* p=GlobalLock(memory);if(p){memcpy(p,out.c_str(),bytes);GlobalUnlock(memory);SetClipboardData(CF_UNICODETEXT,memory);}}CloseClipboard();
     }
+    bool isThreeLine() const {
+        return r62::graphics::tableStyle(session->doc,table)=="three";
+    }
+    void appendStyleConversion(HMENU menu) const {
+        r62::graphics::TableData current;
+        if(!data(&current))return;
+        const bool three=isThreeLine();
+        const auto& tableInfo=static_cast<const Document&>(session->doc).extensions({ObjectKind::Table,table});
+        const bool enabled=(three||current.grid.rows()>=2)&&!tableInfo.findValue("pst.attr.MoleculeStudioLocked");
+        studio_i18n::appendMenu(menu,MF_STRING|(enabled?MF_ENABLED:MF_GRAYED),contextmenu::convertTableStyle,
+            three?L"转换为普通表格":L"转换为三线表");
+    }
+    bool toggleStyle(){
+        return valid()&&apply(isThreeLine()?"grid":"three");
+    }
     void contextMenu(POINT screen){
         if(!commit())return;r62::graphics::TableData d;if(!data(&d))return;
         HMENU menu=CreatePopupMenu();
         studio_i18n::appendMenu(menu,MF_STRING,1,L"上方插入行");studio_i18n::appendMenu(menu,MF_STRING,2,L"下方插入行");studio_i18n::appendMenu(menu,MF_STRING,3,L"删除所选行");
         studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,4,L"左侧插入列");studio_i18n::appendMenu(menu,MF_STRING,5,L"右侧插入列");studio_i18n::appendMenu(menu,MF_STRING,6,L"删除所选列");
         studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);studio_i18n::appendMenu(menu,MF_STRING,7,L"行间距…");studio_i18n::appendMenu(menu,MF_STRING,8,L"复制所选单元格");studio_i18n::appendMenu(menu,MF_STRING,9,L"粘贴多行多列");
+        appendStyleConversion(menu);
         int choice=contextmenu::show(contextmenu::TableEditor,menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,screen.x,screen.y,0,hwnd,0);DestroyMenu(menu);
         if(choice==1)apply("rowAbove");else if(choice==2)apply("rowBelow");else if(choice==3)apply("deleteRows");
         else if(choice==4)apply("colLeft");else if(choice==5)apply("colRight");else if(choice==6)apply("deleteCols");
-        else if(choice==7)rowSpacingDialog();else if(choice==8)copySelection();else if(choice==9)pasteClipboard();
+        else if(choice==7)rowSpacingDialog();else if(choice==8)copySelection();else if(choice==9)pasteClipboard();else if(choice==contextmenu::convertTableStyle)toggleStyle();
     }
     void updateFont(){HFONT previous=font;font=CreateFontW(-int(15*scale),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");for(int id=2;id<=11;++id)studio_i18n::sendDlgItemMessage(hwnd,id,WM_SETFONT,(WPARAM)font,TRUE);if(previous)DeleteObject(previous);}
     void layout(){RECT rc;GetClientRect(hwnd,&rc);int w=int(rc.right/scale),h=int(rc.bottom/scale);auto move=[&](HWND c,int x,int y,int width,int height){MoveWindow(c,int(x*scale),int(y*scale),int(width*scale),int(height*scale),TRUE);};int gridW=std::max(200,w-32-84),gridH=std::max(80,h-222);move(grid,16,50,gridW,gridH);move(edit,16,h-126,w-32,66);move(GetDlgItem(hwnd,5),16,14,w-32,28);move(GetDlgItem(hwnd,2),16,h-46,100,30);move(GetDlgItem(hwnd,3),124,h-46,140,30);move(GetDlgItem(hwnd,4),w-96,h-46,80,30);int rightX=16+gridW+8;move(addColBtn,rightX,50,76,26);move(delColBtn,rightX,80,76,26);move(rowSpaceBtn,rightX,110,76,26);int bottomY=50+gridH+6;move(addRowBtn,16,bottomY,76,26);move(delRowBtn,98,bottomY,76,26);}

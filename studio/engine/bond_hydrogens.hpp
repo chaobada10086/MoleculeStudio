@@ -82,7 +82,7 @@ inline ObjectId terminalCarbonBond(const Document& d,ObjectId oxygen,BondOrder o
     const auto* carbon=d.atoms().alive(b->beginAtom==oxygen?b->endAtom:b->beginAtom);
     return carbon&&carbon->element==6&&carbon->semantics.nodeType==uint8_t(NodeType::Element)?b->id:kInvalidObjectId;
 }
-struct Entry {ObjectId id;int element,h,valence;bool legacyHydroxyl,onlyRepair;std::string label;};
+struct Entry {ObjectId id;int element,h,valence;bool normalizeElement,onlyRepair;std::string label;};
 struct Carbonyl {ObjectId oxygen,bond;};
 struct Before {
     std::vector<Entry> atoms;
@@ -91,8 +91,9 @@ struct Before {
         for(const auto& a:d.atoms().records())if(a.isAlive()){
             const auto label=d.atomLabel(a.id);
             const bool legacyOH=legacyHydroxyl(a,label);
-            if(!legacyOH&&a.semantics.nodeType!=uint8_t(NodeType::Element))continue;
-            const int element=legacyOH?8:a.element;
+            const int nicknameElement=hydride_labels::nicknameHydride(a,label);
+            if(!legacyOH&&!nicknameElement&&a.semantics.nodeType!=uint8_t(NodeType::Element))continue;
+            const int element=legacyOH?8:(nicknameElement?nicknameElement:a.element);
             const std::string symbol=elementSymbol(element);
             // Only exact elemental H labels are editable; COOH/OMe/Ns etc.
             // must remain structural abbreviations, not lose arbitrary text.
@@ -100,7 +101,7 @@ struct Before {
             if(!label.empty()&&label!=symbol&&textH<0)continue;
             const bool literal=textH>=0&&d.extensions(ObjectRef(ObjectKind::Atom,a.id)).findValue("pst.attr.MoleculeStudioLiteralLabel");
             const bool hydroxyl=element==8&&neutralOxygen(a)&&(label=="OH"||label=="HO");
-            if(literal&&!hydroxyl)continue;
+            if(literal&&!hydroxyl&&!nicknameElement)continue;
             const int h=std::max(textH,int(a.semantics.implicitHydrogens));
             if(h<=0){
                 if(a.element==8&&textH<0&&!a.semantics.charge&&!a.semantics.radical&&!a.semantics.aromatic){
@@ -109,14 +110,14 @@ struct Before {
                 }
                 continue;
             }
-            const bool onlyRepair=literal||(legacyOH&&!hydride_labels::legacyHydroxyl(a,label));
-            atoms.push_back(Entry{a.id,element,std::min(h,8),valence(d,a.id),legacyOH,onlyRepair,label});
+            const bool onlyRepair=(literal&&!nicknameElement)||(legacyOH&&!hydride_labels::legacyHydroxyl(a,label));
+            atoms.push_back(Entry{a.id,element,std::min(h,8),valence(d,a.id),legacyOH||nicknameElement,onlyRepair,label});
         }
     }
     Error apply(Document& d)const{
         for(const auto& old:atoms){
             const auto* a=d.atoms().alive(old.id);
-            if(!a||(!old.legacyHydroxyl&&a->element!=old.element))continue;
+            if(!a||(!old.normalizeElement&&a->element!=old.element))continue;
             const int bonds=valence(d,old.id);
             const int used=bonds-old.valence;
             if(used<=0)continue;
@@ -129,19 +130,23 @@ struct Before {
             if(old.onlyRepair)continue;
             auto sem=a->semantics;
             int remaining=std::max(0,old.h-used);
+            if(old.normalizeElement&&!sem.charge&&(old.element==7||old.element==16)){
+                const int neutralValence=old.element==7?3:2;
+                remaining=std::min(old.h,std::max(0,neutralValence-bonds));
+            }
             const int oxygenLimit=studio::validation::maximumValence(8,sem.charge);
             if(old.element==8&&oxygenLimit>=0)
                 remaining=std::min(old.h,std::max(0,oxygenLimit-bonds));
-            if(remaining==old.h&&!old.legacyHydroxyl)continue;
+            if(remaining==old.h&&!old.normalizeElement)continue;
             sem.implicitHydrogens=remaining;
-            if(old.legacyHydroxyl){
+            if(old.normalizeElement){
                 sem.nodeType=uint8_t(NodeType::Element);
                 auto e=d.setElement(old.id,old.element);if(!e.ok())return e;
             }
             auto e=d.setAtomSemantics(old.id,sem);if(!e.ok())return e;
             if(!old.label.empty()){e=d.setAtomLabel(old.id,elementSymbol(old.element));if(!e.ok())return e;}
             auto& bag=d.extensions(ObjectRef(ObjectKind::Atom,old.id));bag.erase("studio.atom.runs");bag.erase("studio.label.text");
-            if(old.legacyHydroxyl){bag.erase("studio.nickname.fragment");bag.erase("cdxml.attr.r62ChemLabel");}
+            if(old.normalizeElement){bag.erase("studio.nickname.fragment");bag.erase("studio.compound.fragment");bag.erase("pst.attr.MoleculeStudioLiteralLabel");bag.erase("cdxml.attr.r62ChemLabel");}
             if(remaining!=old.h){bag.erase("studio.mechanism.ion.base");bag.erase("studio.mechanism.compact.valence");}
         }
         for(const auto& old:carbonyls){
