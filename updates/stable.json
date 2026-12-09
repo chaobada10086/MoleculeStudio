@@ -2,17 +2,17 @@
   "schema": 3,
   "min_installer_protocol": 3,
   "channel": "stable",
-  "release": "v1.1.8.0",
+  "release": "v1.1.9.0",
   "components": [
     {
       "id": "Core",
       "display_name": "MoleculeStudio 完整版",
-      "name": "MoleculeStudio-1.1.8.0-win64.zip",
-      "version": "1.1.8.0",
-      "bytes": 909125226,
-      "sha256": "58a151282d4a4ecbe33a337f0028db385ae2b4de62d82a716f693a4894e25110",
+      "name": "MoleculeStudio-1.1.9.0-win64.zip",
+      "version": "1.1.9.0",
+      "bytes": 910219569,
+      "sha256": "493ec4539683f5f3521424875a4f89008b872c3ecf3747a6fa7c5d1ab1bad601",
       "requires": [],
-      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.8.0/MoleculeStudio-1.1.8.0-win64.zip"
+      "url": "https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-1.1.9.0-win64.zip"
     }
   ]
 }
