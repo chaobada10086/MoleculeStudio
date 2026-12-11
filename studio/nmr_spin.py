@@ -39,7 +39,8 @@ def transitions(shifts, couplings, rows=None):
     weights=np.array([v*v for v in moments.values()])
     dominant=weights>=.5*weights.max(axis=0)
     owners=list(moments)
-    return [(f,w,tuple(owners[i] for i in np.flatnonzero(dominant[:,j])))
+    return [(f,w,tuple(owners[i] for i in sorted(np.flatnonzero(dominant[:,j]),
+                                               key=lambda i: -weights[i,j])))
             for j,(f,w) in enumerate(lines)]
 
 
@@ -70,6 +71,8 @@ def spectrum(mol, solvent, mhz, flags, predictor):
         ppm,row=values[counts[p]%len(values)]
         shifts.append(ppm*mhz);signal_rows.append(row);counts[p]+=1
     m=len(hs);J=np.zeros((m,m));rows=[]
+    long_range_partners = set()
+    source_ids = {index: source for source, index in parent_index.items()}
     distances=Chem.GetDistanceMatrix(work)
     for i in range(m):
         for j in range(i):
@@ -79,7 +82,10 @@ def spectrum(mol, solvent, mhz, flags, predictor):
             elif d==3:
                 phi=math.radians(rdMolTransforms.GetDihedralDeg(conf,ai,parents[i],parents[j],aj))
                 cosine=math.cos(phi);val=8.5*cosine*cosine-cosine+.5
-            elif d==4 and 'l' in flags and all(work.GetAtomWithIdx(k).GetIsAromatic() for k in Chem.GetShortestPath(work,ai,aj)[1:-1]): val=2.
+            elif d==4 and 'l' in flags and all(work.GetAtomWithIdx(k).GetIsAromatic() for k in Chem.GetShortestPath(work,ai,aj)[1:-1]):
+                val=2.
+                long_range_partners.add((signal_rows[i], source_ids[parents[j]]))
+                long_range_partners.add((signal_rows[j], source_ids[parents[i]]))
             else: continue
             J[i,j]=J[j,i]=val
             rows.append((ai+1,aj+1,round(val,2)))
@@ -114,7 +120,9 @@ def spectrum(mol, solvent, mhz, flags, predictor):
                 lines.append(line+((signal_rows[i],),) if 'a' in flags else line)
     if 't' in flags:
         if 'a' in flags:
-            return '\n'.join(f'{f/mhz:.8f} {w:.9g} '+','.join(map(str,rows)) for f,w,rows in lines)
+            output = [f'{f/mhz:.8f} {w:.9g} '+','.join(map(str,owners)) for f,w,owners in lines]
+            output.extend(f'coupled {row} {atom}' for row, atom in sorted(long_range_partners))
+            return '\n'.join(output)
         return '\n'.join(f'{f/mhz:.8f} {w:.9g}' for f,w in lines)
     freq,intensity=np.asarray(lines).T
     lo,hi=freq.min()-mhz*.25,freq.max()+mhz*.25

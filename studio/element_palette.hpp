@@ -162,7 +162,29 @@ struct Palette {
         }
         if(command==0){isotope=selectedMass;active=selected;if(choose)choose(selected);ShowWindow(table,SW_HIDE);SetFocus(owner);}
         if(command==1){auto& pins=settings().pins;auto it=std::find(pins.begin(),pins.end(),pinKey());if(it==pins.end()){pins.push_back(pinKey());offset=std::max(0,int(pins.size())-capacity());}else pins.erase(it);save();}
-        if(command==2){static COLORREF custom[16]={};auto color=settings().color(selected);CHOOSECOLORW cc={};cc.lStructSize=sizeof(cc);cc.hwndOwner=table;cc.rgbResult=RGB(color>>24,(color>>16)&255,(color>>8)&255);cc.lpCustColors=custom;cc.Flags=CC_RGBINIT|CC_FULLOPEN;if(studio_i18n::chooseColor(&cc)){settings().colors[selected]=(uint32_t(GetRValue(cc.rgbResult))<<24)|(uint32_t(GetGValue(cc.rgbResult))<<16)|(uint32_t(GetBValue(cc.rgbResult))<<8)|255;save();if(recolor)recolor(selected);}}
+        if(command==2){
+            studio_ui::ColorPickerOptions opts;
+            opts.owner=table?table:owner;
+            opts.title=L"元素颜色";
+            opts.initialColor=settings().color(selected);
+            opts.showReset=true;
+            opts.resetLabel=L"恢复默认颜色";
+            if(table&&IsWindow(table)){
+                POINT tl={int(std::floor((22.f+2*151.f)*tableScale)),int(std::floor(510.f*tableScale))};
+                POINT br={int(std::ceil((22.f+2*151.f+145.f)*tableScale)),int(std::ceil(542.f*tableScale))};
+                ClientToScreen(table,&tl);ClientToScreen(table,&br);
+                opts.anchorRect={tl.x,tl.y,br.x,br.y};
+                opts.hasAnchorRect=true;
+            }
+            auto res=studio_ui::pickColor(opts);
+            if(res.action==studio_ui::ColorPickerAction::ColorSelected){
+                settings().colors[selected]=(res.color&0xFFFFFF00u)|255u;
+                save();if(recolor)recolor(selected);
+            }else if(res.action==studio_ui::ColorPickerAction::Reset){
+                settings().colors.erase(selected);
+                save();if(recolor)recolor(selected);
+            }
+        }
         if(command==3){settings().colors.erase(selected);save();if(recolor)recolor(selected);}
     }
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){

@@ -8,11 +8,12 @@ void App::commitTlcClick(){
     error(s.gesture(PointerPhase::Up,tlcClickPoint,tlcClickModifiers));invalidate();
 }
 void App::tlcMenu(){
+    RibbonPopupGuard popupGuard(this);
     HMENU menu=CreatePopupMenu();studio_i18n::appendMenu(menu,MF_STRING,1,L"绘制薄层板");studio_i18n::appendMenu(menu,MF_STRING,2,L"新建薄层板的点样设置…");
     bool selected=false;for(auto ref:s.selected)if(r62::experimental::isFigureObject(s.doc,ref))selected=true;
     studio_i18n::appendMenu(menu,MF_STRING|(selected?0:MF_GRAYED),3,L"编辑选中的薄层板…");
     POINT at;GetCursorPos(&at);int result=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_LEFTALIGN,at.x,at.y,0,h,0);DestroyMenu(menu);
-    if(result==1)execute(Button("","薄层板","table","chooseTLCPlateTool"));
+    if(result==1)execute(Button("","薄层板","tlcPlate","chooseTLCPlateTool"));
     if(result==2)tlcSettings(kInvalidObjectId);
     if(result==3)for(auto ref:s.selected)if(r62::experimental::isFigureObject(s.doc,ref)){tlcSettings(ref.id);break;}
 }
@@ -31,7 +32,7 @@ void App::tlcSettings(ObjectId id,uint32_t selectedSpot){
         auto path=interfacePath();auto put=[&](const wchar_t* key,int value){auto text=std::to_wstring(value);WritePrivateProfileStringW(L"TLC",key,text.c_str(),path.c_str());};
         put(L"Lanes",preferences.lanes);put(L"DiameterTenths",int(std::round(preferences.diameter*10)));put(L"Guides",preferences.guides);put(L"Origin",preferences.origin);put(L"Front",preferences.front);put(L"ShowRf",preferences.showRf);
         auto payload=W(encodeFigure(dialog.figure));WritePrivateProfileStringW(L"TLC",L"Template",payload.c_str(),path.c_str());
-        execute(Button("","薄层板","table","chooseTLCPlateTool"));status="独立点样模板已保存 · 拖动绘制后保留每列点数与各点 Rf";
+        execute(Button("","薄层板","tlcPlate","chooseTLCPlateTool"));status="独立点样模板已保存 · 拖动绘制后保留每列点数与各点 Rf";
     }
     invalidate();
 }

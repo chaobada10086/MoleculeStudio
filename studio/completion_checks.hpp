@@ -7,6 +7,40 @@ void App::completionCheck(const std::string& dir){
     App& app=*this;
     auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};
     auto pump=[](){MSG message;int count=0;while(PeekMessageW(&message,0,0,0,PM_REMOVE)){TranslateMessage(&message);DispatchMessageW(&message);if(++count>20000)throw std::runtime_error("completion notification loop");}};
+    if(std::getenv("MOLECULE_STUDIO_REPLACE_ITALIC_CHECK")){
+        chemcompletion::enabled()=true;chemcompletion::formulaLayout()=true;
+        auto type=[&](const wchar_t* input){
+            app.textEditor.select(0,-1);
+            SendMessageW(app.edit,EM_REPLACESEL,TRUE,LPARAM(input));
+            require(app.finishText(true),"commit replacement text");
+        };
+        auto italic=[](const std::vector<TextRun>& runs){
+            return std::any_of(runs.begin(),runs.end(),[](const TextRun& run){return (run.flags&kItalic)!=0;});
+        };
+        for(bool atAtom:{false,true}){
+            ObjectId id=kInvalidObjectId;
+            if(atAtom){
+                ObjectId carbon,bond;
+                require(app.s.doc.addAtom(Vec2(0,0),6,&carbon).ok()&&
+                        app.s.doc.addAtom(Vec2(30,0),6,&id).ok()&&
+                        app.s.doc.addBond(carbon,id,&bond).ok(),"bond-end fixture");
+            }else require(app.s.doc.addText(Vec2(0,48),10,"",&id).ok(),"caption fixture");
+            auto open=[&](){app.s.refresh();app.openText(atAtom?kInvalidObjectId:id,atAtom?id:kInvalidObjectId);};
+            auto stored=[&](){return atAtom?app.s.doc.atomLabel(id):app.s.doc.plainText(id);};
+            auto styles=[&](){return atAtom?studioatom::runs(app.s.doc,id):app.s.doc.runs(id);};
+            open();type(L"tbu");
+            require(stored()=="t-Bu"&&italic(styles()),"tert-butyl gets an automatic italic prefix");
+            open();require(app.finishText(true)&&italic(styles()),"unchanged abbreviation retains italic prefix");
+            open();type(L"ome");
+            require(stored()=="OMe"&&!italic(styles()),"OMe replacement stays upright");
+            require(app.s.undo().ok()&&stored()=="t-Bu"&&italic(styles()),"undo restores formatted label");
+            open();app.textEditor.select(0,-1);app.textEditor.toggle(kItalic);type(L"tbu");
+            open();type(L"ome");
+            require(stored()=="OMe"&&italic(styles()),"explicit italic formatting still carries over");
+        }
+        std::ofstream(dir+"/replacement-italics.json")<<R"({"caption":true,"atom_label":true,"unchanged":true,"undo":true,"manual_italic":true})";
+        app.s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
     if(std::getenv("MOLECULE_STUDIO_CAPTION_TOKENS_CHECK")){
         chemcompletion::enabled()=true;chemcompletion::formulaLayout()=true;
         app.s.doc=Document();app.s.refresh();

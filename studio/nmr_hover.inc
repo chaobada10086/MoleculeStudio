@@ -1,6 +1,6 @@
 // Transient signal assignments. Row identity, never rounded ppm, links each view.
-struct HoverArea { int row; RectF bounds; };
-struct AssignmentBox { int row; Box ink; };
+struct HoverArea { int row; RectF bounds; std::string text; int sourceAtom; };
+struct AssignmentBox { int row; Box ink; std::string text; int sourceAtom; };
 std::vector<HoverArea> chartHits,structureHits;
 std::vector<AssignmentBox> assignmentBoxes;
 int hoverRow=-1;
@@ -9,7 +9,7 @@ HWND hoverSource=nullptr;
 void resetHover(){
     hoverRow=-1;hoverSource=nullptr;chartHits.clear();structureHits.clear();
 }
-// The pink band extends past the final column. LVM_REDRAWITEMS only
+// Highlight spans past the final column. LVM_REDRAWITEMS only
 // invalidates the columns, so explicitly repaint the whole row on leave.
 void repaintHoverRow(int row){
     RECT line,client;
@@ -51,22 +51,59 @@ static LRESULT CALLBACK listHoverProc(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR
 }
 LRESULT drawHoverRow(NMLVCUSTOMDRAW* cd){
     if(cd->nmcd.dwDrawStage==CDDS_PREPAINT)return CDRF_NOTIFYITEMDRAW;
-    if(cd->nmcd.dwDrawStage!=CDDS_ITEMPREPAINT||int(cd->nmcd.dwItemSpec)!=hoverRow)return CDRF_DODEFAULT;
-    RECT row;ListView_GetItemRect(list,hoverRow,&row,LVIR_BOUNDS);RECT client;GetClientRect(list,&client);row.right=client.right;
+    if(cd->nmcd.dwDrawStage!=CDDS_ITEMPREPAINT)return CDRF_DODEFAULT;
+    const int itemRow=int(cd->nmcd.dwItemSpec);
+    if(itemRow<0||size_t(itemRow)>=peaks.size())return CDRF_DODEFAULT;
+    RECT row;if(!ListView_GetItemRect(list,itemRow,&row,LVIR_BOUNDS))return CDRF_DODEFAULT;
+    RECT client;GetClientRect(list,&client);row.right=client.right;
+    const bool selected=(ListView_GetItemState(list,itemRow,LVIS_SELECTED)&LVIS_SELECTED)!=0||itemRow==chartFocus;
+    const bool hovered=itemRow==hoverRow;
     HDC dc=cd->nmcd.hdc;int state=SaveDC(dc);
-    SetDCBrushColor(dc,RGB(255,198,226));FillRect(dc,&row,(HBRUSH)GetStockObject(DC_BRUSH));
-    RECT mark=row;mark.right=mark.left+px(3);SetDCBrushColor(dc,RGB(193,19,103));FillRect(dc,&mark,(HBRUSH)GetStockObject(DC_BRUSH));
-    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(85,9,48));SelectObject(dc,font);
+    const Color acc=studio_ui::accent();
+    const COLORREF bgColor=selected?RGB(228,239,255):hovered?RGB(240,246,255):RGB(255,255,255);
+    SetDCBrushColor(dc,bgColor);FillRect(dc,&row,(HBRUSH)GetStockObject(DC_BRUSH));
+    RECT sep=row;sep.top=std::max(row.top,row.bottom-1);
+    SetDCBrushColor(dc,RGB(236,240,246));FillRect(dc,&sep,(HBRUSH)GetStockObject(DC_BRUSH));
+    if(selected||hovered){
+        RECT mark=row;mark.right=mark.left+px(3);
+        SetDCBrushColor(dc,RGB(acc.GetR(),acc.GetG(),acc.GetB()));FillRect(dc,&mark,(HBRUSH)GetStockObject(DC_BRUSH));
+    }
+    SetBkMode(dc,TRANSPARENT);
+    SetTextColor(dc,(selected||hovered)?RGB(22,45,86):RGB(34,48,59));
+    SelectObject(dc,font);
     int count=Header_GetItemCount(ListView_GetHeader(list));
     for(int col=0;col<count;++col){
-        RECT cell;ListView_GetSubItemRect(list,hoverRow,col,LVIR_BOUNDS,&cell);
+        RECT cell;ListView_GetSubItemRect(list,itemRow,col,LVIR_BOUNDS,&cell);
         if(col==0)cell.right=cell.left+ListView_GetColumnWidth(list,0);
-        cell.left+=px(4);cell.right-=px(3);
         wchar_t buf[1024]={};LVITEMW item={};item.iSubItem=col;item.pszText=buf;item.cchTextMax=1024;
-        SendMessageW(list,LVM_GETITEMTEXTW,hoverRow,(LPARAM)&item);
-        DrawTextW(dc,buf,-1,&cell,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+        SendMessageW(list,LVM_GETITEMTEXTW,itemRow,(LPARAM)&item);
+        if(col==4){
+            const auto& q=peaks[size_t(itemRow)].quality;
+            Color pillFill=q=="good"?Color(255,220,252,231):q=="medium"?Color(255,254,243,199):Color(255,254,226,226);
+            Color pillInk=q=="good"?Color(255,21,128,61):q=="medium"?Color(255,180,83,9):Color(255,185,28,28);
+            Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            float scale=dpi/96.f;
+            float pillH=std::min(float(cell.bottom-cell.top)-4*scale,20*scale);
+            float pillY=cell.top+(cell.bottom-cell.top-pillH)*.5f;
+            RectF measureBox;StringFormat sf;sf.SetFormatFlags(StringFormatFlagsNoWrap);
+            Font* pf=studio_ui::cachedFont(11.f*scale,true);
+            g.MeasureString(buf,-1,pf,PointF(0,0),&sf,&measureBox);
+            float pillW=std::min(float(cell.right-cell.left)-8*scale,std::max(36*scale,measureBox.Width+14*scale));
+            RectF pillRect(cell.left+4*scale,pillY,std::max(10.f,pillW),std::max(10.f,pillH));
+            studio_ui::round(g,pillRect,pillH*.5f,pillFill);
+            studio_ui::label(g,buf,pillRect,11.f*scale,pillInk,true,true,true);
+            continue;
+        }
+        cell.left+=px(6);cell.right-=px(6);
+        UINT align=(col==6)?DT_RIGHT:DT_LEFT;
+        DrawTextW(dc,buf,-1,&cell,align|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
     RestoreDC(dc,state);return CDRF_SKIPDEFAULT;
+}
+static std::string formatAtomTagText(std::string raw){
+    size_t pos=raw.find(": ");
+    if(pos!=std::string::npos)raw.replace(pos,2," · ");
+    return raw;
 }
 void collectAssignmentBoxes(){
     assignmentBoxes.clear();
@@ -83,28 +120,46 @@ void collectAssignmentBoxes(){
             if(!text::layoutRichText({run},Vec2(),options,&structure->glyphs,&layout).ok())continue;
             Box ink=layout.metrics.inkBox;if(ink.empty())continue;
             Vec2 offset=atom.position+Vec2(tag->DoubleAttribute("dx"),tag->DoubleAttribute("dy")-layout.metrics.firstBaseline);
-            ink.min=ink.min+offset;ink.max=ink.max+offset;assignmentBoxes.push_back({row,ink});
+            ink.min=ink.min+offset;ink.max=ink.max+offset;assignmentBoxes.push_back({row,ink,formatAtomTagText(run.utf8),atom.sourceId});
         }
     }
 }
+void drawAtomPill(Graphics& g,RectF area,const std::string& text,bool active,bool coupled=false)const{
+    float radius=std::min(8.5f,area.Height*.5f);
+    Color fill=active?studio_ui::accent():Color(255,239,246,255);
+    Color border=active?studio_ui::skinColors().strong:Color(255,191,219,254);
+    Color inkColor=active?Color(255,255,255,255):Color(255,30,58,138);
+    if(coupled){fill=Color(255,255,247,224);border=Color(255,202,138,4);inkColor=Color(255,133,77,14);}
+    GraphicsPath path;studio_ui::roundPath(path,area,radius);
+    SolidBrush brush(fill);g.FillPath(&brush,&path);
+    Pen pen(border,1.f);g.DrawPath(&pen,&path);
+    studio_ui::label(g,W(text),area,10.5f,inkColor,active,true,true);
+}
 void assignmentOverlay(Graphics& g,RectF rect,const r62::core::ViewTransform& transform){
     structureHits.clear();
-    RectF body(rect.X,rect.Y+22,rect.Width,rect.Height-22);
+    RectF body(rect.X+2,rect.Y+37,rect.Width-4,std::max(1.f,rect.Height-39));
     auto save=g.Save();g.SetClip(body,CombineModeIntersect);
-    Pen border(Color(220,32,122),1.6f);
     for(const auto& box:assignmentBoxes){
         auto a=transform.toDevice(box.ink.min),b=transform.toDevice(box.ink.max);
-        RectF area(body.X+float(a.x)-3,body.Y+float(a.y)-2,float(b.x-a.x)+6,float(b.y-a.y)+4);
-        if(!area.Intersect(body))continue;
-        structureHits.push_back({box.row,area});
-        if(!paintingBase&&box.row==hoverRow)g.DrawRectangle(&border,area);
+        const auto label=W(box.text);
+        RectF measured;
+        StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap);
+        g.MeasureString(label.c_str(),-1,studio_ui::cachedFont(10.5f,true),PointF(0,0),&format,&measured);
+        const float w=std::max(float(b.x-a.x)+12.f,measured.Width+12.f);
+        const float h=std::max(float(b.y-a.y)+6.f,18.f);
+        float cx=body.X+float(a.x+b.x)*.5f,cy=body.Y+float(a.y+b.y)*.5f;
+        RectF area(cx-w*.5f,cy-h*.5f,w,h);
+        RectF clipped=area;if(!clipped.Intersect(body))continue;
+        structureHits.push_back({box.row,area,box.text,box.sourceAtom});
+        bool active=(box.row==chartFocus)||(!paintingBase&&box.row==hoverRow);
+        drawAtomPill(g,area,box.text,active);
     }
     g.Restore(save);
 }
 void collectChartLine(int row,float x,float top,float bottom,float left,float right){
     if(row<0||x<left||x>right||bottom<=top)return;
     float x1=std::max(left,x-5.f),x2=std::min(right,x+5.f);
-    chartHits.push_back({row,RectF(x1,top,x2-x1,bottom-top)});
+    chartHits.push_back({row,RectF(x1,top,x2-x1,bottom-top),{},0});
 }
 RectF chartGroupFrame(float left,float top,float right,float bottom)const{
     RectF bounds;
@@ -125,6 +180,9 @@ void drawChartGroupFrame(Graphics& g,float left,float top,float right,float bott
     if(paintingBase)return;
     const auto frame=chartGroupFrame(left,top,right,bottom);
     if(!frame.IsEmptyArea()){
-        Pen border(Color(220,32,122),1.6f);g.DrawRectangle(&border,frame);
+        Color acc=studio_ui::accent();
+        SolidBrush fill(Color(28,acc.GetR(),acc.GetG(),acc.GetB()));
+        g.FillRectangle(&fill,frame);
+        Pen border(acc,1.5f);g.DrawRectangle(&border,frame);
     }
 }

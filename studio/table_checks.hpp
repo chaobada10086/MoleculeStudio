@@ -153,11 +153,107 @@ void App::tableCheck(const std::string& dir){
     for(auto* reopened:{&native,&xml}){require(reopened->doc.tables().size()==1,"reopened editable table object");TableData d;require(readTable(reopened->doc,0,&d,&used).ok(),"reopened table parameters");require(d.grid.rows()==4&&d.grid.columns()==3&&reopened->doc.plainText(d.at(2,1)->text)=="Water"&&tableStyle(reopened->doc,0)=="three","reopened contents and style");require(tableSegments(reopened->doc,0,d).size()==3&&d.grid.threeOuterWidth==2.5&&d.grid.borderWidth==.4,"reopened three strokes and widths");}
     tableEditor.r0=tableEditor.r1=1;tableEditor.c0=0;tableEditor.c1=1;tableEditor.apply("merge");require(s.save(dir+"/merged-table.cdxml",true).ok(),"merged table export");Session mergedXml;require(mergedXml.open(dir+"/merged-table.cdxml").ok(),"merged table reopen");TableData mergedData;require(readTable(mergedXml.doc,0,&mergedData,&used).ok()&&mergedData.grid.merged.size()==1,"CDXML preserves spans");require(s.undo().ok(),"restore non-merged presentation");
     tableEditor.r0=tableEditor.r1=0;tableEditor.c0=tableEditor.c1=0;tableEditor.show(h);require(IsWindowVisible(tableEditor.hwnd),"modeless cell editor shown");SetWindowTextW(tableEditor.edit,L"Changed header");require(tableEditor.commit()&&text(0,0)=="Changed header"&&s.doc.texts().get(read().at(0,0)->text)->size==11,"real editor saves cell text");require(s.undo().ok()&&text(0,0)=="Entry","editor cell update undo");tableEditor.refresh();
+    {
+        // Verify redesigned real editor controls, address formatting, drag selection,
+        // merge/split, append/delete, alignment (including blank cells), row spacing
+        // presets, header toggle roundtrip, Ctrl+Enter, Esc, Cancel, and Done.
+        require(StudioTableEditor::cellAddress(0,0)=="A1"&&StudioTableEditor::cellAddress(4,3)=="D5"&&
+            StudioTableEditor::cellAddress(0,25)=="Z1"&&StudioTableEditor::cellAddress(0,26)=="AA1"&&
+            StudioTableEditor::cellAddress(99,29)=="AD100","cell address A1..AD100 formatting");
+        auto beforeUiChecks=s.doc.digest();auto cursorBeforeUi=s.history.cursor();
+        auto clickBtn=[&](int cid,HWND btn){require(btn!=nullptr,"editor control exists");SendMessageW(tableEditor.hwnd,WM_COMMAND,MAKEWPARAM(cid,BN_CLICKED),(LPARAM)btn);};
+        auto cellCenterPx=[&](uint32_t row,uint32_t col){
+            auto d=read();auto xs=tableEditor.columnEdges(d),ys=tableEditor.rowEdges(d);
+            int x=int(std::lround(((xs[col]+xs[col+1])*.5f-tableEditor.scrollX)*tableEditor.scale));
+            int y=int(std::lround(((ys[row]+ys[row+1])*.5f-tableEditor.scrollY)*tableEditor.scale));
+            return MAKELPARAM(x,y);
+        };
+        // Drag selection on real grid -> merge -> split -> illegal merge disabled.
+        LPARAM p1=cellCenterPx(1,0),p2=cellCenterPx(2,1);
+        SendMessageW(tableEditor.grid,WM_LBUTTONDOWN,MK_LBUTTON,p1);
+        SendMessageW(tableEditor.grid,WM_MOUSEMOVE,MK_LBUTTON,p2);
+        SendMessageW(tableEditor.grid,WM_LBUTTONUP,0,p2);
+        uint32_t top=0,left=0,bottom=0,right=0;tableEditor.bounds(top,left,bottom,right);
+        require(top==1&&bottom==2&&left==0&&right==1,"real grid drag selects rectangular range");
+        require(IsWindowEnabled(tableEditor.mergeBtn),"merge button enabled on multi-cell selection");
+        clickBtn(StudioTableEditor::kMergeBtn,tableEditor.mergeBtn);
+        require(read().grid.merged.size()==1&&IsWindowEnabled(tableEditor.mergeBtn),"merge button merges selected cells and stays enabled for split");
+        clickBtn(StudioTableEditor::kMergeBtn,tableEditor.mergeBtn);
+        require(read().grid.merged.empty(),"merge button splits active merged cell");
+        SendMessageW(tableEditor.grid,WM_LBUTTONDOWN,MK_LBUTTON,p1);SendMessageW(tableEditor.grid,WM_LBUTTONUP,0,p1);
+        require(!IsWindowEnabled(tableEditor.mergeBtn),"merge button disabled on single unmerged cell");
+
+        // Pending edit must commit to current cell before appending row/col.
+        tableEditor.r0=tableEditor.r1=0;tableEditor.c0=tableEditor.c1=0;tableEditor.refresh();
+        auto baseRows=read().grid.rows(),baseCols=read().grid.columns();
+        SetWindowTextW(tableEditor.edit,L"EntryEdited");
+        clickBtn(StudioTableEditor::kAddRowBtn,tableEditor.addRowBtn);
+        require(read().grid.rows()==baseRows+1&&text(0,0)=="EntryEdited"&&text(baseRows,0).empty(),"append row commits pending edit to original cell");
+        clickBtn(StudioTableEditor::kAlignCenterBtn,tableEditor.alignCenterBtn);
+        SetWindowTextW(tableEditor.edit,L"CenteredNew");
+        {
+            BYTE oldKeys[256],keys[256];GetKeyboardState(oldKeys);std::copy(oldKeys,oldKeys+256,keys);keys[VK_CONTROL]|=0x80;SetKeyboardState(keys);
+            SendMessageW(tableEditor.edit,WM_KEYDOWN,VK_RETURN,0);
+            SetKeyboardState(oldKeys);
+        }
+        require(text(baseRows,0)=="CenteredNew"&&s.doc.texts().get(read().at(baseRows,0)->text)->format.align==1,"Ctrl+Enter commits and applies pending alignment to newly typed blank cell");
+        clickBtn(StudioTableEditor::kDelRowBtn,tableEditor.delRowBtn);
+        require(read().grid.rows()==baseRows,"delete row button removes selected row");
+        clickBtn(StudioTableEditor::kAddColBtn,tableEditor.addColBtn);
+        require(read().grid.columns()==baseCols+1,"append column button adds rightmost column");
+        clickBtn(StudioTableEditor::kDelColBtn,tableEditor.delColBtn);
+        require(read().grid.columns()==baseCols,"delete column button removes selected column");
+        tableEditor.selectAll();
+        require(!IsWindowEnabled(tableEditor.delRowBtn)&&!IsWindowEnabled(tableEditor.delColBtn),"delete all rows/cols disabled");
+
+        // Use a populated cell outside the preceding merge/split range.
+        tableEditor.r0=tableEditor.r1=1;tableEditor.c0=tableEditor.c1=2;tableEditor.refresh();
+        const ObjectId alignmentText=read().at(1,2)->text;
+        require(s.doc.texts().alive(alignmentText)!=nullptr,"alignment fixture has live text");
+        clickBtn(StudioTableEditor::kAlignRightBtn,tableEditor.alignRightBtn);
+        require(s.doc.texts().get(alignmentText)->format.align==2,"align right button updates cell text");
+        clickBtn(StudioTableEditor::kAlignLeftBtn,tableEditor.alignLeftBtn);
+        require(s.doc.texts().get(alignmentText)->format.align==0,"align left button updates cell text");
+
+        // Non-compounding row spacing presets.
+        require(tableEditor.applyRowSpacingPreset(1.5)&&std::abs(read().grid.rowHeights[1]-36.0)<1e-6,"row spacing 1.5 preset sets 36pt");
+        require(tableEditor.applyRowSpacingPreset(1.5)&&std::abs(read().grid.rowHeights[1]-36.0)<1e-6,"repeated row spacing preset does not compound");
+        require(tableEditor.applyRowSpacingPreset(1.2)&&std::abs(read().grid.rowHeights[1]-28.8)<1e-6,"row spacing 1.2 preset sets 28.8pt");
+
+        // Header row toggle + persistence roundtrip + undo/redo.
+        require(tableEditor.isHeaderRowEnabled(),"three-line table defaults to header row on");
+        clickBtn(StudioTableEditor::kHeaderToggleBtn,tableEditor.headerToggleBtn);
+        require(!tableEditor.isHeaderRowEnabled()&&tableSegments(s.doc,id,read()).size()==3,"header toggle turns off without breaking three-line strokes");
+        require(s.save(dir+"/header-off.r62doc",false).ok()&&s.save(dir+"/header-off.cdxml",true).ok(),"save table with header off");
+        Session hNative,hXml;require(hNative.open(dir+"/header-off.r62doc").ok()&&hXml.open(dir+"/header-off.cdxml").ok(),"reopen table with header off");
+        require(!tableHeaderRow(hNative.doc,0)&&!tableHeaderRow(hXml.doc,0),"header row setting persists in native and CDXML");
+        clickBtn(StudioTableEditor::kHeaderToggleBtn,tableEditor.headerToggleBtn);
+        require(tableEditor.isHeaderRowEnabled(),"header toggle turns back on");
+
+        // Esc discards uncommitted text; Cancel discards and hides; Done commits and hides.
+        tableEditor.r0=tableEditor.r1=1;tableEditor.c0=tableEditor.c1=0;tableEditor.refresh();
+        auto originalCell=text(1,0);
+        SetWindowTextW(tableEditor.edit,L"DiscardEsc");
+        SendMessageW(tableEditor.edit,WM_KEYDOWN,VK_ESCAPE,0);
+        require(text(1,0)==originalCell&&StudioTableEditor::fromEditNewlines(U(AiWindow::controlText(tableEditor.edit)))==originalCell,
+                "Esc discards uncommitted cell text");
+        SetWindowTextW(tableEditor.edit,L"DiscardCancel");
+        clickBtn(StudioTableEditor::kCancelBtn,tableEditor.cancelBtn);
+        require(!IsWindowVisible(tableEditor.hwnd)&&text(1,0)==originalCell,"Cancel discards uncommitted text and hides editor");
+        tableEditor.show(h);
+        SetWindowTextW(tableEditor.edit,L"CommitDone");
+        clickBtn(StudioTableEditor::kDoneBtn,tableEditor.doneBtn);
+        require(!IsWindowVisible(tableEditor.hwnd)&&text(1,0)=="CommitDone","Done commits active cell edit and hides editor");
+
+        while(s.history.cursor()>cursorBeforeUi)require(s.undo().ok(),"unwind editor UI check commands");
+        require(s.doc.digest()==beforeUiChecks,"table restored cleanly after editor UI checks");
+        tableEditor.r0=tableEditor.r1=3;tableEditor.c0=tableEditor.c1=2;tableEditor.refresh();
+    }
     switchTab(2);RECT tabRect={int(ribbonTabs[4].r.X*scale),int(ribbonTabs[4].r.Y*scale),int(ribbonTabs[4].r.GetRight()*scale),int(ribbonTabs[4].r.GetBottom()*scale)};RECT fontRect;GetWindowRect(fontBox,&fontRect);MapWindowPoints(0,h,(POINT*)&fontRect,2);RECT intersection;require(!IntersectRect(&intersection,&tabRect,&fontRect),"font control does not overlap table tab");switchTab(4);
     ShowWindow(tableEditor.hwnd,SW_HIDE);s.selected.clear();s.fit();{auto view=s.view();view.scale=std::min(view.scale,2.2);s.setView(view);}screenshot(dir+"/three-line-table.png");
     ribbonCompact=false;layout();screenshot(dir+"/table-tab-expanded.png");ribbonCompact=true;layout();
     tableEditor.show(h);UpdateWindow(tableEditor.hwnd);{RECT r;GetClientRect(tableEditor.hwnd,&r);HDC screen=GetDC(tableEditor.hwnd),memory=CreateCompatibleDC(screen);HBITMAP bitmap=CreateCompatibleBitmap(screen,r.right,r.bottom);auto old=SelectObject(memory,bitmap);PrintWindow(tableEditor.hwnd,memory,PW_CLIENTONLY);Bitmap picture(bitmap,0);UINT count=0,bytes=0;GetImageEncodersSize(&count,&bytes);std::vector<uint8_t> storage(bytes);auto encoders=(ImageCodecInfo*)storage.data();GetImageEncoders(count,bytes,encoders);for(UINT i=0;i<count;++i)if(wcscmp(encoders[i].MimeType,L"image/png")==0){picture.Save(W(dir+"/table-editor.png").c_str(),&encoders[i].Clsid,0);break;}SelectObject(memory,old);DeleteObject(bitmap);DeleteDC(memory);ReleaseDC(tableEditor.hwnd,screen);}
-    ShowWindow(tableEditor.hwnd,SW_HIDE);std::ofstream(dir+"/checks.json")<<"{\"table_tab\":true,\"canvas_drag\":true,\"drag_preview\":true,\"live_drag_pixels\":true,\"one_pixel_follow\":true,\"drag_cancel\":true,\"native_cells\":true,\"tsv_paste\":true,\"insert_preserves_text\":true,\"merge_split\":true,\"three_lines\":true,\"border_modes\":true,\"text_format\":true,\"copy\":true,\"native_roundtrip\":true,\"cdxml_roundtrip\":true,\"undo_redo\":true,\"real_editor\":true,\"canvas_row_column_controls\":true}";s.dirty=false;
+    ShowWindow(tableEditor.hwnd,SW_HIDE);std::ofstream(dir+"/checks.json")<<"{\"table_tab\":true,\"canvas_drag\":true,\"drag_preview\":true,\"live_drag_pixels\":true,\"one_pixel_follow\":true,\"drag_cancel\":true,\"native_cells\":true,\"tsv_paste\":true,\"insert_preserves_text\":true,\"merge_split\":true,\"three_lines\":true,\"border_modes\":true,\"text_format\":true,\"copy\":true,\"native_roundtrip\":true,\"cdxml_roundtrip\":true,\"undo_redo\":true,\"real_editor\":true,\"real_editor_controls\":true,\"canvas_row_column_controls\":true}";s.dirty=false;
     if(GetFileAttributesW(W(dir+"/keep-open").c_str())!=INVALID_FILE_ATTRIBUTES){scale=GetDpiForWindow(h)/96.f;ShowWindow(h,SW_MAXIMIZE);layout();tableEditor.show(h);return;}
     if(GetFileAttributesW(W(dir+"/shapes-plan.xml").c_str())!=INVALID_FILE_ATTRIBUTES){
         for(const std::string name:{"shapes","diagram-row","diagram-column"}){

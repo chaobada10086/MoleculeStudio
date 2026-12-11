@@ -9,6 +9,8 @@ import tempfile
 from functools import lru_cache
 import re
 import subprocess
+import sqlite3
+from contextlib import closing
 import sys
 import xml.etree.ElementTree as ET
 
@@ -22,9 +24,15 @@ from rdkit.Geometry import Point2D
 
 
 def java(jar, args, text=None):
+    # OPSIN invocations are short-lived. Limit JVM warm-up work for each parse.
+    launcher = RUNTIME / 'java/bin/java.exe'
+    archive = RUNTIME / jar
+    if not launcher.is_file() or not archive.is_file():
+        raise ValueError('缺少本地 Java 或 OPSIN，请修复化学运行时')
     result = subprocess.run(
-        [str(RUNTIME / 'java/bin/java.exe'), '-Xmx512m', '-Dfile.encoding=UTF-8',
-         '-jar', str(RUNTIME / jar), *args], input=text, text=True, encoding='utf-8',
+        [str(launcher), '-Xms16m', '-Xmx512m', '-XX:+UseSerialGC',
+         '-XX:TieredStopAtLevel=1', '-Dfile.encoding=UTF-8', '-jar', str(archive), *args],
+        input=text, text=True, encoding='utf-8',
         errors='replace', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         cwd=RUNTIME, timeout=24, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if result.returncode:
@@ -370,6 +378,8 @@ def one_molecule(source, mime='text/xml', allow_disconnected=False, allow_querie
                 trial.RemoveAllConformers();trial.AddConformer(conf);Chem.AssignAtomChiralTagsFromStructure(trial,replaceExistingTags=True)
                 parsed.GetAtomWithIdx(ids[ident]).SetChiralTag(trial.GetAtomWithIdx(ids[ident]).GetChiralTag())
     if not mols or any(m is None for m in mols):
+        if mime == 'chemical/x-inchi':
+            raise ValueError('无法解析 InChI 结构，请检查 InChI=1S/ 或 InChI=1/ 格式')
         raise ValueError('无法读取完整的分子结构')
     if not allow_disconnected and (len(mols) != 1 or len(Chem.GetMolFrags(mols[0])) != 1):
         raise ValueError('请仅选中一个完整分子后重试；当前选区包含多个组分')
@@ -413,7 +423,12 @@ def local_reference_name(mol):
 
 def systematic_name_candidates(mol):
     """Try established names first, then run the pinned NISPO rules without a length ceiling."""
-    from nispo import mol_to_iupac
+    try:
+        from nispo import mol_to_iupac
+    except ModuleNotFoundError as exc:
+        if exc.name != 'nispo':
+            raise
+        raise ValueError('缺少本地命名组件 NISPO，请修复化学运行时') from exc
     yield mol_to_iupac(mol)
     yield local_reference_name(mol)
 
@@ -796,10 +811,13 @@ def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
     # Prefer the interpreter's ABI-matched native packages; this directory
     # supplies CSP5 and its checkpoints when not installed in the runtime.
     sys.path.append(str(RUNTIME / 'nmr-ml-site'))
-    import torch
+    try:
+        import torch
+        from csp5 import predict_mols
+        from csp5.model_registry import get_model_spec
+    except ModuleNotFoundError as exc:
+        raise ValueError('核磁运行时缺少组件：' + str(exc.name) + '，请修复核磁运行时') from exc
     torch.set_num_threads(2)
-    from csp5 import predict_mols
-    from csp5.model_registry import get_model_spec
     from rdkit.Chem import AllChem
     atom_number = {'1H':1, '13C':6, '19F':9}[nucleus]
     explicit = Chem.AddHs(Chem.Mol(mol))
@@ -1139,7 +1157,7 @@ def export_model(source, extension):
     raise ValueError('未知三维文件格式')
 
 
-def correlation_map(mol, experiment, solvent):
+def correlation_map(mol, experiment, solvent, *, structured=False, salt=None):
     """Approximate correlation positions from predicted shifts and connectivity."""
     from rdkit.Chem import AllChem
     hetero = experiment in ('HSQC', 'HMQC', 'HMBC')
@@ -1150,14 +1168,24 @@ def correlation_map(mol, experiment, solvent):
 
     def shifts(nucleus):
         result = []
+        trace = []
         for line in predict_ml_nmr(mol, nucleus, solvent).splitlines():
             if line.startswith('peak\t'):
-                _, shift, _, ids, *_ = line.split('\t')
-                result.extend((int(idx)-1, float(shift)) for idx in ids.split(','))
-        return result
+                parts = line.split('\t')
+                shift = float(parts[1])
+                weight = float(parts[2]) if len(parts) > 2 and parts[2] else 1.0
+                ids = parts[3] if len(parts) > 3 else ''
+                split_n = int(parts[7]) if len(parts) > 7 and parts[7] else -1
+                partner_ppm = float(parts[8]) if len(parts) > 8 and parts[8] else 0.0
+                result.extend((int(idx)-1, shift) for idx in ids.split(',') if idx)
+                trace.append((shift, max(0.1, weight), split_n, partner_ppm))
+        return result, trace
 
-    proton = shifts('1H')
-    partner = shifts('13C') if hetero else proton
+    proton, x_trace = shifts('1H')
+    if hetero:
+        partner, y_trace = shifts('13C')
+    else:
+        partner, y_trace = proton, x_trace
     distances = Chem.GetDistanceMatrix(mol)
     contacts = set()
     if experiment == 'NOESY':
@@ -1181,24 +1209,151 @@ def correlation_map(mol, experiment, solvent):
                 (experiment=='COSY' and d in (0,1)) or
                 (experiment=='NOESY' and (a==b or (a,b) in contacts))):
                 points.add((x,y))
+    sorted_points = sorted(points)
     xlo,xhi = min(x for _,x in proton)-0.5,max(x for _,x in proton)+0.5
     pad = 5 if hetero else 0.5
     ylo,yhi = min(y for _,y in partner)-pad,max(y for _,y in partner)+pad
-    elements = ['<svg xmlns="http://www.w3.org/2000/svg" width="800" height="620" viewBox="0 0 800 620">',
-                '<rect width="100%" height="100%" fill="white"/>',
-                f'<text x="70" y="30" font-size="22">{experiment} · 预测相关峰位置</text>',
-                '<path d="M75 60V505H740" fill="none" stroke="black"/>']
-    for tick in range(6):
-        f = tick/5
-        elements.append(f'<text x="{75+665*f}" y="528" text-anchor="middle">{xhi-(xhi-xlo)*f:.2f}</text>')
-        elements.append(f'<text x="65" y="{65+440*f}" text-anchor="end">{ylo+(yhi-ylo)*f:.2f}</text>')
-    for x,y in sorted(points):
-        elements.append(f'<ellipse cx="{75+665*(xhi-x)/(xhi-xlo):.2f}" cy="{65+440*(y-ylo)/(yhi-ylo):.2f}" rx="4" ry="3" fill="#186984"><title>{x:.3f}, {y:.3f} ppm</title></ellipse>')
+
+    def trace_polyline(trace_peaks, lo, hi, is_carbon, horizontal, bx, by, bw, bh):
+        if not trace_peaks or hi <= lo:
+            return ''
+        proton_mhz = 400.0
+        nuc_mhz = proton_mhz * 0.25145 if is_carbon else proton_mhz
+        half_w = 0.5 / nuc_mhz
+        lines = []
+        for ppm, weight, split_n, partner_ppm in trace_peaks:
+            w = max(0.1, float(weight))
+            use_split = (not is_carbon and 0 <= split_n <= 12 and
+                         (split_n == 0 or abs(ppm - partner_ppm) * proton_mhz >= 70.0))
+            n = split_n if use_split else 0
+            coeff = 1.0
+            denom = float(1 << n)
+            for k in range(n + 1):
+                lines.append((ppm + (k - n * 0.5) * 7.0 / proton_mhz, w * coeff / denom))
+                if k < n:
+                    coeff = coeff * (n - k) / (k + 1)
+        if not lines:
+            return ''
+        max_val = 0.0
+        for c_ppm, _ in lines:
+            v = 0.0
+            for l_ppm, area in lines:
+                off = (c_ppm - l_ppm) / half_w
+                v += area / (1.0 + off * off)
+            if v > max_val:
+                max_val = v
+        if max_val <= 0.0:
+            return ''
+        span = hi - lo
+        intervals = 280
+        offsets = (-4.0, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 4.0)
+        ppms = [lo + span * i / intervals for i in range(intervals + 1)]
+        for l_ppm, _ in lines:
+            for o in offsets:
+                p = l_ppm + o * half_w
+                if lo < p < hi:
+                    ppms.append(p)
+        ppms = sorted(set(ppms), reverse=horizontal)
+        coords = []
+        if horizontal:
+            base_y = by + bh - 4.0
+            usable_h = max(4.0, bh - 10.0)
+            for p in ppms:
+                v = 0.0
+                for l_ppm, area in lines:
+                    off = (p - l_ppm) / half_w
+                    v += area / (1.0 + off * off)
+                px = bx + bw * (hi - p) / span
+                py = base_y - usable_h * min(1.0, v / max_val)
+                coords.append(f'{px:.2f},{py:.2f}')
+        else:
+            base_x = bx + bw - 4.0
+            usable_w = max(4.0, bw - 10.0)
+            for p in ppms:
+                v = 0.0
+                for l_ppm, area in lines:
+                    off = (p - l_ppm) / half_w
+                    v += area / (1.0 + off * off)
+                py = by + bh * (p - lo) / span
+                px = base_x - usable_w * min(1.0, v / max_val)
+                coords.append(f'{px:.2f},{py:.2f}')
+        return ' '.join(coords)
+
     axis = '¹³C' if hetero else '¹H'
-    elements.append(f'<text x="395" y="552">¹H / ppm</text><text x="18" y="310" transform="rotate(-90 18 310)">{axis} / ppm</text>')
+    plot_x, plot_y, plot_w, plot_h = 140.0, 128.0, 640.0, 430.0
+    top_x, top_y, top_w, top_h = plot_x, 48.0, plot_w, 70.0
+    left_x, left_y, left_w, left_h = 46.0, plot_y, 84.0, plot_h
+    top_pts = trace_polyline(x_trace, xlo, xhi, False, True, top_x, top_y, top_w, top_h)
+    left_pts = trace_polyline(y_trace, ylo, yhi, hetero, False, left_x, left_y, left_w, left_h)
+
+    elements = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="880" height="680" viewBox="0 0 880 680">',
+        '<rect width="100%" height="100%" fill="white"/>',
+        f'<text x="{plot_x:.0f}" y="30" font-size="20" font-family="Arial, sans-serif" fill="#22303b">{experiment} · 预测相关峰位置</text>',
+        f'<rect x="{top_x:.0f}" y="{top_y:.0f}" width="{top_w:.0f}" height="{top_h:.0f}" fill="#fafcff" stroke="#e2e8f0" stroke-width="1"/>',
+        f'<line x1="{top_x:.0f}" y1="{top_y+top_h-4:.0f}" x2="{top_x+top_w:.0f}" y2="{top_y+top_h-4:.0f}" stroke="#cbd5e1" stroke-width="1"/>',
+        f'<rect x="{left_x:.0f}" y="{left_y:.0f}" width="{left_w:.0f}" height="{left_h:.0f}" fill="#fafcff" stroke="#e2e8f0" stroke-width="1"/>',
+        f'<line x1="{left_x+left_w-4:.0f}" y1="{left_y:.0f}" x2="{left_x+left_w-4:.0f}" y2="{left_y+left_h:.0f}" stroke="#cbd5e1" stroke-width="1"/>',
+        f'<text x="{left_x+left_w-6:.0f}" y="{top_y+24:.0f}" font-size="11" font-family="Arial, sans-serif" text-anchor="end" fill="#475569">¹H →</text>',
+        f'<text x="{left_x+left_w-6:.0f}" y="{top_y+top_h-8:.0f}" font-size="11" font-family="Arial, sans-serif" text-anchor="end" fill="#475569">↓ {axis}</text>',
+    ]
+    if top_pts:
+        elements.append(f'<polyline data-trace="top" data-axis="¹H" fill="none" stroke="#246286" stroke-width="1.3" points="{top_pts}"/>')
+    if left_pts:
+        elements.append(f'<polyline data-trace="left" data-axis="{axis}" fill="none" stroke="#246286" stroke-width="1.3" points="{left_pts}"/>')
+    elements.append(f'<rect x="{plot_x:.0f}" y="{plot_y:.0f}" width="{plot_w:.0f}" height="{plot_h:.0f}" fill="#fcfdff" stroke="#94a3b8" stroke-width="1.2"/>')
+    for tick in range(6):
+        f = tick / 5.0
+        tx = plot_x + plot_w * f
+        ty = plot_y + plot_h * f
+        elements.append(f'<line x1="{tx:.2f}" y1="{plot_y:.0f}" x2="{tx:.2f}" y2="{plot_y+plot_h:.0f}" stroke="#ecf1f7" stroke-width="1"/>')
+        elements.append(f'<line x1="{plot_x:.0f}" y1="{ty:.2f}" x2="{plot_x+plot_w:.0f}" y2="{ty:.2f}" stroke="#ecf1f7" stroke-width="1"/>')
+        elements.append(f'<text x="{tx:.2f}" y="{plot_y+plot_h+18:.0f}" font-size="11" font-family="Arial, sans-serif" text-anchor="middle" fill="#4a5868">{xhi-(xhi-xlo)*f:.2f}</text>')
+        elements.append(f'<text x="{plot_x+plot_w+8:.0f}" y="{ty+4:.2f}" font-size="11" font-family="Arial, sans-serif" text-anchor="start" fill="#4a5868">{ylo+(yhi-ylo)*f:.2f}</text>')
+    if not hetero:
+        d_lo, d_hi = max(xlo, ylo), min(xhi, yhi)
+        if d_hi > d_lo:
+            dx1 = plot_x + plot_w * (xhi - d_lo) / (xhi - xlo)
+            dy1 = plot_y + plot_h * (d_lo - ylo) / (yhi - ylo)
+            dx2 = plot_x + plot_w * (xhi - d_hi) / (xhi - xlo)
+            dy2 = plot_y + plot_h * (d_hi - ylo) / (yhi - ylo)
+            elements.append(f'<line x1="{dx1:.2f}" y1="{dy1:.2f}" x2="{dx2:.2f}" y2="{dy2:.2f}" stroke="#94a3b8" stroke-dasharray="4,4" stroke-width="1"/>')
+    for x,y in sorted_points:
+        elements.append(f'<ellipse cx="{plot_x+plot_w*(xhi-x)/(xhi-xlo):.2f}" cy="{plot_y+plot_h*(y-ylo)/(yhi-ylo):.2f}" rx="4" ry="3" fill="#186984"><title>¹H {x:.3f} ppm, {axis} {y:.3f} ppm</title></ellipse>')
+    elements.append(f'<text x="{plot_x+plot_w*0.5:.0f}" y="{plot_y+plot_h+40:.0f}" font-size="12" font-family="Arial, sans-serif" text-anchor="middle" fill="#334155">¹H / ppm</text>')
+    elements.append(f'<text x="{plot_x+plot_w+68:.0f}" y="{plot_y+plot_h*0.5:.0f}" font-size="12" font-family="Arial, sans-serif" text-anchor="middle" fill="#334155" transform="rotate(-90 {plot_x+plot_w+68:.0f} {plot_y+plot_h*0.5:.0f})">{axis} / ppm</text>')
     note = '单一构象，质子间距离小于 3.5 Å 的候选接触。' if experiment=='NOESY' else '按键连关系推断候选相关峰。'
-    elements.append(f'<text x="75" y="590">{note} 化学位移由 CSP5 预测，点大小不表示峰强。</text></svg>')
-    return ''.join(elements)
+    full_note = f'{note} 化学位移由 CSP5 预测，边际一维谱为模型位移示意，峰高与点大小不表示实验峰强。'
+    elements.append(f'<text x="{plot_x:.0f}" y="646" font-size="11" font-family="Arial, sans-serif" fill="#64748b">{full_note}</text></svg>')
+    svg = ''.join(elements)
+    if not structured:
+        return svg
+    records = [
+        'NMR2D\t1',
+        'experiment\t' + experiment,
+        'solvent\t' + (solvent or 'cdcl3'),
+        'formula\t' + rdMolDescriptors.CalcMolFormula(salt if salt is not None else mol),
+        'hetero\t' + ('1' if hetero else '0'),
+        'x_axis\t¹H',
+        'y_axis\t' + axis,
+        f'x_range\t{xlo:.6f}\t{xhi:.6f}',
+        f'y_range\t{ylo:.6f}\t{yhi:.6f}',
+        'note\t' + full_note.replace('\t', ' ').replace('\n', ' '),
+    ]
+    for ppm, weight, split_n, partner_ppm in x_trace:
+        if split_n >= 0:
+            records.append(f'x_peak\t{ppm:.6f}\t{weight:.4f}\t{split_n}\t{partner_ppm:.6f}')
+        else:
+            records.append(f'x_peak\t{ppm:.6f}\t{weight:.4f}')
+    for ppm, weight, split_n, partner_ppm in y_trace:
+        if split_n >= 0:
+            records.append(f'y_peak\t{ppm:.6f}\t{weight:.4f}\t{split_n}\t{partner_ppm:.6f}')
+        else:
+            records.append(f'y_peak\t{ppm:.6f}\t{weight:.4f}')
+    for x, y in sorted_points:
+        records.append(f'point\t{x:.6f}\t{y:.6f}')
+    records.append('svg\t' + svg.replace('\t', ' ').replace('\r', '').replace('\n', ''))
+    return '\n'.join(records) + '\n'
 
 
 def _clean_preserving_pose(mol, reference, fixed_ids, scale):
@@ -2046,11 +2201,77 @@ def convert_molecule(mol, out_mime):
     raise ValueError('不支持的本地化学格式转换')
 
 
+def cas_rows(sql, value):
+    database = RUNTIME / 'cas_lookup.sqlite3'
+    if not database.is_file():
+        raise ValueError('本地 CAS 数据库未安装。')
+    try:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as connection:
+            return connection.execute(sql, (value,)).fetchall()
+    except sqlite3.Error as exc:
+        raise ValueError('无法读取本地 CAS 数据库。') from exc
+
+
+def cas_molecule(number):
+    digits = number.replace('-', '')
+    if sum(i * int(digit) for i, digit in enumerate(digits[-2::-1], 1)) % 10 != int(digits[-1]):
+        raise ValueError('CAS 号校验位不正确。')
+    rows = cas_rows('select distinct inchi from lookup where cas = ?', number)
+    if not rows:
+        raise ValueError(f'本地 CAS 数据库中未找到：{number}')
+    if len(rows) != 1:
+        raise ValueError(f'该 CAS 号对应多条结构记录：{number}')
+    mol = Chem.MolFromInchi(rows[0][0])
+    if mol is None or not mol.GetNumAtoms():
+        raise ValueError(f'无法绘制该 CAS 号对应的结构：{number}')
+    return mol
+
+
+def workspace_cas_molecule(number):
+    digits = number.replace('-', '')
+    if sum(i * int(digit) for i, digit in enumerate(digits[-2::-1], 1)) % 10 != int(digits[-1]):
+        raise ValueError('CAS 号校验位不正确。')
+    if (RUNTIME / 'cas_lookup.sqlite3').is_file():
+        rows = cas_rows('select distinct inchi from lookup where cas = ?', number)
+        if rows:
+            return cas_molecule(number)
+    from urllib.request import urlopen
+    endpoint = ('https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/' + number +
+                '/property/SMILES/JSON')
+    try:
+        with urlopen(endpoint, timeout=15) as response:
+            records = json.load(response).get('PropertyTable', {}).get('Properties', [])
+    except (OSError, ValueError) as exc:
+        raise ValueError(f'PubChem 无法查询 CAS 号 {number}：{exc}') from exc
+    candidates = {record.get('SMILES') or record.get('IsomericSMILES') for record in records}
+    candidates.discard(None)
+    if len(candidates) != 1:
+        raise ValueError(f'CAS 号 {number} 没有唯一的 PubChem 结构结果。')
+    molecule = Chem.MolFromSmiles(candidates.pop())
+    if molecule is None or not molecule.GetNumAtoms():
+        raise ValueError(f'无法绘制 CAS 号 {number} 对应的结构。')
+    return molecule
+
+
 def run(source, in_mime, out_mime, action):
     # A chemical name is not CDXML: resolve it before every XML path. This used
     # to be checked after the generic "convert" branch, so a name was parsed as
     # CDXML and returned "syntax error" instead of a structure.
-    if in_mime == 'chemical/x-name': return convert_molecule(name_or_smiles(source), out_mime)
+    if in_mime == 'chemical/x-name':
+        name = source.strip()
+        if re.fullmatch(r'[0-9]{2,7}-[0-9]{2}-[0-9]', name):
+            resolver = workspace_cas_molecule if action == 'workspace-search' else cas_molecule
+            return convert_molecule(resolver(name), out_mime)
+        return convert_molecule(name_or_smiles(source), out_mime)
+    if action == 'structure-to-cas':
+        mol = one_molecule(source, in_mime, allow_disconnected=True, max_atoms=2000)
+        key = Chem.MolToInchiKey(mol)
+        if not key:
+            raise ValueError('当前结构无法生成 InChIKey。')
+        rows = cas_rows('select distinct cas from lookup where inchikey = ? order by cas', key)
+        if not rows:
+            raise ValueError('本地 CAS 数据库中未找到所选结构。')
+        return ', '.join(cas for cas, in rows)
     if action.startswith('properties;'):
         from physical_properties import predict
         conditions = [float(value) for value in action.split(';')[1:]]
@@ -2075,7 +2296,7 @@ def run(source, in_mime, out_mime, action):
     if action=='enumerate-sdf':return enumerate_sdf(source)
     if action=='stereolabels':return stereo_labels(source)
     if action=='expand':return expand_display(source)
-    if action=='convert':
+    if action in ('convert','workspace-search'):
         # Structure -> systematic name is a convert request too. It used to be
         # checked after this branch, which made "structureToName" fail with
         # "unsupported local chemical format conversion".
@@ -2095,8 +2316,9 @@ def run(source, in_mime, out_mime, action):
         return export_model(source,action.split(';')[1])
     if action.startswith('correlation;'):
         _,experiment,solvent=action.split(';')
-        analyte, _ = nmr_sample(source,in_mime)
-        return correlation_map(analyte,experiment,solvent)
+        if solvent in ('', 'unknown'): solvent='cdcl3'
+        analyte, salt = nmr_sample(source,in_mime)
+        return correlation_map(analyte,experiment,solvent,structured=(out_mime=='text/x-moleculestudio-nmr2d'),salt=salt)
     if action.split(';',1)[0] in ('nmr1h','nmr13c','nmr19f'):
         parts=action.split(';'); solvent='cdcl3'
         if len(parts)>2 or (len(parts)==2 and not parts[1].startswith('solvent=')):
@@ -2144,7 +2366,29 @@ def cleanup_worker(parent_pid, name, prefix):
         result.unlink(missing_ok=True)
 
 
+def check_core_runtime():
+    from rdkit.Chem import AllChem, rdDistGeom
+    from nispo import mol_to_iupac
+    sys.path.append(str(RUNTIME / 'nmr-ml-site'))
+    import pandas
+    import scipy
+    import torch
+    from csp5 import predict_mols
+    from csp5.model_registry import get_model_spec
+
+    sample = Chem.MolFromSmiles('CCO')
+    if identity(name_molecule(mol_to_iupac(sample), generated=True)) != identity(sample):
+        raise ValueError('命名运行时未通过乙醇结构回读验证')
+    for nucleus in ('1H', '13C', '19F'):
+        model = 'CSP5q-' + nucleus
+        if not get_model_spec(nucleus, model_name=model).weights_path.is_file():
+            raise ValueError('缺少本地模型：' + model)
+
+
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--check-core-runtime']:
+        check_core_runtime()
+        sys.exit(0)
     try:
         text = run(Path(sys.argv[1]).read_text(encoding='utf-8-sig'), *sys.argv[3:6])
         code = 0

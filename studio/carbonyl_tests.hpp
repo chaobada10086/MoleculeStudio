@@ -32,5 +32,28 @@
         RingGeometry geometry(document);auto label=molecular::labels(document,drawn.glyphs,geometry);auto data=geometry.build(*document.bonds().get(bond));molecular::clip(data,*document.bonds().get(bond),label,1.59);
         require(data.shapes.size()==2,"rotated carbonyl strokes remain visible");Vec2 v=document.atoms().get(o)->position-document.atoms().get(c)->position;v=v*(1/length(v));require(std::abs(dot(data.shapes[0].points[1]-data.shapes[1].points[1],v))<.001,"rotated carbonyl ends align");
     }
+    // Label-to-label doubles keep the pair centered when a side bond meets a
+    // label, regardless of the stored endpoint order or drawing angle.
+    for(int element:{7,8,16})for(Vec2 axis:{Vec2(0,14.4),Vec2(14.4,0),Vec2(.2,14.4),Vec2(10,-10)})for(bool reverse:{false,true}){
+        Session terminal;drawingSettings.apply(terminal.doc);
+        auto& doc=terminal.doc;
+        ObjectId n,tip,c,link,doubleId;
+        auto along=axis*(1/length(axis));
+        Vec2 across(-along.y,along.x);
+        doc.addAtom(Vec2(),7,&n);doc.addAtom(axis,element,&tip);
+        doc.addAtom((across-along)*10,6,&c);doc.addBond(c,n,&link);
+        doc.addBond(reverse?tip:n,reverse?n:tip,&doubleId);doc.setBondOrder(doubleId,BondOrder::Double);
+        const auto& bond=*doc.bonds().alive(doubleId);
+        RingGeometry geometry(doc);
+        auto terminalLabels=molecular::labels(doc,terminal.glyphs,geometry);
+        auto data=geometry.build(bond);
+        molecular::clip(data,bond,terminalLabels,molecular::setting(doc,"MarginWidth",1.6));
+        require(data.clippedByLabel&&data.shapes.size()==2,"labelled terminal double has two clipped strokes");
+        for(size_t end=0;end<2;++end){
+            auto l=data.shapes[0].points[end],r=data.shapes[1].points[end];
+            require(std::abs(dot((l+r)*.5,across))<.001,"labelled terminal double is centered on the atom axis");
+            require(std::abs(dot(l-r,along))<.001,"labelled terminal double has aligned stroke ends");
+        }
+    }
     std::ofstream(testOut+"/carbonyl_tests.json")<<"{\"native_formula_face\":true,\"baseline\":true,\"smooth_oxygen\":true,\"native_spacing\":true,\"native_clearance\":true,\"drag_and_undo\":true,\"partial_drag\":true,\"rotations\":24,\"save_reload\":true}";
 }

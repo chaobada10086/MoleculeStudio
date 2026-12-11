@@ -1,6 +1,7 @@
 #pragma once
 #include "presentation_catalog.hpp"
 void App::shapeMenu(){
+    RibbonPopupGuard popupGuard(this);
     HMENU menu=CreatePopupMenu();std::map<std::string,HMENU> categories;
     const auto& shapes=presentationCatalog();
     for(size_t i=0;i<shapes.size();++i){const auto& item=shapes[i];if(!categories.count(item.category)){auto sub=CreatePopupMenu();categories[item.category]=sub;studio_i18n::appendMenu(menu,MF_POPUP,UINT_PTR(sub),W(item.category).c_str());}studio_i18n::appendMenu(categories[item.category],MF_OWNERDRAW,100+i,(LPCWSTR)UINT_PTR(10000+i));}
@@ -63,24 +64,43 @@ void App::cancelPatternPlacement(){
     status="已取消插入图案";updateCanvasCursor();invalidate();
 }
 void App::shapeFillMenu(){
-    HMENU menu=CreatePopupMenu();studio_i18n::appendMenu(menu,MF_STRING,1,L"无填充");studio_i18n::appendMenu(menu,MF_STRING,2,L"浅青色");studio_i18n::appendMenu(menu,MF_STRING,3,L"浅蓝色");studio_i18n::appendMenu(menu,MF_STRING,4,L"浅橙色");studio_i18n::appendMenu(menu,MF_STRING,5,L"自定义颜色…");
-    HMENU transparency=CreatePopupMenu();
-    for(int percent=0;percent<=100;percent+=10){
-        const int alpha=((100-percent)*255+50)/100;
-        auto label=std::to_wstring(percent)+L"%";
-        studio_i18n::appendMenu(transparency,MF_STRING|((shapeFill&255u)==uint32_t(alpha)?MF_CHECKED:0),100+percent,label.c_str());
+    RibbonPopupGuard popupGuard(this);
+    studio_ui::ColorPickerOptions opts;
+    opts.owner=h;
+    opts.title=L"图案填充";
+    opts.initialColor=shapeFill;
+    opts.initialAlpha=uint8_t(shapeFill&255u);
+    opts.showNoFill=true;
+    opts.noFillActive=!shapeFillEnabled;
+    opts.noFillLabel=L"无填充";
+    opts.showTransparency=true;
+    opts.extraSwatches={
+        {0xE6F2EFFFu,L"浅青色"},
+        {0xDFEBFAFFu,L"浅蓝色"},
+        {0xFFF0DCFFu,L"浅橙色"},
+        {0xFFFFFFFFu,L"白色"}
+    };
+    for(const auto& group:visibleGroups()){
+        for(const auto& b:group.items){
+            if(b.cmd=="@shapeFill"&&b.r.X>=0){
+                POINT tl={int(std::floor(b.r.X*scale)),int(std::floor(b.r.Y*scale))};
+                POINT br={int(std::ceil(b.r.GetRight()*scale)),int(std::ceil(b.r.GetBottom()*scale))};
+                ClientToScreen(h,&tl);ClientToScreen(h,&br);
+                opts.anchorRect={tl.x,tl.y,br.x,br.y};
+                opts.hasAnchorRect=true;
+                break;
+            }
+        }
+        if(opts.hasAnchorRect)break;
     }
-    studio_i18n::appendMenu(menu,MF_POPUP,UINT_PTR(transparency),L"填充透明度");
-    POINT pt;GetCursorPos(&pt);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,pt.x,pt.y,0,h,nullptr);DestroyMenu(menu);if(!choice)return;
-    if(choice>=100){
-        const unsigned alpha=((200-choice)*255+50)/100;
-        applyShapeFill((shapeFill&0xffffff00u)|alpha,true,true);
-        return;
+    auto res=studio_ui::pickColor(opts);
+    if(res.action==studio_ui::ColorPickerAction::NoFill){
+        applyShapeFill(shapeFill,false);
+    }else if(res.action==studio_ui::ColorPickerAction::AlphaChanged){
+        applyShapeFill((shapeFill&0xffffff00u)|uint32_t(res.alpha),true,true);
+    }else if(res.action==studio_ui::ColorPickerAction::ColorSelected){
+        applyShapeFill((res.color&0xffffff00u)|(shapeFill&255u),true);
     }
-    if(choice==1){applyShapeFill(shapeFill,false);return;}
-    uint32_t color=choice==3?0xDFEBFAFFu:choice==4?0xFFF0DCFFu:0xE6F2EFFFu;
-    if(choice==5){static COLORREF custom[16]={};CHOOSECOLORW cc={};cc.lStructSize=sizeof(cc);cc.hwndOwner=h;cc.lpCustColors=custom;cc.rgbResult=RGB(BYTE(shapeFill>>24),BYTE(shapeFill>>16),BYTE(shapeFill>>8));cc.Flags=CC_FULLOPEN|CC_RGBINIT;if(!studio_i18n::chooseColor(&cc))return;color=(uint32_t(GetRValue(cc.rgbResult))<<24)|(uint32_t(GetGValue(cc.rgbResult))<<16)|(uint32_t(GetBValue(cc.rgbResult))<<8)|255;}
-    applyShapeFill((color&0xffffff00u)|(shapeFill&255u),true);
 }
 void App::applyShapeFill(uint32_t color,bool enabled,bool alphaOnly){
     shapeFill=color;shapeFillEnabled=enabled;

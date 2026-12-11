@@ -34,7 +34,7 @@ static std::wstring importFile(const std::wstring& path){
 }
 static TemplateLibraryModel modelFor(const std::vector<Entry>& entries){
     TemplateLibraryModel model;model.title="我的模板";model.noun="模板";model.cue="搜索模板名称或分组…";model.windowClass=L"MoleculeStudioCustomTemplates";model.cardHeight=167;model.thumbnailHeight=107;
-    for(size_t i=0;i<entries.size();++i){const auto& e=entries[i];model.parents.push_back({e.name,e.group,e.group,e.group,int(i),1});model.variants.push_back({int(i),"保存的结构",""});if(std::find(model.categories.begin(),model.categories.end(),e.group)==model.categories.end())model.categories.push_back(e.group);}
+    for(size_t i=0;i<entries.size();++i){const auto& e=entries[i];model.parents.push_back({e.name,e.group,e.group,e.group,int(i),1,structure_store::customKeyFromPath(e.path)});model.variants.push_back({int(i),"保存的结构",""});if(std::find(model.categories.begin(),model.categories.end(),e.group)==model.categories.end())model.categories.push_back(e.group);}
     model.load=[entries](int i){return read(entries.at(i).path);};return model;
 }
 struct SavePage {
@@ -78,7 +78,9 @@ void App::transferCustomTemplate(bool importing){
     }catch(const std::exception& e){studio_i18n::messageBox(h,W(e.what()).c_str(),importing?L"导入失败":L"导出失败",MB_OK|MB_ICONERROR);status=e.what();}invalidate();
 }
 void App::placeCustomTemplate(Vec2 center){
-    auto source=bioSource;bioSource.reset();bioPlacing=false;customPlacement=false;if(!source)return;auto box=source->scene.bounds();auto delta=center-(box.min+box.max)*.5;auto created=std::make_shared<std::vector<ObjectRef>>();
+    auto source=bioSource;bioSource.reset();bioPlacing=false;customPlacement=false;if(!source)return;
+    fitInsertedStructure(*source,s.doc);
+    auto box=source->scene.bounds();auto delta=center-(box.min+box.max)*.5;auto created=std::make_shared<std::vector<ObjectRef>>();
     auto e=s.submit(Command("插入自定义模板",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,[source,delta,created](CommandContext& c){auto e=studioio::append(source->doc,c.document,source->all(),delta,created.get());return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}),"插入自定义模板");if(!e.ok())error(e);else{s.activateCommand("chooseSelectionTool_Marquee");s.selected=*created;status=customPlacementName+" · 已插入，可继续编辑";}updateCanvasCursor();invalidate();
 }
 static int customCheckMode=0;static bool customCheckSeen=false;

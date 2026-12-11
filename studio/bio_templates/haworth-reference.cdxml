@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CDXML CreationProgram="ChemDraw 26.0.0.6141" BoundingBox="216.09 103.64 323.91 197.36" FractionalWidths="yes" InterpretChemically="yes" ShowAtomQuery="yes" ShowAtomStereo="no" ShowAtomEnhancedStereo="yes" ShowAtomNumber="no" ShowResidueID="no" ShowBondQuery="yes" ShowBondRxn="yes" ShowBondStereo="no" ShowTerminalCarbonLabels="no" ShowNonTerminalCarbonLabels="no" HideImplicitHydrogens="no" LabelFont="3" LabelSize="10" LabelFace="96" CaptionFont="3" CaptionSize="10" HashSpacing="2.49" MarginWidth="1.59" LineWidth="1.16" BoldWidth="2.01" BondLength="14.40" BondSpacing="18" ChainAngle="120" LabelJustification="Auto" CaptionJustification="Left" AminoAcidTermini="HOH" ShowSequenceTermini="yes" ShowSequenceBonds="yes" ShowSequenceUnlinkedBranches="no" ShowPrimeLabels="no" ResidueWrapCount="40" PrintMargins="36 36 36 36" ChemPropName="" ChemPropFormula="Chemical Formula: " ChemPropExactMass="Exact Mass: " ChemPropMolWt="Molecular Weight: " ChemPropMOverZ="m/z: " ChemPropAnalysis="Elemental Analysis: " ChemPropBoilingPt="Boiling Point: " ChemPropMeltingPt="Melting Point: " ChemPropCritTemp="Critical Temp: " ChemPropCritPres="Critical Pres: " ChemPropCritVol="Critical Vol: " ChemPropGibbs="Gibbs Energy: " ChemPropLogP="Log P: " ChemPropMR="MR: " ChemPropHenry="Henry's Law: " ChemPropEForm="Heat of Form: " ChemProptPSA="tPSA: " ChemPropCLogP="CLogP: " ChemPropCMR="CMR: " ChemPropLogS="LogS: " ChemPropPKa="pKa: " ChemPropID="" ChemPropFragmentLabel="" color="0" bgcolor="1" RxnAutonumberStart="1" RxnAutonumberConditions="no" RxnAutonumberStyle="Roman" RxnAutonumberFormat="(#)">
+  <colortable>
+    <color r="1" g="1" b="1" />
+    <color r="0" g="0" b="0" />
+    <color r="1" g="0" b="0" />
+    <color r="1" g="1" b="0" />
+    <color r="0" g="1" b="0" />
+    <color r="0" g="1" b="1" />
+    <color r="0" g="0" b="1" />
+    <color r="1" g="0" b="1" />
+  </colortable>
+  <fonttable>
+    <font id="3" charset="iso-8859-1" name="Arial" />
+  </fonttable>
+  <page id="1074335130" BoundingBox="0 0 540 719.75" HeaderPosition="36" FooterPosition="36" PrintTrimMarks="yes" HeightPages="1" WidthPages="1">
+    <fragment id="137" BoundingBox="216.09 103.64 323.91 197.36" Z="91">
+      <n id="138" p="256.84 181.48" Z="92" Geometry="Tetrahedral" AS="S" BondOrdering="1074334794 1074334392 1074334394 1074334396" AtomNumber="0" AtomID="1" />
+      <n id="139" p="286.53 181.48" Z="93" Geometry="Tetrahedral" AS="R" BondOrdering="1074334794 1074334796 1074334395 1074334393" AtomNumber="1" AtomID="2" />
+      <n id="140" p="295.43 171.58" Z="94" Geometry="Tetrahedral" AS="S" BondOrdering="1074334796 1074334390 1074334408 1074334397" AtomNumber="2" AtomID="3" />
+      <n id="141" p="271.68 162.68" Z="95" Element="8" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="3" AtomID="4">
+        <t p="267.79 166.58" BoundingBox="267.79 158.06 275.57 166.68" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">O</s>
+        </t>
+      </n>
+      <n id="142" p="247.44 171.58" Z="96" Geometry="Tetrahedral" AS="R" BondOrdering="1074334392 1074334795 1074334400 1074334399" AtomNumber="4" AtomID="5" />
+      <n id="143" p="286.53 193.36" Z="97" Element="8" NumHydrogens="1" NeedsClean="yes" AS="N" AtomNumber="5" AtomID="6">
+        <t p="282.64 197.26" BoundingBox="282.64 188.74 297.64 197.36" LabelJustification="Left" LabelAlignment="Left">
+          <s font="3" size="10" color="0" face="96">OH</s>
+        </t>
+      </n>
+      <n id="144" p="256.84 193.36" Z="98" Element="8" NumHydrogens="1" NeedsClean="yes" AS="N" AtomNumber="6" AtomID="7">
+        <t p="252.95 197.26" BoundingBox="252.95 188.74 267.95 197.36" LabelJustification="Left" LabelAlignment="Left">
+          <s font="3" size="10" color="0" face="96">OH</s>
+        </t>
+      </n>
+      <n id="145" p="286.53 172.57" Z="99" Element="1" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="7" AtomID="8">
+        <t p="282.92 176.47" BoundingBox="282.92 168.13 290.14 176.47" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">H</s>
+        </t>
+      </n>
+      <n id="146" p="256.84 172.57" Z="100" Element="1" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="8" AtomID="9">
+        <t p="253.23 176.47" BoundingBox="253.23 168.13 260.45 176.47" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">H</s>
+        </t>
+      </n>
+      <n id="147" p="295.43 186.43" Z="101" Element="1" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="9" AtomID="10">
+        <t p="291.82 190.33" BoundingBox="291.82 181.99 299.05 190.33" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">H</s>
+        </t>
+      </n>
+      <n id="148" p="235.01 150.06" Z="102" Element="8" NumHydrogens="1" NeedsClean="yes" AS="N" AtomNumber="10" AtomID="11">
+        <t p="238.90 153.96" BoundingBox="223.90 145.44 238.90 154.06" LabelJustification="Right" Justification="Right" LabelAlignment="Right">
+          <s font="3" size="10" color="0" face="96">OH</s>
+        </t>
+      </n>
+      <n id="149" p="247.44 157.23" Z="103" AS="N" AtomNumber="11" AtomID="12" />
+      <n id="150" p="247.44 186.43" Z="104" Element="1" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="12" AtomID="13">
+        <t p="243.83 190.33" BoundingBox="243.83 181.99 251.05 190.33" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">H</s>
+        </t>
+      </n>
+      <n id="151" p="282.89 129.58" Z="105" Element="7" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="13" AtomID="14">
+        <t p="279.28 133.48" BoundingBox="279.28 125.14 286.50 133.48" LabelJustification="Left" LabelAlignment="Above">
+          <s font="3" size="10" color="0" face="96">N</s>
+        </t>
+      </n>
+      <n id="152" p="282.89 143.98" Z="106" AS="N" AtomNumber="14" AtomID="15" />
+      <n id="153" p="295.43 150.95" Z="107" AS="N" AtomNumber="15" AtomID="16" />
+      <n id="154" p="307.57 144.08" Z="108" AS="N" AtomNumber="16" AtomID="17" />
+      <n id="155" p="307.51 129.58" Z="109" Element="7" NumHydrogens="1" NeedsClean="yes" AS="N" AtomNumber="17" AtomID="18">
+        <t p="303.90 133.48" BoundingBox="303.90 125.14 318.35 133.48" LabelJustification="Left" LabelAlignment="Left">
+          <s font="3" size="10" color="0" face="96">NH</s>
+        </t>
+      </n>
+      <n id="156" p="295.43 122.61" Z="110" AS="N" AtomNumber="18" AtomID="19" />
+      <n id="157" p="295.43 108.26" Z="111" Element="8" NumHydrogens="0" NeedsClean="yes" AS="N" AtomNumber="19" AtomID="20">
+        <t p="291.55 112.16" BoundingBox="291.55 103.64 299.32 112.26" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">O</s>
+        </t>
+      </n>
+      <n id="1074334499" p="320.02 151.31" Z="133" Element="8" NumHydrogens="0" NeedsClean="yes" AS="N" AtomID="21">
+        <t p="316.13 155.21" BoundingBox="316.13 146.69 323.91 155.31" LabelJustification="Left">
+          <s font="3" size="10" color="0" face="96">O</s>
+        </t>
+      </n>
+      <n id="1074334412" p="270.48 122.28" Z="135" AS="N" AtomID="22" />
+      <n id="1074334414" p="257.95 129.38" Z="137" AS="u" AtomID="23" />
+      <n id="1074334500" p="257.83 143.77" Z="139" NodeType="Fragment" NeedsClean="yes" AS="N" LabelDisplay="Left" AtomID="24">
+        <fragment id="1074335131">
+          <n id="1074334694" p="257.83 143.77" Z="73" />
+          <n id="1074334695" p="243.48 143.66" Z="74" Element="9" NumHydrogens="0" NeedsClean="yes">
+            <t p="240.43 147.56" BoundingBox="240.43 139.22 246.54 147.56" LabelJustification="Left">
+              <s font="3" size="10" color="0" face="96">F</s>
+            </t>
+          </n>
+          <n id="1074334696" p="257.71 158.12" Z="75" Element="9" NumHydrogens="0" NeedsClean="yes">
+            <t p="254.66 162.02" BoundingBox="254.66 153.68 260.77 162.02" LabelJustification="Left">
+              <s font="3" size="10" color="0" face="96">F</s>
+            </t>
+          </n>
+          <n id="1074334697" p="272.18 143.89" Z="76" Element="9" NumHydrogens="0" NeedsClean="yes">
+            <t p="269.13 147.79" BoundingBox="269.13 139.45 275.24 147.79" LabelJustification="Left">
+              <s font="3" size="10" color="0" face="96">F</s>
+            </t>
+          </n>
+          <n id="1074334698" p="257.95 129.43" Z="77" NodeType="ExternalConnectionPoint" ExternalConnectionNum="1" />
+          <b id="1074334699" Z="78" B="1074334694" E="1074334695" />
+          <b id="1074334700" Z="79" B="1074334694" E="1074334696" />
+          <b id="1074334701" Z="80" B="1074334694" E="1074334697" />
+          <b id="1074334702" Z="81" B="1074334698" E="1074334694" CrossingBonds="1074334415 1074334798" />
+        </fragment>
+        <t p="254.22 147.67" BoundingBox="254.22 139.16 271.72 149.97" LabelJustification="Left" LabelAlignment="Left">
+          <s font="3" size="10" color="0" face="96">CF3</s>
+        </t>
+      </n>
+      <n id="1074334792" p="245.54 122.07" Z="141" NodeType="Fragment" NeedsClean="yes" AS="N" AtomID="25">
+        <fragment id="1074335132">
+          <n id="1074334705" p="245.54 122.07" Z="82" />
+          <n id="1074334706" p="233.05 129.15" Z="83" Element="8" NumHydrogens="0" NeedsClean="yes">
+            <t p="229.16 133.05" BoundingBox="229.16 124.53 236.94 133.15" LabelJustification="Left">
+              <s font="3" size="10" color="0" face="96">O</s>
+            </t>
+          </n>
+          <n id="1074334707" p="245.66 107.72" Z="84" Element="8" NumHydrogens="0" NeedsClean="yes">
+            <t p="241.77 111.62" BoundingBox="241.77 103.11 249.55 111.72" LabelJustification="Left">
+              <s font="3" size="10" color="0" face="96">O</s>
+            </t>
+          </n>
+          <n id="1074334708" p="233.29 100.45" Z="85" />
+          <n id="1074334709" p="257.91 129.35" Z="86" NodeType="ExternalConnectionPoint" ExternalConnectionNum="1" />
+          <b id="1074334710" Z="87" B="1074334707" E="1074334708" />
+          <b id="1074334711" Z="88" B="1074334705" E="1074334706" Order="2" CrossingBonds="1074334798" />
+          <b id="1074334712" Z="89" B="1074334705" E="1074334707" />
+          <b id="1074334713" Z="90" B="1074334709" E="1074334705" CrossingBonds="1074334415 1074334797" />
+        </fragment>
+        <t p="249.15 125.97" BoundingBox="216.09 117.46 249.15 128.17" LabelJustification="Right" Justification="Right" LabelAlignment="Right">
+          <s font="3" size="10" color="0" face="96">CO2Me</s>
+        </t>
+      </n>
+      <b id="1074334794" Z="112" Warning="This stereobond connects two stereocenters." LineWidth="1.08" B="138" E="139" Display="Bold" BS="N" />
+      <b id="1074334390" Z="113" LineWidth="1.08" B="140" E="141" BS="N" />
+      <b id="1074334795" Z="114" LineWidth="1.08" B="141" E="142" BS="N" />
+      <b id="1074334392" Z="115" Warning="This stereobond connects two stereocenters." LineWidth="1.08" B="142" E="138" Display="WedgeBegin" MoleculeStudioHaworthPlain="yes" BS="N" />
+      <b id="1074334393" Z="116" LineWidth="1.08" B="139" E="143" BS="N" />
+      <b id="1074334394" Z="117" LineWidth="1.08" B="138" E="144" BS="N" />
+      <b id="1074334395" Z="118" LineWidth="1.08" B="139" E="145" BS="N" />
+      <b id="1074334396" Z="119" LineWidth="1.08" B="138" E="146" BS="N" />
+      <b id="1074334397" Z="120" LineWidth="1.08" B="140" E="147" BS="N" />
+      <b id="1074334398" Z="121" LineWidth="1.08" B="148" E="149" BS="N" />
+      <b id="1074334399" Z="122" LineWidth="1.08" B="142" E="149" BS="N" />
+      <b id="1074334400" Z="123" LineWidth="1.08" B="142" E="150" BS="N" />
+      <b id="1074334401" Z="124" LineWidth="1.08" B="151" E="152" BS="N" />
+      <b id="1074334402" Z="125" LineWidth="1.08" B="152" E="153" Order="2" BS="N" BondCircularOrdering="1074334401 0 1074334408 1074334403" />
+      <b id="1074334403" Z="126" LineWidth="1.08" B="153" E="154" BS="N" />
+      <b id="1074334404" Z="127" LineWidth="1.08" B="154" E="155" BS="N" />
+      <b id="1074334405" Z="128" LineWidth="1.08" B="155" E="156" BS="N" />
+      <b id="1074334406" Z="129" LineWidth="1.08" B="151" E="156" BS="N" />
+      <b id="1074334407" Z="130" LineWidth="1.08" B="156" E="157" Order="2" BS="N" />
+      <b id="1074334408" Z="131" LineWidth="1.08" B="140" E="153" BS="N" />
+      <b id="1074334796" Z="132" Warning="This stereobond connects two stereocenters." LineWidth="1.08" B="140" E="139" Display="WedgeBegin" MoleculeStudioHaworthPlain="yes" BS="N" />
+      <b id="1074334409" Z="134" LineWidth="1.08" B="154" E="1074334499" Order="2" BS="N" />
+      <b id="1074334413" Z="136" LineWidth="1.08" B="151" E="1074334412" BS="N" />
+      <b id="1074334415" Z="138" LineWidth="1.08" B="1074334412" E="1074334414" BS="N" />
+      <b id="1074334797" Z="140" LineWidth="1.08" B="1074334414" E="1074334500" BS="N" />
+      <b id="1074334798" Z="142" LineWidth="1.08" B="1074334414" E="1074334792" BS="N" />
+    </fragment>
+  </page>
+</CDXML>

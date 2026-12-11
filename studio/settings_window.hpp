@@ -8,13 +8,47 @@
 #include "page_defaults.hpp"
 #include "ui_language.hpp"
 #include "skill_export.hpp"
+#include "settings_visuals.hpp"
 struct StudioSettingsWindow {
     static LRESULT CALLBACK groupListKey(HWND list,UINT message,WPARAM key,LPARAM data,UINT_PTR subclass,DWORD_PTR context){
         auto self=reinterpret_cast<StudioSettingsWindow*>(context);
         if(message==WM_KEYDOWN&&key==VK_DELETE){if(!(data&(1LL<<30)))::SendMessageW(self->hwnd,WM_COMMAND,MAKEWPARAM(973,BN_CLICKED),(LPARAM)GetDlgItem(self->hwnd,973));return 0;}
         if(message==WM_NCDESTROY)RemoveWindowSubclass(list,groupListKey,subclass);return DefSubclassProc(list,message,key,data);
     }
-    HWND hwnd=0,owner=0;HFONT font=0;int category=0;bool loading=false,dirty[5]={false,false,false,false,false},waiting=false,completionDirty=false,formulaDirty=false,completionFilling=false;
+    static constexpr int kNavWidth=176,kFooterHeight=52,kContentInset=28;
+    HWND hwnd=0,owner=0;HFONT font=0;HBRUSH readOnlyInputBrush=nullptr,shellBrush=nullptr;int category=0;bool loading=false,dirty[5]={false,false,false,false,false},waiting=false,completionDirty=false,formulaDirty=false,completionFilling=false;
+    bool recoveryDirty=false,menuDirty=false;
+    int scrollY=0,maxScrollY=0,paintScrollY=0;
+    settings_visuals::DrawingStylePreview drawingPreview;
+    RECT drawingPreviewRect={},pagePreviewRect={},contextPreviewRect={},skinPreviewRect={};
+    RECT pagePaperChipRect[4]={},pageOrientChipRect[2]={},autosaveMinChipRect[5]={};
+    bool hasPendingChanges()const{
+        return dirty[0]||dirty[1]||dirty[2]||dirty[3]||dirty[4]||completionDirty||formulaDirty||skinDirty||recoveryDirty||menuDirty;
+    }
+    static bool immediatePage(int page){return page==7||page==8;}
+    bool aboutCloseOnly()const{return category==8&&!hasPendingChanges();}
+    void updateFooterState(){
+        if(!hwnd||groupsOnly)return;
+        if(auto saveBtn=GetDlgItem(hwnd,800)){
+            bool enable=!immediatePage(category)||hasPendingChanges();
+            if(bool(IsWindowEnabled(saveBtn))!=enable)EnableWindow(saveBtn,enable);
+            const bool show=!aboutCloseOnly();
+            if(bool(GetWindowLongPtrW(saveBtn,GWL_STYLE)&WS_VISIBLE)!=show){
+                ShowWindow(saveBtn,show?SW_SHOWNA:SW_HIDE);
+                layout();
+            }
+        }
+        RECT r;GetClientRect(hwnd,&r);UINT dpi=GetDpiForWindow(hwnd);
+        RECT footer={MulDiv(kNavWidth,dpi,96),std::max(0L,r.bottom-MulDiv(kFooterHeight,dpi,96)),r.right,r.bottom};
+        InvalidateRect(hwnd,&footer,FALSE);
+    }
+    void invalidateActivePreview(){
+        if(!hwnd)return;
+        if(category==0&&!IsRectEmpty(&drawingPreviewRect))InvalidateRect(hwnd,&drawingPreviewRect,FALSE);
+        else if(category==2&&!IsRectEmpty(&pagePreviewRect))InvalidateRect(hwnd,&pagePreviewRect,FALSE);
+        else if(category==kContext&&!IsRectEmpty(&contextPreviewRect))InvalidateRect(hwnd,&contextPreviewRect,FALSE);
+        else if(category==kSkin&&!IsRectEmpty(&skinPreviewRect))InvalidateRect(hwnd,&skinPreviewRect,FALSE);
+    }
     std::vector<std::string> completionNames;
     std::vector<std::string> completionKeys;std::function<void(const std::string&)> saveGroup;
     std::unique_ptr<Session> groupPreview;std::unique_ptr<compatible::Renderer> groupRenderer;
@@ -31,19 +65,24 @@ struct StudioSettingsWindow {
     }
     void drawGroupPreview(HDC dc){
         if(!groupsOnly)return;float dpi=GetDpiForWindow(hwnd)/96.f;
-        {Graphics g(dc);SolidBrush bg(Color::White);g.FillRectangle(&bg,int(previewRect.left),int(previewRect.top),int(previewRect.right-previewRect.left),int(previewRect.bottom-previewRect.top));
-        studio_ui::label(g,previewName.empty()?L"结构式预览":W(previewName),RectF(float(previewRect.left+8*dpi),float(previewRect.top),float(previewRect.right-previewRect.left-16*dpi),20*dpi),11*dpi,studio_ui::muted());}
+        auto p=settings_visuals::currentPalette();
+        {Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        RectF card(float(previewRect.left),float(previewRect.top),float(previewRect.right-previewRect.left),float(previewRect.bottom-previewRect.top));
+        GraphicsPath path;studio_ui::roundPath(path,card,10.f*dpi);
+        SolidBrush bg(p.cardBg);g.FillPath(&bg,&path);
+        Pen border(p.cardBorder,1.f*dpi);g.DrawPath(&border,&path);
+        studio_ui::label(g,previewName.empty()?L"结构式预览":W(previewName),RectF(float(previewRect.left+10*dpi),float(previewRect.top+2*dpi),float(previewRect.right-previewRect.left-20*dpi),20*dpi),11*dpi,p.muted);}
         int w=previewRect.right-previewRect.left-int(12*dpi),h=previewRect.bottom-previewRect.top-int(24*dpi);
         if(groupPreview&&groupRenderer&&w>0&&h>0){
             auto& session=*groupPreview;auto bounds=session.scene.bounds();if(bounds.empty())return;
             auto view=session.renderView;view.widthPx=w;view.heightPx=h;view.transform.dpiScale=1;view.transform.viewportCenter=Vec2(w*.5,h*.5);view.transform.center=(bounds.min+bounds.max)*.5;
             view.transform.scale=std::min(2.0*double(dpi),std::min((w-12*dpi)/std::max(1.,bounds.width()),(h-12*dpi)/std::max(1.,bounds.height())));
             if(groupRenderer->draw(session.scene,nullptr,view,nullptr).ok()){int saved=SaveDC(dc);SetViewportOrgEx(dc,previewRect.left+int(6*dpi),previewRect.top+int(22*dpi),nullptr);groupRenderer->present(dc);RestoreDC(dc,saved);}
-        }else{Graphics g(dc);studio_ui::label(g,previewError.empty()?L"选择一行查看结构":W(previewError),RectF(float(previewRect.left+8*dpi),float(previewRect.top+32*dpi),float(previewRect.right-previewRect.left-16*dpi),60*dpi),11*dpi,studio_ui::muted());}
+        }else{Graphics g(dc);studio_ui::label(g,previewError.empty()?L"选择一行查看结构":W(previewError),RectF(float(previewRect.left+10*dpi),float(previewRect.top+34*dpi),float(previewRect.right-previewRect.left-20*dpi),60*dpi),11*dpi,p.muted);}
     }
     void fillGroups(){auto list=GetDlgItem(hwnd,974);studio_i18n::sendMessage(list,LB_RESETCONTENT,0,0);customgroups::load();for(auto& e:customgroups::entries())studio_i18n::sendMessage(list,LB_ADDSTRING,0,(LPARAM)W(e.name).c_str());if(!customgroups::entries().empty())::SendMessageW(list,LB_SETCURSEL,0,0);updateGroupPreview();}
 
-    enum {kGroups=6,kSkin=9,kRecovery=10,kContext=11,kCategories=12,kLang=1400,kPresetButton=1420,kShortcutSearch=1421,kMenuList=1422,kStorePage=1423,kTutorialButton=1424,kCurrentVersion=989,kSkinPreset=1011,kSkinHex,kSkinChoose,kSkinReset,kAuto,kMinutes,kCount,kMb,kAge,kDays,kFolder,kEnter,kLastControl=kEnter};
+    enum {kGroups=6,kSkin=9,kRecovery=10,kContext=11,kCategories=12,kNavSearch=805,kLang=1400,kPresetButton=1420,kShortcutSearch=1421,kMenuList=1422,kStorePage=1423,kTutorialButton=1424,kCheckUpdates=1425,kFeedback=1426,kReleaseNotes=1427,kCurrentVersion=989,kSkinPreset=1011,kSkinHex,kSkinChoose,kSkinReset,kAuto,kMinutes,kCount,kMb,kAge,kDays,kFolder,kEnter,kLastControl=kEnter};
     studio_ui::SkinSettings skinDraft;
     std::wstring skinPath;
     bool skinDirty=false;
@@ -72,26 +111,32 @@ struct StudioSettingsWindow {
     }
     void showSkinColor(){set(kSkinHex,skinHex(skinDraft.colors[skinDraft.selected]));}
     void invalidateSkinPreview(){
+        if(!hwnd)return;
+        if(!IsRectEmpty(&skinPreviewRect)){InvalidateRect(hwnd,&skinPreviewRect,FALSE);return;}
         UINT dpi=GetDpiForWindow(hwnd);
-        RECT region={MulDiv(202,dpi,96),MulDiv(220,dpi,96),MulDiv(542,dpi,96),MulDiv(342,dpi,96)};
+        RECT region={MulDiv(220,dpi,96),MulDiv(254,dpi,96),MulDiv(740,dpi,96),MulDiv(390,dpi,96)};
         InvalidateRect(hwnd,&region,FALSE);
     }
     void drawSkinPreview(HDC dc){
-        if(category!=kSkin)return;
+        if(category!=kSkin||IsRectEmpty(&skinPreviewRect))return;
         COLORREF color=skinDraft.colors[skinDraft.selected];
         readSkinColor(color);
         studio_ui::SkinColors palette(color);
+        auto p=settings_visuals::currentPalette();
         Graphics g(dc);
         float dpi=GetDpiForWindow(hwnd)/96.f;
         g.ScaleTransform(dpi,dpi);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
-        studio_ui::label(g,L"预览",RectF(202,220,300,24),12,studio_ui::ink());
-        studio_ui::round(g,RectF(202,249,340,80),8,palette.frame);
-        studio_ui::round(g,RectF(214,261,48,56),6,studio_ui::fromColorRef(color));
-        studio_ui::round(g,RectF(276,273,116,32),5,palette.accent);
-        studio_ui::label(g,L"选中标签",RectF(276,273,116,32),12,Color(Color::White),true,true);
-        studio_ui::round(g,RectF(402,273,124,32),5,palette.selected);
-        studio_ui::label(g,L"选中工具",RectF(402,273,124,32),12,studio_ui::ink(),true,true);
+        g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        RectF card(skinPreviewRect.left/dpi,skinPreviewRect.top/dpi,(skinPreviewRect.right-skinPreviewRect.left)/dpi,(skinPreviewRect.bottom-skinPreviewRect.top)/dpi);
+        settings_visuals::drawCard(g,card,p,L"实时配色预览");
+        float ix=card.X+18.f,iy=card.Y+42.f,iw=card.Width-36.f;
+        studio_ui::round(g,RectF(ix,iy,iw,60.f),8.f,palette.frame);
+        studio_ui::round(g,RectF(ix+12.f,iy+10.f,44.f,40.f),6.f,studio_ui::fromColorRef(color));
+        studio_ui::round(g,RectF(ix+68.f,iy+14.f,112.f,32.f),6.f,palette.accent);
+        studio_ui::label(g,L"选中标签",RectF(ix+68.f,iy+14.f,112.f,32.f),12.f,Color(Color::White),true,true);
+        studio_ui::round(g,RectF(ix+190.f,iy+14.f,120.f,32.f),6.f,palette.selected);
+        studio_ui::label(g,L"选中工具",RectF(ix+190.f,iy+14.f,120.f,32.f),12.f,p.ink,true,true);
     }
     bool completionReady=false,groupsOnly=false;
     std::function<void()> groupsChanged;
@@ -105,20 +150,20 @@ struct StudioSettingsWindow {
     }
     void drawNavigation(HDC dc,int page,const std::wstring& caption,int width,int height,float scale,unsigned flags){
         const bool selected=flags&1,pressed=flags&2,disabled=flags&4,hot=flags&8,focus=flags&16;
-        Graphics g(dc);g.Clear(studio_ui::background());g.ScaleTransform(scale,scale);
+        auto p=settings_visuals::currentPalette();
+        Graphics g(dc);g.Clear(p.navBg);g.ScaleTransform(scale,scale);
         g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         float w=width/scale,h=height/scale;
-        const auto& palette=studio_ui::skinColors();
         if(!disabled&&(selected||pressed||hot)){
-            Color fill=pressed?studio_ui::mix(palette.selected,palette.accent,.16):hot?palette.hover:palette.selected;
-            studio_ui::round(g,RectF(2,2,w-4,h-4),6,fill);
+            Color fill=pressed?studio_ui::mix(p.selected,p.accent,.18):selected?p.selected:p.hover;
+            studio_ui::round(g,RectF(1.f,1.f,w-2.f,h-2.f),7.f,fill);
         }
-        if(focus&&!disabled){GraphicsPath path;studio_ui::roundPath(path,RectF(1,1,w-2,h-2),7);Pen ring(palette.accent,1);g.DrawPath(&ring,&path);}
+        if(focus&&!disabled){GraphicsPath path;studio_ui::roundPath(path,RectF(1.f,1.f,w-2.f,h-2.f),7.f);Pen ring(p.accent,1.2f);g.DrawPath(&ring,&path);}
         bool rtl=studio_i18n::rtl();
-        if(selected&&!disabled)studio_ui::round(g,RectF(rtl?w-5:2,h*.5f-7,3,14),1.5f,palette.accent);
-        Color color=disabled?studio_ui::muted():selected?palette.strong:studio_ui::ink();
-        auto state=g.Save();g.TranslateTransform(rtl?w-30:12,(h-20)*.5f);
-        Pen pen(selected?palette.accent:studio_ui::muted(),1.45f);pen.SetLineJoin(LineJoinRound);pen.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
+        if(selected&&!disabled)studio_ui::round(g,RectF(rtl?w-5.f:2.f,h*.5f-8.f,3.f,16.f),1.5f,p.accent);
+        Color color=disabled?p.muted:selected?p.strong:p.ink;
+        auto state=g.Save();g.TranslateTransform(rtl?w-28.f:12.f,(h-18.f)*.5f);g.ScaleTransform(.9f,.9f);
+        Pen pen(selected?p.accent:p.muted,1.5f);pen.SetLineJoin(LineJoinRound);pen.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
         auto line=[&](int x,int y,int u,int v){g.DrawLine(&pen,x,y,u,v);};
         auto box=[&](float x,float y,float a,float b,float radius){GraphicsPath path;studio_ui::roundPath(path,RectF(x,y,a,b),radius);g.DrawPath(&pen,&path);};
         switch(page){
@@ -137,31 +182,32 @@ struct StudioSettingsWindow {
         case 8:g.DrawEllipse(&pen,2,2,16,16);line(10,9,10,14);line(10,6,10,6+1);break;
         }
         g.Restore(state);
-        studio_ui::label(g,caption,RectF(rtl?8:41,0,w-49,h),13,color,selected);
+        studio_ui::label(g,caption,RectF(rtl?8.f:37.f,0.f,w-45.f,h),12.5f,color,selected);
     }
     struct ButtonImage{HBITMAP bitmap=nullptr;int width=0,height=0;UINT dpi=0;unsigned skin=0;std::wstring caption;};
     std::map<std::pair<UINT,unsigned>,ButtonImage> buttonImages;
     static LRESULT CALLBACK checkboxPaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
         if(m==WM_PAINT||m==WM_PRINTCLIENT){
-            HIGHCONTRASTW hc={sizeof(hc)};SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0);
-            if(hc.dwFlags&HCF_HIGHCONTRASTON)return DefSubclassProc(h,m,w,l);
+            if(settings_visuals::isHighContrast())return DefSubclassProc(h,m,w,l);
             PAINTSTRUCT ps={};HDC dc=m==WM_PAINT?BeginPaint(h,&ps):reinterpret_cast<HDC>(w);
             if(dc){
                 Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
                 RECT r;GetClientRect(h,&r);float dpi=GetDpiForWindow(h)/96.f,width=r.right/dpi,height=r.bottom/dpi;
                 g.Clear(Color::White);g.ScaleTransform(dpi,dpi);
                 const bool on=SendMessageW(h,BM_GETCHECK,0,0)==BST_CHECKED,rtl=studio_i18n::rtl(),enabled=IsWindowEnabled(h)!=FALSE;
-                auto& palette=studio_ui::skinColors();float x=rtl?width-33:2,y=(height-17)/2;
-                Color track=on?palette.accent:Color(255,151,163,179);
+                auto p=settings_visuals::currentPalette();float x=rtl?width-36.f:2.f,y=(height-18.f)/2.f;
+                Color track=on?p.accent:Color(255,203,213,225);
                 bool pressed=(SendMessageW(h,BM_GETSTATE,0,0)&BST_PUSHED)!=0,hot=GetPropW(h,L"StudioSettingsHot")!=nullptr;
-                if(!enabled)track=palette.border;
-                else if(pressed||hot)track=studio_ui::mix(track,palette.strong,pressed?.55:.24);
+                if(!enabled)track=p.inputBorderDisabled;
+                else if(pressed||hot)track=on?studio_ui::mix(track,p.strong,pressed?.55:.24):studio_ui::mix(track,p.muted,pressed?.35:.18);
                 if(enabled&&GetFocus()==h&&!(SendMessageW(h,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)){
-                    GraphicsPath path;studio_ui::roundPath(path,RectF(x-1.5f,y-2,34,21),10.f);Pen ring(palette.accent,1);g.DrawPath(&ring,&path);
+                    GraphicsPath path;studio_ui::roundPath(path,RectF(x-1.5f,y-2.f,37.f,22.f),11.f);Pen ring(p.accent,1.1f);g.DrawPath(&ring,&path);
                 }
-                studio_ui::round(g,RectF(x,y,31,17),8.5f,track);
-                SolidBrush knob(Color::White);g.FillEllipse(&knob,x+((on!=rtl)?16.f:2.f),y+2,13.f,13.f);
-                auto caption=AiWindow::controlText(h);studio_ui::label(g,caption,RectF(rtl?3:42,0,width-45,height),12.f,enabled?studio_ui::ink():studio_ui::muted());
+                studio_ui::round(g,RectF(x,y,34.f,18.f),9.f,track);
+                float kx=x+((on!=rtl)?18.f:2.f);
+                SolidBrush shadow(Color(24,15,23,42));g.FillEllipse(&shadow,kx,y+2.6f,14.f,14.f);
+                SolidBrush knob(Color::White);g.FillEllipse(&knob,kx,y+2.f,14.f,14.f);
+                auto caption=AiWindow::controlText(h);studio_ui::label(g,caption,RectF(rtl?3.f:44.f,0.f,std::max(1.f,width-47.f),height),12.5f,enabled?p.ink:p.muted);
             }
             if(m==WM_PAINT)EndPaint(h,&ps);return 0;
         }
@@ -203,7 +249,7 @@ struct StudioSettingsWindow {
                    message==BM_SETSTATE||message==WM_UPDATEUISTATE)InvalidateRect(control,nullptr,FALSE);
         return result;
     }
-    enum class ActionIcon { None, Check, Close, Template, Delete, Reset, External, Book };
+    enum class ActionIcon { None, Check, Close, Template, Delete, Reset, External, Book, Store, Code, Mail };
     static ActionIcon actionIcon(int id,bool selected){
         switch(id){
             case 800:return ActionIcon::Check;
@@ -211,8 +257,6 @@ struct StudioSettingsWindow {
             case 1006:return ActionIcon::Template;
             case 1007:case 964:case 973:return ActionIcon::Delete;
             case 913:case 951:case 965:case kSkinReset:return ActionIcon::Reset;
-            case 984:case kStorePage:return ActionIcon::External;
-            case kTutorialButton:return ActionIcon::Book;
             default:return selected?ActionIcon::Check:ActionIcon::None;
         }
     }
@@ -235,6 +279,13 @@ struct StudioSettingsWindow {
             case ActionIcon::Book:
                 line(1,2,4,2);line(4,2,7,4);line(7,4,10,2);line(10,2,13,2);line(13,2,13,11);
                 line(13,11,10,11);line(10,11,7,13);line(7,13,4,11);line(4,11,1,11);line(1,11,1,2);line(7,4,7,13);break;
+            case ActionIcon::Store:
+                g.DrawRectangle(&pen,2,5,10,8);g.DrawArc(&pen,5,1,4,7,180,180);
+                line(5,8,9,8);line(5,10,9,10);line(7,8,7,10);break;
+            case ActionIcon::Code:
+                line(4,4,1,7);line(1,7,4,10);line(10,4,13,7);line(13,7,10,10);line(8,3,6,11);break;
+            case ActionIcon::Mail:
+                g.DrawRectangle(&pen,1,3,12,8);line(1,4,7,8);line(7,8,13,4);break;
             case ActionIcon::None:break;
         }
         g.Restore(state);
@@ -244,34 +295,101 @@ struct StudioSettingsWindow {
         RECT pixels={0,0,width,height};FillRect(dc,&pixels,static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
         Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         g.ScaleTransform(dpi,dpi);
-        const auto& palette=studio_ui::skinColors();
+        const auto p=settings_visuals::currentPalette();
         const float w=width/dpi,h=height/dpi;
         const bool selected=state&1,pressed=state&2,disabled=state&4,hot=state&8,focus=state&16;
         const bool primary=id==800,language=id>=kLang&&id<kLang+15,link=id==984||id==kStorePage;
+        if(link||id==kTutorialButton||id==kFeedback){
+            const bool rtl=studio_i18n::rtl();
+            const auto& ink=disabled?p.muted:p.ink;
+            if(hot||pressed||focus){
+                studio_ui::round(g,RectF(0,1,w,std::max(1.f,h-2)),5.f,pressed?p.selected:p.hover);
+                if(focus){Pen ring(p.accent,1.f);g.DrawRectangle(&ring,1.f,2.f,w-2.f,h-4.f);}
+            }
+            if(id!=kFeedback){Pen divider(p.divider,1.f);g.DrawLine(&divider,3.f,h-1.f,w-3.f,h-1.f);}
+            const wchar_t* title=id==kStorePage?L"在 Microsoft Store 中查看":id==984?L"GitHub 源代码":
+                                 id==kTutorialButton?L"打开简易图文教程":L"反馈问题";
+            const wchar_t* detail=id==kStorePage?storeUrl()+8:id==984?githubUrl()+8:id==kFeedback?feedbackUrl()+7:L"";
+            ActionIcon glyph=id==kStorePage?ActionIcon::Store:id==984?ActionIcon::Code:id==kTutorialButton?ActionIcon::Book:ActionIcon::Mail;
+            actionGlyph(g,glyph,ink,rtl?w-18.f:2.f,(h-14.f)/2);
+            actionGlyph(g,ActionIcon::External,p.muted,rtl?3.f:w-17.f,(h-14.f)/2);
+            const RectF label(26.f,*detail?7.f:0.f,std::max(1.f,w-52.f),*detail?20.f:h);
+            studio_ui::label(g,title,label,12.5f,ink);
+            if(*detail)studio_ui::label(g,detail,RectF(26.f,27.f,label.Width,17.f),10.5f,p.muted,false,false,true);
+            return;
+        }
+        if(language){
+            static const wchar_t* secondaryNames[15]={
+                L"Chinese (Simplified)",L"Chinese (Traditional)",L"English",L"Japanese",L"Korean",
+                L"French",L"German",L"Spanish",L"Russian",L"Portuguese",
+                L"Italian",L"Arabic",L"Hindi",L"Indonesian",L"Vietnamese"
+            };
+            int langIdx=id-kLang;
+            Color fill=Color::White,edge=p.cardBorder,titleInk=p.ink,subInk=p.muted;
+            if(selected){fill=Color(255,245,248,255);edge=p.accent;titleInk=p.strong;}
+            if(!disabled&&(hot||pressed)){
+                fill=pressed?p.selected:Color(255,248,250,254);
+                edge=pressed?p.accent:p.inputBorderHover;
+                if(pressed)titleInk=p.strong;
+            }
+            if(disabled){fill=Color(255,244,246,250);edge=p.inputBorderDisabled;titleInk=Color(255,150,160,176);subInk=titleInk;}
+            RectF surface(1.5f,1.5f,std::max(1.f,w-3.f),std::max(1.f,h-3.f));
+            GraphicsPath outline;studio_ui::roundPath(outline,surface,8.f);
+            SolidBrush brush(fill);g.FillPath(&brush,&outline);
+            Pen border(edge,selected?1.5f:1.f);g.DrawPath(&border,&outline);
+            if(focus){GraphicsPath ring;studio_ui::roundPath(ring,RectF(.65f,.65f,std::max(1.f,w-1.3f),std::max(1.f,h-1.3f)),9.f);Pen acc(p.accent,1.15f);g.DrawPath(&acc,&ring);}
+            const bool rtl=studio_i18n::rtl();
+            float lift=pressed&&!disabled?0.5f:0.f;
+            float textL=rtl?(selected?34.f:12.f):14.f;
+            float textW=std::max(1.f,w-textL-(rtl?14.f:(selected?34.f:12.f)));
+            studio_ui::label(g,caption,RectF(textL,8.f+lift,textW,20.f),13.f,titleInk,true,false,true);
+            if(langIdx>=0&&langIdx<15){
+                studio_ui::label(g,secondaryNames[langIdx],RectF(textL,28.f+lift,textW,16.f),10.5f,subInk,false,false,true);
+            }
+            if(selected&&!disabled){
+                float cx=rtl?14.f:(w-28.f),cy=(h-16.f)*0.5f+lift;
+                SolidBrush cb(p.accent);g.FillEllipse(&cb,cx,cy,16.f,16.f);
+                Pen ck(Color::White,1.6f);ck.SetLineCap(LineCapRound,LineCapRound,DashCapRound);ck.SetLineJoin(LineJoinRound);
+                PointF pts[]={{cx+4.2f,cy+8.2f},{cx+7.0f,cy+11.0f},{cx+11.8f,cy+5.4f}};
+                g.DrawLines(&ck,pts,3);
+            }
+            return;
+        }
         const auto icon=actionIcon(id,selected);
         bool quiet=id==801||icon==ActionIcon::Reset||icon==ActionIcon::Delete;
-        Color fill=Color::White,ink=studio_ui::ink(),edge=Color(255,190,200,211);
-        if(primary){fill=pressed?palette.strong:hot?studio_ui::mix(palette.accent,palette.strong,.45):palette.accent;ink=Color::White;edge=fill;}
-        else if(selected||link){fill=selected?palette.selected:palette.soft;ink=palette.strong;edge=selected?palette.accent:palette.border;}
-        else if(quiet){fill=Color(255,241,244,247);edge=fill;}
-        if(!primary&&!disabled&&(hot||pressed)){fill=pressed?palette.selected:palette.hover;edge=palette.accent;ink=palette.strong;}
-        if(disabled){fill=Color(255,246,247,249);edge=fill;ink=Color(255,123,133,146);}
-        RectF surface(2,2,w-4,h-4);GraphicsPath outline;studio_ui::roundPath(outline,surface,4);
-        SolidBrush brush(fill);g.FillPath(&brush,&outline);Pen border(edge,1);g.DrawPath(&border,&outline);
-        if(focus){GraphicsPath ring;studio_ui::roundPath(ring,RectF(.65f,.65f,w-1.3f,h-1.3f),5.5f);Pen accent(palette.accent,1);g.DrawPath(&accent,&ring);}
+        Color fill=Color::White,ink=p.ink,edge=p.inputBorder;
+        if(primary){
+            fill=pressed?p.strong:hot?studio_ui::mix(p.accent,p.strong,.42):p.accent;
+            ink=Color::White;edge=fill;
+        }else if(selected){
+            fill=p.selected;ink=p.strong;edge=p.accent;
+        }else if(id==kReleaseNotes){
+            ink=p.strong;edge=Color::White;
+        }else if(quiet){
+            fill=Color(255,245,247,250);edge=p.cardBorder;ink=p.ink;
+        }
+        if(!primary&&!disabled&&(hot||pressed)){
+            fill=pressed?p.selected:p.hover;
+            edge=pressed?p.accent:p.inputBorderHover;
+            ink=pressed?p.strong:p.ink;
+        }
+        if(disabled){fill=Color(255,244,246,250);edge=p.inputBorderDisabled;ink=Color(255,150,160,176);}
+        RectF surface(1.5f,1.5f,std::max(1.f,w-3.f),std::max(1.f,h-3.f));GraphicsPath outline;studio_ui::roundPath(outline,surface,language?7.f:6.f);
+        SolidBrush brush(fill);g.FillPath(&brush,&outline);Pen border(edge,selected&&language?1.4f:1.f);g.DrawPath(&border,&outline);
+        if(focus){GraphicsPath ring;studio_ui::roundPath(ring,RectF(.65f,.65f,std::max(1.f,w-1.3f),std::max(1.f,h-1.3f)),language?8.f:7.f);Pen accent(p.accent,1.15f);g.DrawPath(&accent,&ring);}
         auto value=language?caption:studio_i18n::tr(caption);
         const bool withIcon=icon!=ActionIcon::None,rtl=studio_i18n::rtl();
-        const float gap=withIcon?6.f:0.f,glyph=withIcon?14.f:0.f,inset=(link||id==kTutorialButton)?12.f:8.f;
+        const float gap=withIcon?6.f:0.f,glyph=withIcon?14.f:0.f,inset=9.f;
         const float available=std::max(1.f,w-2*inset-glyph-gap);
-        bool bold=primary||selected;float size=13;
+        bool bold=primary||selected;float size=id==kReleaseNotes?11.5f:12.5f;
         StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap);RectF measured;
         g.MeasureString(value.c_str(),int(value.size()),studio_ui::cachedFont(size,bold),PointF(),&format,&measured);
         if(measured.Width>available)size=std::max(9.f,size*available/measured.Width);
         g.MeasureString(value.c_str(),int(value.size()),studio_ui::cachedFont(size,bold),PointF(),&format,&measured);
         float textWidth=std::min(available,measured.Width+2),content=textWidth+glyph+gap;
-        float x=(link||id==kTutorialButton)?(rtl?w-inset-content:inset):(w-content)/2;
-        float lift=pressed&&!disabled?1.f:0.f;
-        bool glyphRight=link?!rtl:rtl;
+        float x=(w-content)/2;
+        float lift=pressed&&!disabled?0.5f:0.f;
+        bool glyphRight=rtl;
         float ix=glyphRight?x+textWidth+gap:x,tx=withIcon&&!glyphRight?x+glyph+gap:x;
         if(withIcon)actionGlyph(g,icon,ink,ix,(h-14.f)/2+lift);
         studio_ui::label(g,value,RectF(tx,lift,textWidth,h),size,ink,bold,true,language);
@@ -320,7 +438,9 @@ struct StudioSettingsWindow {
         }
         if(completionReady)fillCompletion();filterShortcuts();
         if(!statusSource.empty())studio_i18n::setDlgItemText(hwnd,802,studio_i18n::tr(statusSource).c_str());
-        SendDlgItemMessageW(hwnd,kShortcutSearch,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索快捷键").c_str());RedrawWindow(hwnd,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);loading=previousLoading;
+        SendDlgItemMessageW(hwnd,kShortcutSearch,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索快捷键").c_str());
+        SendDlgItemMessageW(hwnd,kNavSearch,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索设置…").c_str());
+        RedrawWindow(hwnd,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);loading=previousLoading;
     }
     DrawingSettings* drawing=nullptr;AiWindow* ai=nullptr;studioio::Page page;DocumentId pageDocument=0;
     // Task 9/10. Both callbacks are invoked from a button click only - never from show(),
@@ -336,7 +456,7 @@ struct StudioSettingsWindow {
     std::function<void(const studioio::Page&,DocumentId)> applyPage;
     std::function<void()> editShortcuts;
     std::function<std::wstring()> shortcutSummary;
-    ~StudioSettingsWindow(){for(auto& b:buttonImages)if(b.second.bitmap)DeleteObject(b.second.bitmap);clearCompletionFonts();clearPaintCache();if(IsWindow(hwnd))DestroyWindow(hwnd);if(font)DeleteObject(font);}
+    ~StudioSettingsWindow(){for(auto& b:buttonImages)if(b.second.bitmap)DeleteObject(b.second.bitmap);clearCompletionFonts();clearPaintCache();if(readOnlyInputBrush)DeleteObject(readOnlyInputBrush);if(shellBrush)DeleteObject(shellBrush);if(IsWindow(hwnd))DestroyWindow(hwnd);if(font)DeleteObject(font);}
     std::wstring text(int id)const{return AiWindow::controlText(GetDlgItem(hwnd,id));}
     void set(int id,const std::wstring& value){if(id==802)statusSource=value;auto translated=(id==802?studio_i18n::tr(value):value);if(id==926)translated=studio_i18n::tr(translated);if(text(id)!=translated)studio_i18n::setDlgItemText(hwnd,id,translated.c_str());}
     static std::wstring number(double value){wchar_t s[64];swprintf(s,64,L"%.6g",value);return s;}
@@ -356,7 +476,7 @@ struct StudioSettingsWindow {
             std::to_wstring(HIWORD(version.dwProductVersionLS))+L"."+
             std::to_wstring(LOWORD(version.dwProductVersionLS));
     }
-    static int group(int id){if(id==kMenuList)return kContext;if(id==kStorePage||id==kTutorialButton)return 8;if(id>=kLang&&id<kLang+15)return 7;if(id==kPresetButton||id==kEnter)return 1;if(id==kShortcutSearch)return 3;if(id>=kAuto&&id<=kFolder)return kRecovery;if(id>=kSkinPreset&&id<=kSkinReset)return kSkin;if(id>=1001&&id<=1010)return 0;if(id>=985&&id<=987)return 5;if(id==kCurrentVersion||(id>=983&&id<=984))return 8;if(id==980||id==981)return 7;if(id>=970&&id<=974)return 6;if(id==988||id==968)return 5;if(id>=960&&id<=974)return 5;if(id>=950&&id<=953)return 4;if(id>=910&&id<=917)return 0;if(id==927||id==1197)return 1;if(id>=920&&id<=926)return 1;if(id>=940&&id<=946)return 2;if(id>=930&&id<=932)return 3;return -1;}
+    static int group(int id){if(id==kMenuList)return kContext;if(id>=kStorePage&&id<=kReleaseNotes)return 8;if(id>=kLang&&id<kLang+15)return 7;if(id==kPresetButton||id==kEnter)return 1;if(id==kShortcutSearch)return 3;if(id>=kAuto&&id<=kFolder)return kRecovery;if(id>=kSkinPreset&&id<=kSkinReset)return kSkin;if(id>=1001&&id<=1010)return 0;if(id>=985&&id<=987)return 5;if(id==kCurrentVersion||(id>=983&&id<=984))return 8;if(id==980||id==981)return 7;if(id>=970&&id<=974)return 6;if(id==988||id==968)return 5;if(id>=960&&id<=974)return 5;if(id>=950&&id<=953)return 4;if(id>=910&&id<=917)return 0;if(id==927||id==1197)return 1;if(id>=920&&id<=926)return 1;if(id>=940&&id<=946)return 2;if(id>=930&&id<=932)return 3;return -1;}
     std::vector<DrawingSettings> customStyles;
     DrawingSettings drawingDraft()const{
         DrawingSettings d=*drawing;struct Field{int id;double low,high;double* value;const char* title;};
@@ -365,7 +485,7 @@ struct StudioSettingsWindow {
     }
     void drawingFields(const DrawingSettings& d){bool was=loading;loading=true;set(910,number(d.bondLength));set(911,number(d.lineWidth));set(914,d.fontName);set(915,number(d.fontSize));set(1001,number(d.chainAngle));set(1002,number(d.bondSpacing));set(1003,number(d.boldWidth));set(1004,number(d.marginWidth));set(1005,number(d.hashSpacing));set(1008,d.captionFontName);set(1009,number(d.captionFontSize));loading=was;}
     void fillDrawingStyles(){bool was=loading;loading=true;customStyles=drawing->templates();bool found=journalStyle(drawing->preset)!=nullptr;for(const auto& x:customStyles)found|=x.preset==drawing->preset;if(!found)customStyles.push_back(*drawing);auto combo=GetDlgItem(hwnd,916);::SendMessageW(combo,CB_RESETCONTENT,0,0);for(const auto& x:journalStyles())::SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)x.name);for(const auto& x:customStyles)::SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)x.preset.c_str());::SendMessageW(combo,CB_SETCURSEL,::SendMessageW(combo,CB_FINDSTRINGEXACT,WPARAM(-1),(LPARAM)drawing->preset.c_str()),0);loading=was;}
-    void chooseDrawingStyle(int i){if(i<0)return;DrawingSettings d=*drawing;if(size_t(i)<journalStyles().size()){d.use(journalStyles()[size_t(i)]);set(1010,journalStyles()[size_t(i)].source);EnableWindow(GetDlgItem(hwnd,1007),FALSE);}else{size_t k=size_t(i)-journalStyles().size();if(k>=customStyles.size())return;d=customStyles[k];set(1010,L"自定义模板 · 所有参数均可独立修改");EnableWindow(GetDlgItem(hwnd,1007),TRUE);}::SendDlgItemMessageW(hwnd,916,CB_SETCURSEL,i,0);drawingFields(d);dirty[0]=true;}
+    void chooseDrawingStyle(int i){if(i<0)return;DrawingSettings d=*drawing;if(size_t(i)<journalStyles().size()){d.use(journalStyles()[size_t(i)]);set(1010,journalStyles()[size_t(i)].source);EnableWindow(GetDlgItem(hwnd,1007),FALSE);}else{size_t k=size_t(i)-journalStyles().size();if(k>=customStyles.size())return;d=customStyles[k];set(1010,L"自定义模板 · 所有参数均可独立修改");EnableWindow(GetDlgItem(hwnd,1007),TRUE);}::SendDlgItemMessageW(hwnd,916,CB_SETCURSEL,i,0);drawingFields(d);dirty[0]=true;updateFooterState();invalidateActivePreview();}
     bool storeDrawingTemplate(const std::wstring& name,const DrawingSettings& d){if(!DrawingSettings::safe(name,64))return false;for(const auto& x:journalStyles())if(_wcsicmp(x.name,name.c_str())==0)return false;auto rows=drawing->templates();auto copy=d;copy.preset=name;bool replaced=false;for(auto& x:rows)if(_wcsicmp(x.preset.c_str(),name.c_str())==0){x=copy;replaced=true;break;}if(!replaced)rows.push_back(copy);return drawing->saveTemplates(rows);}
     bool eraseDrawingTemplate(const std::wstring& name){auto rows=drawing->templates();auto before=rows.size();rows.erase(std::remove_if(rows.begin(),rows.end(),[&](const DrawingSettings& x){return x.preset==name;}),rows.end());return before!=rows.size()&&drawing->saveTemplates(rows);}
     void refreshModels(){
@@ -416,7 +536,7 @@ struct StudioSettingsWindow {
         if(category==5&&!text(968).empty())set(802,completionRows.empty()?L"没有匹配结果；支持缩写、别名与常用公式，清空可查看全部缩写。":formulas?L"公式行展示排版预览，由上方公式排版开关控制；不代表可展开官能团。":L"按精确、包含、近似排序；搜索不会修改实际化学标签。");
     }
     void populate(){
-        loading=true;for(auto& d:dirty)d=false;completionDirty=false;formulaDirty=false;
+        loading=true;for(auto& d:dirty)d=false;completionDirty=false;formulaDirty=false;recoveryDirty=false;menuDirty=false;
         skinDraft=studio_ui::currentSkin();
         if(!groupsOnly){
             CheckDlgButton(hwnd,kAuto,recovery::get(L"enabled",1));CheckDlgButton(hwnd,kEnter,recovery::get(L"enter",1));
@@ -435,9 +555,23 @@ struct StudioSettingsWindow {
         page=getPage();pageDocument=getDocument();set(942,number(page.width*25.4/72));set(943,number(page.height*25.4/72));set(944,std::to_wstring(page.across));set(945,std::to_wstring(page.down));
         studio_i18n::sendDlgItemMessage(hwnd,940,CB_SETCURSEL,6,0);studio_i18n::sendDlgItemMessage(hwnd,941,CB_SETCURSEL,page.width>page.height?1:0,0);
         CheckDlgButton(hwnd,946,pagedefaults::current().enabled?BST_CHECKED:BST_UNCHECKED);
-        filterShortcuts();set(802,customgroups::readError().empty()?L"更改选项后点击“保存设置”":W(customgroups::readError()));loading=false;
+        filterShortcuts();set(802,customgroups::readError().empty()?L"更改选项后点击“保存设置”":W(customgroups::readError()));loading=false;updateFooterState();invalidateActivePreview();
     }
     static const wchar_t* storeUrl(){return L"https://apps.microsoft.com/detail/9nc68npqh23x";}
+    static const wchar_t* githubUrl(){return L"https://github.com/chaobada10086/MoleculeStudio";}
+    static const wchar_t* storeUpdateUrl(){return L"ms-windows-store://pdp/?ProductId=9nc68npqh23x";}
+    static const wchar_t* feedbackUrl(){return L"mailto:3240226726@qq.com";}
+    static const wchar_t* releaseNotesUrl(){return L"https://github.com/chaobada10086/MoleculeStudio/releases";}
+    static const wchar_t* aboutLink(int id){
+        switch(id){
+            case 984:return githubUrl();
+            case kStorePage:return storeUrl();
+            case kCheckUpdates:return storeUpdateUrl();
+            case kFeedback:return feedbackUrl();
+            case kReleaseNotes:return releaseNotesUrl();
+            default:return nullptr;
+        }
+    }
     std::vector<const contextmenu::Option*> menuRows;
     std::map<int,std::wstring> menuHeaders;
     std::map<const contextmenu::Option*,bool> menuDraft;
@@ -455,7 +589,7 @@ struct StudioSettingsWindow {
         LVITEMW cell={};cell.iSubItem=2;cell.pszText=&mode[0];SendMessageW(list,LVM_SETITEMTEXTW,header,(LPARAM)&cell);
     }
     void togglePopupMode(HWND list,int header){
-        auto& folded=popupFoldDraft.at(menuHeaders.at(header));folded=!folded;showPopupMode(list,header);
+        auto& folded=popupFoldDraft.at(menuHeaders.at(header));folded=!folded;showPopupMode(list,header);menuDirty=true;updateFooterState();invalidateActivePreview();
     }
     void menuSummary(HWND list,int header){
         const auto& category=menuHeaders.at(header);int count=0,enabled=0;
@@ -520,21 +654,21 @@ struct StudioSettingsWindow {
         ListView_GetItemRect(list,i,&row,LVIR_BOUNDS);ListView_GetSubItemRect(list,i,1,LVIR_BOUNDS,&countCell);
         auto mode=menuModeBounds(list,i);
         bool group=menuRows[i]==nullptr,selected=ListView_GetItemState(list,i,LVIS_SELECTED)!=0;
-        auto& palette=studio_ui::skinColors();
+        auto p=settings_visuals::currentPalette();
         Graphics g(cd.hdc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         float dpi=GetDpiForWindow(list)/96.f;
         g.ScaleTransform(dpi,dpi);
         float x=row.left/dpi,y=row.top/dpi,w=(row.right-row.left)/dpi,height=(row.bottom-row.top)/dpi,cy=y+height*.5f;
-        SolidBrush bg(selected?palette.hover:group?Color(Color::White):palette.soft);
+        SolidBrush bg(selected?p.hover:group?p.cardBg:p.soft);
         g.FillRectangle(&bg,x,y,w,height);
-        if(group){Pen rule(palette.border,1/dpi);g.DrawLine(&rule,x,y+height-1/dpi,x+w,y+height-1/dpi);}
+        if(group){Pen rule(p.hairline,1/dpi);g.DrawLine(&rule,x,y+height-1/dpi,x+w,y+height-1/dpi);}
         wchar_t count[40]={};
         LVITEMW summary={};summary.iSubItem=1;summary.pszText=count;summary.cchTextMax=40;
         SendMessageW(list,LVM_GETITEMTEXTW,i,(LPARAM)&summary);
         bool checked=ListView_GetCheckState(list,i)!=FALSE,partial=group&&!checked&&_wtoi(count)>0;
-        float bx=x+(group?7:32);
-        studio_ui::round(g,RectF(bx,cy-7,14,14),3,checked||partial?palette.accent:studio_ui::muted());
-        if(!checked&&!partial)studio_ui::round(g,RectF(bx+1.3f,cy-5.7f,11.4f,11.4f),2,Color::White);
+        float bx=x+(group?8:32);
+        studio_ui::round(g,RectF(bx,cy-7,14,14),3.5f,checked||partial?p.accent:p.inputBorder);
+        if(!checked&&!partial)studio_ui::round(g,RectF(bx+1.2f,cy-5.8f,11.6f,11.6f),2.5f,Color::White);
         else{
             Pen mark(Color::White,1.6f);mark.SetLineJoin(LineJoinRound);mark.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
             if(partial)g.DrawLine(&mark,bx+3.5f,cy,bx+10.5f,cy);
@@ -544,25 +678,28 @@ struct StudioSettingsWindow {
             float cx=x+35;
             PointF collapsed[]={{cx-1.8f,cy-3.2f},{cx+1.6f,cy},{cx-1.8f,cy+3.2f}};
             PointF expanded[]={{cx-3.2f,cy-1.6f},{cx,cy+1.6f},{cx+3.2f,cy-1.6f}};
-            Pen arrow(studio_ui::muted(),1.4f);arrow.SetLineJoin(LineJoinRound);
+            Pen arrow(p.muted,1.4f);arrow.SetLineJoin(LineJoinRound);
             g.DrawLines(&arrow,expandedCategories.count(menuHeaders.at(i))?expanded:collapsed,3);
         }
         float labelX=x+(group?48:55);
-        studio_ui::label(g,group?menuHeaders.at(i):menuRows[i]->caption,RectF(labelX,y,countCell.left/dpi-labelX-3,height),13,studio_ui::ink(),group);
+        studio_ui::label(g,group?menuHeaders.at(i):menuRows[i]->caption,RectF(labelX,y,countCell.left/dpi-labelX-3,height),12.5f,p.ink,group);
         if(group){
-            studio_ui::label(g,count,RectF(countCell.left/dpi,y,(countCell.right-countCell.left)/dpi,height),12,studio_ui::muted(),false,true,true);
+            studio_ui::label(g,count,RectF(countCell.left/dpi,y,(countCell.right-countCell.left)/dpi,height),11.5f,p.muted,false,true,true);
             RectF track(mode.left/dpi,mode.top/dpi,(mode.right-mode.left)/dpi,(mode.bottom-mode.top)/dpi);
-            studio_ui::round(g,track,6,palette.tab);
+            studio_ui::round(g,track,6,Color(255,238,241,246));
             bool folded=popupFoldDraft.at(menuHeaders.at(i));
             for(int side=0;side<2;++side){
                 bool active=bool(side)==folded;
                 RectF segment(track.X+side*track.Width*.5f+2,track.Y+2,track.Width*.5f-4,track.Height-4);
-                if(active)studio_ui::round(g,segment,4,Color::White);
-                studio_ui::label(g,side?L"子菜单":L"平铺",segment,11.5f,active?palette.strong:studio_ui::muted(),active,true);
+                if(active){
+                    studio_ui::round(g,segment,4,Color::White);
+                    GraphicsPath sp;studio_ui::roundPath(sp,segment,4);Pen sborder(p.cardBorder,0.8f);g.DrawPath(&sborder,&sp);
+                }
+                studio_ui::label(g,side?L"子菜单":L"平铺",segment,11.f,active?p.strong:p.muted,active,true);
             }
         }
         if(selected&&GetFocus()==list){
-            SolidBrush bar(palette.accent);g.FillRectangle(&bar,x,y+5,2.f,height-10);
+            SolidBrush bar(p.accent);g.FillRectangle(&bar,x,y+5,2.5f,height-10);
         }
         return CDRF_SKIPDEFAULT;
     }
@@ -591,6 +728,7 @@ struct StudioSettingsWindow {
                     SetFocus(list);ListView_SetItemState(list,index,LVIS_FOCUSED|LVIS_SELECTED,LVIS_FOCUSED|LVIS_SELECTED);
                     self->popupFoldDraft.at(header->second)=hit.pt.x>=(buttons.left+buttons.right)/2;
                     self->showPopupMode(list,index);
+                    self->menuDirty=true;self->updateFooterState();self->invalidateActivePreview();
                 }
                 return 0;
             }
@@ -617,7 +755,7 @@ struct StudioSettingsWindow {
             for(auto& entry:menuDraft)if(category==entry.first->category)entry.second=on;
             for(int j=i+1;j<int(menuRows.size())&&menuRows[j];++j)ListView_SetCheckState(list,j,on);
         }
-        menuSummary(list,i);changingMenu=false;
+        menuSummary(list,i);changingMenu=false;menuDirty=true;updateFooterState();invalidateActivePreview();
     }
     void saveMenuChoices(){
         for(auto& entry:menuDraft)if(entry.second!=contextmenu::visible(*entry.first))recovery::put(entry.first->key,entry.second);
@@ -640,8 +778,8 @@ struct StudioSettingsWindow {
         if(next==category&&IsWindowVisible(hwnd))return;
         if(category==5)KillTimer(hwnd,2);
         int previous=category;category=next;
-        if(category==7)set(802,L"");
-        else if(previous==7&&statusSource.empty())set(802,L"更改选项后点击“保存设置”");
+        if(category==7||aboutCloseOnly())set(802,L"");
+        else if((previous==7||previous==8)&&statusSource.empty())set(802,L"更改选项后点击“保存设置”");
         HWND focus=GetFocus();if(focus&&IsChild(hwnd,focus)&&group(GetDlgCtrlID(focus))==previous)SetFocus(GetDlgItem(hwnd,810+(category==4?1:category)));
         // Change the two pages in one window-manager operation, then repaint
         // their shared area once. Hidden pages keep their controls and drafts.
@@ -662,7 +800,9 @@ struct StudioSettingsWindow {
         if(category==5&&!completionReady)fillCompletion();
         if(previous>=0)InvalidateRect(GetDlgItem(hwnd,810+(previous==4?1:previous)),nullptr,FALSE);
         InvalidateRect(GetDlgItem(hwnd,810+(category==4?1:category)),nullptr,FALSE);
-        RECT content;GetClientRect(hwnd,&content);content.left=MulDiv(178,GetDpiForWindow(hwnd),96);
+        if(scrollY!=0||maxScrollY!=0){scrollY=0;layout();}else{updateScrollBar();}
+        updateFooterState();
+        RECT content;GetClientRect(hwnd,&content);content.left=MulDiv(kNavWidth,GetDpiForWindow(hwnd),96);
         RedrawWindow(hwnd,&content,nullptr,RDW_INVALIDATE|RDW_NOCHILDREN);
         for(auto c:pageControls[category])RedrawWindow(c,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
     }
@@ -707,7 +847,7 @@ struct StudioSettingsWindow {
                 studio_ui::applySkin(skinDraft);
                 skinDirty=false;
             }
-            for(auto& d:dirty)d=false;completionDirty=false;formulaDirty=false;set(802,savedDefault?L"已保存 · 当前文档已更新，并设为新建文档默认页面":L"已保存 · 设置已更新");return true;
+            for(auto& d:dirty)d=false;completionDirty=false;formulaDirty=false;recoveryDirty=false;menuDirty=false;set(802,savedDefault?L"已保存 · 当前文档已更新，并设为新建文档默认页面":L"已保存 · 设置已更新");updateFooterState();invalidateActivePreview();return true;
         }catch(const std::exception& e){set(802,W(e.what()));return false;}
     }
     void poll(){
@@ -726,115 +866,639 @@ struct StudioSettingsWindow {
         set(802,result.ok?(L"已导出 AI 绘图 Skill（"+std::to_wstring(result.files)+L" 个文件）："+result.target):result.error);
         return result.ok;
     }
-    void layout(){
-        RECT r;GetClientRect(hwnd,&r);double dpi=GetDpiForWindow(hwnd)/96.;auto px=[&](int n){return int(n*dpi);};int w=r.right,h=r.bottom,x=px(202),right=w-px(30),content=right-x;
-        auto move=[&](int id,int a,int b,int c,int d){auto child=GetDlgItem(hwnd,id);if(!child)return;RECT old;GetWindowRect(child,&old);MapWindowPoints(0,hwnd,(POINT*)&old,2);if(old.left!=a||old.top!=b||old.right-old.left!=std::max(1,c)||old.bottom-old.top!=std::max(1,d))MoveWindow(child,a,b,std::max(1,c),std::max(1,d),FALSE);};
-        if(groupsOnly){
-            x=px(24);content=right-x;
-            int previewWidth=std::min(px(280),content/2);
-            int listWidth=content-previewWidth-px(14);
-            int height=std::max(px(80),h-px(336));
-            move(970,x,px(74),content,px(104));
-            move(971,x,px(190),content-px(150),px(32));
-            move(972,right-px(138),px(190),px(138),px(32));
-            move(974,x,px(240),listWidth,height);
-            previewRect={right-previewWidth,px(240),right,px(240)+height};
-            move(973,x,px(250)+height,px(138),px(32));
-            move(802,x,h-px(49),content-px(106),px(32));
-            move(801,right-px(90),h-px(49),px(90),px(32));
-            return;
+    int naturalContentHeight(int cat)const{
+        switch(cat){
+            case 0:return 644;
+            case 1:return 552;
+            case 2:return 484;
+            case 3:return 470;
+            case 4:return 460;
+            case 5:return 564;
+            case 7:return 438;
+            case 8:return 559;
+            case kSkin:return 384;
+            case kRecovery:return 506;
+            case kContext:return 470;
+            default:return 470;
         }
-        int languageWidth=(content-2*px(10))/3;
-        for(int i=0;i<15;++i)move(kLang+i,x+(i%3)*(languageWidth+px(10)),px(112+(i/3)*52),languageWidth,px(42));
-        move(981,x,px(388),content,px(32));
-        move(kMenuList,x,px(103),content,std::max(px(160),h-px(205)));
-        auto menuList=GetDlgItem(hwnd,kMenuList);
-        if(menuList){int available=content-px(20);int countWidth=px(70),modeWidth=px(146);
-            ListView_SetColumnWidth(menuList,0,std::max(px(150),available-countWidth-modeWidth));
-            ListView_SetColumnWidth(menuList,1,countWidth);ListView_SetColumnWidth(menuList,2,modeWidth);}
-        move(kPresetButton,x,px(490),px(140),px(34));
-        move(kShortcutSearch,x,px(143),content-px(164),px(35));
-        int order[]={0,1,2,3,kContext,5,kRecovery,kSkin,7,8};for(int i=0;i<10;i++)move(810+order[i],px(16),px(85+i*42),px(146),px(40));
-        move(kAuto,x,px(104),content,px(30));move(kEnter,x+px(150),px(492),content-px(150),px(30));
-        for(int i=0;i<3;++i)move(kMinutes+i,x,px(175+i*62),px(180),px(30));
-        move(kAge,x,px(363),px(180),px(240));move(kDays,x+px(200),px(363),px(140),px(30));
-        move(kFolder,x,px(426),px(215),px(34));
-        move(kSkinPreset,x,px(128),px(292),px(220));
-        move(kSkinHex,x,px(187),px(116),px(30));
-        move(kSkinChoose,x+px(126),px(187),px(102),px(30));
-        move(kSkinReset,x+px(238),px(187),px(114),px(30));
-        bool compactTemplateNames=studio_i18n::current()<2;
-        int saveWidth=px(compactTemplateNames?128:154),deleteWidth=px(compactTemplateNames?82:128);
-        int saveX=right-deleteWidth-px(8)-saveWidth;
-        move(916,x,px(104),saveX-px(10)-x,px(240));move(1006,saveX,px(104),saveWidth,px(30));
-        move(1007,right-deleteWidth,px(104),deleteWidth,px(30));move(1010,x,px(138),content,px(27));
-        {int col=(content-px(16))/2;move(914,x,px(192),col-px(64),px(220));move(915,x+col-px(56),px(192),px(56),px(30));move(1008,x+col+px(16),px(192),col-px(64),px(220));move(1009,right-px(56),px(192),px(56),px(30));}
-        {int col=(content-px(32))/3;int ids[]={910,911,1003,1001,1002,1004,1005};for(int i=0;i<7;++i)move(ids[i],x+(i%3)*(col+px(16)),px(256+(i/3)*60),col,px(30));}
-        move(912,x,px(420),content-px(158),px(30));move(913,right-px(144),px(420),px(144),px(34));move(917,x,px(460),content,px(30));
-        move(920,x,px(134),content,px(32));move(921,x,px(202),content,px(32));move(922,x,px(242),content,px(26));
-        move(923,x,px(308),std::max(px(180),content-px(120)),px(220));move(924,right-px(108),px(308),px(108),px(32));move(925,x,px(354),px(118),px(34));move(926,x,px(400),content,px(40));
-        // Task 9: the built-in AI drawing skill can be saved from the AI page. Kept on the same
-        // row band as 测试连接 so the page does not get taller and stays inside small windows.
-        move(1197,x,px(445),content,px(34));move(927,right-px(240),px(352),px(240),px(32));
-        // Updates and About links.
-        move(kCurrentVersion,x,px(101),content,px(28));
-        move(983,x,px(139),content,px(32));move(kStorePage,x,px(177),content,px(42));move(984,x,px(235),content,px(42));
-        move(kTutorialButton,x,px(293),content,px(42));
-        move(940,x,px(145),px(200),px(230));move(941,x+px(220),px(145),px(144),px(120));
-        move(942,x,px(222),px(160),px(32));move(943,x+px(204),px(222),px(160),px(32));
-        move(944,x,px(305),px(160),px(32));move(945,x+px(204),px(305),px(160),px(32));
-        move(946,x,px(352),content,px(26));
-        move(930,right-px(150),px(143),px(150),px(36));move(931,x,px(205),content,px(200));move(932,x,px(425),content,px(28));
-        move(950,x,px(142),content,std::max(px(180),h-px(340)));move(951,x,h-px(162),px(158),px(34));move(952,x,px(108),content,px(24));move(953,x,h-px(120),content,px(24));
-        // 基团补齐页：总开关、公式排版、可勾选缩写清单、自定义缩写。
-        move(969,x,px(96),content-px(160),px(26));move(988,x+content-px(154),px(94),px(154),px(28));move(966,x,px(128),content,px(26));
-        move(960,x,px(162),px(110),px(22));move(968,x+px(114),px(158),content-px(114),px(28));
-        {int listTop=px(190),listHeight=std::max(px(96),h-listTop-px(274));move(961,x,listTop,content,listHeight);
-         auto list=GetDlgItem(hwnd,961);if(list){
-            int check=px(26),origin=px(86),nameWidth=std::max(px(120),content-check-origin-px(28));
-            int widths[]={check,nameWidth,origin};for(int i=0;i<3;++i)if(int(studio_i18n::sendMessage(list,LVM_GETCOLUMNWIDTH,i,0))!=widths[i])studio_i18n::sendMessage(list,LVM_SETCOLUMNWIDTH,i,widths[i]);
-         }}
-        for(int i=0;i<3;++i)move(985+i,x+px(i*78),h-px(227),px(74),px(26));
-        move(962,x,h-px(196),std::max(px(120),content-px(270)),px(34));
-        if(auto edit=GetDlgItem(hwnd,962))RedrawWindow(edit,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME);
-        move(963,right-px(250),h-px(196),px(108),px(30));move(964,right-px(134),h-px(196),px(134),px(30));
-        move(965,x,h-px(156),px(150),px(30));move(967,x+px(164),h-px(156),std::max(px(120),content-px(164)),px(30));
-        move(802,x,h-px(88),content,px(28));move(800,right-px(228),h-px(46),px(126),px(32));move(801,right-px(90),h-px(46),px(90),px(32));
     }
-    void drawPage(HDC dc,RECT r){float dpi=GetDpiForWindow(hwnd)/96.f;Graphics g(dc);g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);float w=r.right/dpi,h=r.bottom/dpi;SolidBrush bg(Color(255,255,255,255));g.FillRectangle(&bg,0.f,0.f,w,h);if(groupsOnly){
-            studio_ui::label(g,L"自定义官能团",RectF(24,18,w-48,42),22,studio_ui::ink(),true);
+    void filterNavigation(bool selectFirst=false){
+        if(!hwnd||groupsOnly)return;
+        auto query=settings_visuals::trimWs(text(kNavSearch));
+        int order[]={0,1,2,3,kContext,5,kRecovery,kSkin,7,8};
+        const wchar_t* titles[]={L"绘图样式",L"AI 与 API",L"页面与排版",L"快捷键",L"AI 预设提示词",L"基团补齐",L"自定义官能团",L"语言",L"更新与关于",L"皮肤",L"自动保存",L"右键菜单"};
+        const wchar_t* subtitles[]={L"详细绘图参数与自定义模板",L"连接服务、选择模型，配置只需一次",L"调整当前文档的纸张尺寸和页面网格",L"熟悉的操作，让绘图保持流畅",L"编辑反应条件分行、上下标和紧凑排版偏好",L"搜索缩写，设置自动补齐与公式排版",L"从选中的完整结构保存可展开的官能团",L"界面语言",L"Microsoft Store · GitHub",L"选择预设，修改颜色后点击“保存设置”",L"为有未保存修改的文档保留恢复副本",L"选择画布右键菜单显示的命令"};
+        double dpi=GetDpiForWindow(hwnd)/96.;
+        auto px=[&](int n){return int(std::lround(n*dpi));};
+        int row=0,firstMatch=-1;
+        for(int i=0;i<10;++i){
+            int cat=order[i];
+            HWND btn=GetDlgItem(hwnd,810+cat);
+            if(!btn)continue;
+            bool match=query.empty();
+            if(!match){
+                auto t=studio_i18n::tr(titles[cat]);
+                auto s=studio_i18n::tr(subtitles[cat]);
+                match=FindStringOrdinal(FIND_FROMSTART,t.c_str(),-1,query.c_str(),-1,TRUE)>=0||
+                      FindStringOrdinal(FIND_FROMSTART,s.c_str(),-1,query.c_str(),-1,TRUE)>=0;
+            }
+            if(match){
+                if(firstMatch<0)firstMatch=cat;
+                MoveWindow(btn,px(10),px(82+row*36),px(kNavWidth-20),px(33),FALSE);
+                if(!IsWindowVisible(btn))ShowWindow(btn,SW_SHOWNA);
+                ++row;
+            }else{
+                if(IsWindowVisible(btn))ShowWindow(btn,SW_HIDE);
+            }
+        }
+        RECT navRect={0,px(78),px(kNavWidth),px(500)};
+        InvalidateRect(hwnd,&navRect,FALSE);
+        if(selectFirst&&firstMatch>=0&&firstMatch!=category)select(firstMatch);
+    }
+    void updateScrollBar(){
+        if(!hwnd||groupsOnly)return;
+        RECT r;GetClientRect(hwnd,&r);
+        double dpi=GetDpiForWindow(hwnd)/96.;
+        int viewH=std::max(1,int(r.bottom/dpi)-kFooterHeight);
+        int natH=naturalContentHeight(category);
+        maxScrollY=std::max(0,natH-viewH);
+        scrollY=std::max(0,std::min(scrollY,maxScrollY));
+        SCROLLINFO si={sizeof(si)};
+        si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;
+        si.nMin=0;
+        si.nMax=maxScrollY>0?natH:0;
+        si.nPage=maxScrollY>0?UINT(viewH):UINT(natH+1);
+        si.nPos=scrollY;
+        SetScrollInfo(hwnd,SB_VERT,&si,TRUE);
+    }
+    void layout(){
+        updateScrollBar();
+        RECT r;GetClientRect(hwnd,&r);double dpi=GetDpiForWindow(hwnd)/96.;auto px=[&](int n){return int(std::lround(n*dpi));};
+        int w=r.right,h=r.bottom;
+        int lw=int(std::lround(w/dpi)),lh=int(std::lround(h/dpi));
+        auto move=[&](int id,int a,int b,int c,int d){auto child=GetDlgItem(hwnd,id);if(!child)return;RECT old;GetWindowRect(child,&old);MapWindowPoints(0,hwnd,(POINT*)&old,2);if(old.left!=a||old.top!=b||old.right-old.left!=std::max(1,c)||old.bottom-old.top!=std::max(1,d))MoveWindow(child,a,b,std::max(1,c),std::max(1,d),FALSE);};
+        auto syncCombo=[&](int id,int targetDip=32){settings_visuals::syncComboHeight(GetDlgItem(hwnd,id),px(targetDip));};
+        if(groupsOnly){
+            int gx=28,gright=lw-28,gcontent=gright-gx;
+            int previewW=std::min(280,gcontent/2);
+            int listCardW=gcontent-previewW-14;
+            int listTop=266,listH=std::max(96,lh-kFooterHeight-listTop-56);
+            move(970,px(gx+18),px(108),px(gcontent-36),px(78));
+            move(971,px(gx+18),px(192),px(gcontent-36-148),px(32));
+            move(972,px(gright-18-138),px(192),px(138),px(32));
+            move(974,px(gx+18),px(listTop),px(listCardW-36),px(listH));
+            previewRect={px(gright-previewW),px(238),px(gright),px(listTop+listH+46)};
+            move(973,px(gx+18),px(listTop+listH+8),px(138),px(32));
+            move(802,px(gx),px(lh-36),px(gcontent-110),px(22));
+            move(801,px(gright-88),px(lh-41),px(88),px(30));
             return;
         }
-        SolidBrush nav(studio_ui::background());g.FillRectangle(&nav,0.f,0.f,178.f,h);
-        SolidBrush header(studio_ui::skinColors().soft);g.FillRectangle(&header,178.f,0.f,w-178.f,83.f);
-        Pen divider(studio_ui::skinColors().border,1.f);g.DrawLine(&divider,178.f,0.f,178.f,h);
-        g.DrawLine(&divider,178.f,83.f,w,83.f);
-        studio_ui::label(g,L"设置",RectF(26,20,146,36),18,studio_ui::ink(),true);studio_ui::label(g,L"MOLECULE STUDIO",RectF(26,55,145,20),9,studio_ui::muted());
-        const wchar_t* titles[]={L"绘图样式",L"AI 与 API",L"页面与排版",L"快捷键",L"AI 预设提示词",L"基团补齐",L"自定义官能团",L"语言",L"更新与关于",L"皮肤",L"自动保存",L"右键菜单"};const wchar_t* subtitles[]={L"详细绘图参数与自定义模板",L"连接服务、选择模型，配置只需一次",L"调整当前文档的纸张尺寸和页面网格",L"熟悉的操作，让绘图保持流畅",L"编辑反应条件分行、上下标和紧凑排版偏好",L"搜索缩写，设置自动补齐与公式排版",L"从选中的完整结构保存可展开的官能团",L"界面语言",L"Microsoft Store · GitHub",L"选择预设，修改颜色后点击“保存设置”",L"为有未保存修改的文档保留恢复副本",L"选择画布右键菜单显示的命令"};
-        studio_ui::label(g,titles[category],RectF(202,11,w-232,36),22,studio_ui::ink(),true);studio_ui::label(g,subtitles[category],RectF(202,48,w-232,24),12,studio_ui::muted());
-        auto label=[&](const wchar_t* text,int x,int y,int width=300){studio_ui::label(g,text,RectF(float(x),float(y),float(width),24),12,studio_ui::ink());};
-        if(category==0){label(L"预设模板 / 期刊样式",202,82,540);float half=(w-248)/2;label(L"原子标签字体 / 字号（pt）",202,168,int(half));label(L"普通文字字体 / 字号（pt）",int(202+half+16),168,int(half));float col=(w-264)/3;const wchar_t* labels[]={L"键长（pt）",L"线宽（pt）",L"粗键宽（pt）",L"链角（°）",L"键间距（键长 %）",L"标签留白（pt）",L"虚楔线间距（pt）"};for(int i=0;i<7;++i)label(labels[i],int(202+(i%3)*(col+16)),232+(i/3)*60,int(col));label(L"各项可独立修改；另存模板后可重复使用。已有结构坐标不缩放。",202,500,int(w-232));}
-        if(category==1){label(L"API 基础地址 · 兼容 Chat Completions",202,104,540);label(L"API Key",202,172);label(L"模型",202,278);}
-        if(category==kRecovery){label(L"保存间隔（分钟）",202,148);label(L"文件数量上限",202,210);label(L"空间上限（MB）",202,272);label(L"保留期限",202,338);label(L"自定义天数",402,338);}
-        if(category==kSkin){label(L"预设皮肤",202,104);label(L"强调色（HEX）",202,162);}
-        if(category==5){label(L"添加自定义缩写：输入 别名=标准写法，选中文字设置格式",202,h-264,620);}
-        if(category==2){label(L"纸张尺寸",202,114);label(L"方向",422,114);label(L"宽度（mm）",202,191);label(L"高度（mm）",406,191);label(L"横向张数",202,274);label(L"纵向张数",406,274);label(L"页面设置应用到当前文档，可按 Ctrl+Z 撤销。",202,390,540);studio_ui::label(g,L"勾选后，新建文档沿用这套纸张与张数；取消勾选则新建文档回到 A4。",RectF(202,414,620,24),12,studio_ui::muted());}
+        int sy=scrollY;
+        int x=kNavWidth+kContentInset,right=lw-kContentInset,content=std::max(320,right-x);
+        int footerTop=lh-kFooterHeight;
+
+        // Left navigation search + compact fixed rail
+        move(kNavSearch,px(10),px(44),px(kNavWidth-20),px(30));
+        filterNavigation(false);
+
+        // Category 0: Drawing style (two-row fonts, unit-aligned 3-col bonds, ~285-292 DIP live preview)
+        {
+            bool showPrev=content>=600;
+            int prevW=showPrev?std::min(292,std::max(240,content*40/100)):0;
+            int mainW=showPrev?(content-prevW-14):content;
+            int mx=x+18,mw=mainW-36;
+            if(showPrev)drawingPreviewRect={px(right-prevW),px(78-sy),px(right),px(468-sy)};
+            else drawingPreviewRect={};
+            bool compactTemplateNames=studio_i18n::current()<2;
+            int saveW=compactTemplateNames?106:128,delW=compactTemplateNames?74:98;
+            int delX=mx+mw-delW,saveX=delX-6-saveW;
+            move(916,px(mx),px(114-sy),px(std::max(96,saveX-6-mx)),px(240));syncCombo(916);
+            move(1006,px(saveX),px(114-sy),px(saveW),px(32));
+            move(1007,px(delX),px(114-sy),px(delW),px(32));
+            move(1010,px(mx),px(150-sy),px(mw),px(18));
+
+            int sizeW=78;
+            move(914,px(mx),px(231-sy),px(std::max(100,mw-sizeW-10)),px(220));syncCombo(914);
+            move(915,px(mx+mw-sizeW),px(231-sy),px(sizeW),px(32));
+            move(1008,px(mx),px(289-sy),px(std::max(100,mw-sizeW-10)),px(220));syncCombo(1008);
+            move(1009,px(mx+mw-sizeW),px(289-sy),px(sizeW),px(32));
+
+            int col=(mw-20)/3;
+            int ids[]={910,911,1003,1001,1002,1004,1005};
+            int rowY[]={387,442,497};
+            for(int i=0;i<7;++i)move(ids[i],px(mx+(i%3)*(col+10)),px(rowY[i/3]-sy),px(col),px(32));
+
+            move(912,px(mx),px(559-sy),px(mw-132),px(26));
+            move(913,px(mx+mw-124),px(557-sy),px(124),px(30));
+            move(917,px(mx),px(593-sy),px(mw),px(26));
+        }
+
+        // Category 1: AI & API
+        {
+            int mx=x+18,mw=content-36;
+            move(920,px(mx),px(134-sy),px(mw),px(32));
+            move(921,px(mx),px(192-sy),px(mw),px(32));
+            move(922,px(mx),px(229-sy),px(mw),px(24));
+
+            int btnW=106;
+            move(923,px(mx),px(324-sy),px(std::max(140,mw-btnW*2-16)),px(220));syncCombo(923);
+            move(924,px(mx+mw-btnW*2-8),px(324-sy),px(btnW),px(32));
+            move(925,px(mx+mw-btnW),px(324-sy),px(btnW),px(32));
+            move(926,px(mx+14),px(363-sy),px(std::max(80,mw-14)),px(22));
+
+            move(kPresetButton,px(mx),px(448-sy),px(136),px(32));
+            move(kEnter,px(mx+148),px(450-sy),px(std::max(120,mw-148)),px(28));
+            int skillW=210;
+            move(1197,px(mx),px(488-sy),px(std::max(160,mw-skillW-10)),px(32));
+            move(927,px(mx+mw-skillW),px(488-sy),px(skillW),px(32));
+        }
+
+        // Category 2: Page & layout (real-backed paper & orientation segments + proportional dimension preview)
+        {
+            bool showPrev=content>=580;
+            int prevW=showPrev?std::min(286,std::max(236,content*40/100)):0;
+            int mainW=showPrev?(content-prevW-14):content;
+            int mx=x+18,mw=mainW-36;
+            if(showPrev)pagePreviewRect={px(right-prevW),px(78-sy),px(right),px(468-sy)};
+            else pagePreviewRect={};
+            int leftW=(mw-12)*62/100;
+            int rightW=mw-12-leftW;
+            int segW=leftW/4;
+            for(int i=0;i<4;++i){
+                int sx=mx+i*segW;
+                int sw=(i==3)?(mx+leftW-sx):segW;
+                pagePaperChipRect[i]={px(sx),px(116-sy),px(sx+sw),px(146-sy)};
+            }
+            int oSegW=rightW/2;
+            for(int i=0;i<2;++i){
+                int sx=mx+leftW+12+i*oSegW;
+                int sw=(i==1)?(mx+mw-sx):oSegW;
+                pageOrientChipRect[i]={px(sx),px(116-sy),px(sx+sw),px(146-sy)};
+            }
+            move(940,px(mx),px(154-sy),px(leftW),px(230));syncCombo(940);
+            move(941,px(mx+leftW+12),px(154-sy),px(rightW),px(120));syncCombo(941);
+            int half=(mw-12)/2;
+            move(942,px(mx),px(213-sy),px(half),px(32));
+            move(943,px(mx+half+12),px(213-sy),px(half),px(32));
+
+            move(944,px(mx),px(329-sy),px(half),px(32));
+            move(945,px(mx+half+12),px(329-sy),px(half),px(32));
+            move(946,px(mx),px(371-sy),px(mw),px(28));
+        }
+
+        // Category 3: Keyboard shortcuts (table with keycaps)
+        {
+            int mx=x+18,mw=content-36;
+            int card2H=std::max(240,footerTop-174-16);
+            move(kShortcutSearch,px(mx),px(118-sy),px(std::max(140,mw-154)),px(32));
+            move(930,px(mx+mw-144),px(118-sy),px(144),px(32));
+            move(931,px(mx),px(214-sy),px(mw),px(std::max(120,card2H-78)));
+            move(932,px(mx),px(174+card2H-30-sy),px(mw),px(20));
+        }
+
+        // Category 4: AI Preset subpage
+        {
+            int mx=x+18,mw=content-36;
+            int cardH=std::max(280,footerTop-78-16);
+            move(952,px(mx),px(116-sy),px(mw),px(20));
+            move(950,px(mx),px(140-sy),px(mw),px(std::max(120,cardH-136)));
+            move(951,px(mx),px(78+cardH-66-sy),px(154),px(32));
+            move(953,px(mx),px(78+cardH-28-sy),px(mw),px(20));
+        }
+
+        // Category 5: Group completion
+        {
+            int mx=x+18,mw=content-36;
+            move(969,px(mx),px(116-sy),px(std::max(160,mw-164)),px(26));
+            move(988,px(mx+mw-154),px(114-sy),px(154),px(30));
+            move(966,px(mx),px(148-sy),px(mw),px(26));
+
+            int card3H=124;
+            int card3Y=std::max(380,footerTop-16-card3H);
+            int card2H=std::max(176,card3Y-12-190);
+            move(960,px(mx),px(234-sy),px(72),px(22));
+            move(968,px(mx+76),px(229-sy),px(std::max(120,mw-76-132)),px(32));
+            move(967,px(mx+mw-124),px(234-sy),px(124),px(22));
+            move(961,px(mx),px(269-sy),px(mw),px(std::max(84,card2H-92)));
+            if(auto list=GetDlgItem(hwnd,961)){
+                int check=px(26),origin=px(96),nameWidth=std::max(px(120),px(mw)-check-origin-px(30));
+                int widths[]={check,nameWidth,origin};
+                for(int i=0;i<3;++i)if(int(studio_i18n::sendMessage(list,LVM_GETCOLUMNWIDTH,i,0))!=widths[i])studio_i18n::sendMessage(list,LVM_SETCOLUMNWIDTH,i,widths[i]);
+            }
+
+            for(int i=0;i<3;++i)move(985+i,px(mx+i*74),px(card3Y+40-sy),px(68),px(28));
+            move(965,px(mx+mw-136),px(card3Y+39-sy),px(136),px(30));
+            move(962,px(mx),px(card3Y+76-sy),px(std::max(120,mw-222)),px(32));
+            if(auto edit=GetDlgItem(hwnd,962))RedrawWindow(edit,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_FRAME);
+            move(963,px(mx+mw-214),px(card3Y+76-sy),px(92),px(32));
+            move(964,px(mx+mw-116),px(card3Y+76-sy),px(116),px(32));
+        }
+
+        // Category 7: Language (unboxed 3-column cards directly on pale shell)
+        {
+            int langW=(content-24)/3;
+            for(int i=0;i<15;++i)move(kLang+i,px(x+(i%3)*(langW+12)),px(78+(i/3)*64-sy),px(langW),px(54));
+            move(981,px(x),px(402-sy),px(content),px(24));
+        }
+
+        // Category 8: About & update
+        {
+            int mx=x+18,mw=content-36;
+            move(kCurrentVersion,px(mx+91),px(137-sy),px(92),px(21));
+            move(983,px(mx+91),px(165-sy),px(std::max(100,mw-91)),px(30));
+            move(kCheckUpdates,px(mx+mw-118),px(128-sy),px(118),px(32));
+            move(kStorePage,px(mx),px(237-sy),px(mw),px(46));
+            move(984,px(mx),px(283-sy),px(mw),px(46));
+            move(kTutorialButton,px(mx),px(329-sy),px(mw),px(37));
+            move(kFeedback,px(mx),px(366-sy),px(mw),px(46));
+            move(kReleaseNotes,px(mx+mw-92),px(478-sy),px(92),px(29));
+        }
+
+        // Category 9: Skin
+        {
+            int mx=x+18,mw=content-36;
+            move(kSkinPreset,px(mx),px(134-sy),px(std::min(292,mw)),px(220));syncCombo(kSkinPreset);
+            move(kSkinHex,px(mx),px(190-sy),px(116),px(32));
+            move(kSkinChoose,px(mx+126),px(190-sy),px(108),px(32));
+            move(kSkinReset,px(mx+244),px(190-sy),px(118),px(32));
+            skinPreviewRect={px(x),px(246-sy),px(right),px(368-sy)};
+        }
+
+        // Category 10: Autosave / Recovery (with real-value interval chips)
+        {
+            int mx=x+18,mw=content-36;
+            move(kAuto,px(mx),px(114-sy),px(mw),px(26));
+            move(kMinutes,px(mx),px(166-sy),px(122),px(32));
+            int chipX=mx+134,chipAvail=std::max(120,mw-134);
+            int chipW=std::min(56,(chipAvail-24)/5);
+            for(int i=0;i<5;++i){
+                int cx=chipX+i*(chipW+6);
+                autosaveMinChipRect[i]={px(cx),px(167-sy),px(cx+chipW),px(197-sy)};
+            }
+            int half=(mw-16)/2;
+            move(kCount,px(mx),px(280-sy),px(half),px(32));
+            move(kMb,px(mx+half+16),px(280-sy),px(half),px(32));
+            move(kAge,px(mx),px(340-sy),px(half),px(240));syncCombo(kAge);
+            move(kDays,px(mx+half+16),px(340-sy),px(half),px(32));
+            int folderBtnW=186;
+            move(kFolder,px(mx+mw-folderBtnW),px(440-sy),px(folderBtnW),px(32));
+        }
+
+        // Category 11: Context menu (with responsive read-only draft preview)
+        {
+            bool showPrev=content>=600;
+            int prevW=showPrev?std::min(264,std::max(224,content*36/100)):0;
+            int mainW=showPrev?(content-prevW-14):content;
+            int cardH=std::max(260,footerTop-78-16);
+            if(showPrev)contextPreviewRect={px(right-prevW),px(78-sy),px(right),px(78+cardH-sy)};
+            else contextPreviewRect={};
+            move(kMenuList,px(x+14),px(120-sy),px(mainW-28),px(std::max(140,cardH-56)));
+            auto menuList=GetDlgItem(hwnd,kMenuList);
+            if(menuList){
+                int available=px(mainW-48);
+                int countWidth=px(64),modeWidth=px(138);
+                ListView_SetColumnWidth(menuList,0,std::max(px(140),available-countWidth-modeWidth));
+                ListView_SetColumnWidth(menuList,1,countWidth);
+                ListView_SetColumnWidth(menuList,2,modeWidth);
+            }
+        }
+
+        // Compact anchored footer (Close left of primary Save at far right)
+        int saveW=116,closeW=84;
+        move(802,px(x),px(lh-36),px(std::max(100,content-saveW-closeW-20)),px(20));
+        move(801,px(right-closeW-(aboutCloseOnly()?0:saveW+8)),px(lh-41),px(closeW),px(30));
+        move(800,px(right-saveW),px(lh-41),px(saveW),px(30));
+    }
+    void drawPage(HDC dc,RECT r){
+        float dpi=GetDpiForWindow(hwnd)/96.f;
+        Graphics g(dc);g.ScaleTransform(dpi,dpi);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        float w=r.right/dpi,h=r.bottom/dpi;
+        auto p=settings_visuals::currentPalette();
+
+        SolidBrush shell(p.shellBg);g.FillRectangle(&shell,0.f,0.f,w,h);
+        if(groupsOnly){
+            float fTop=h-float(kFooterHeight);
+            SolidBrush footer(p.footerBg);g.FillRectangle(&footer,0.f,fTop,w,float(kFooterHeight));
+            Pen div(p.divider,1.f);
+            g.DrawLine(&div,0.f,fTop,w,fTop);
+            studio_ui::label(g,L"自定义官能团",RectF(28.f,18.f,w-56.f,28.f),21.f,p.ink,true);
+            studio_ui::label(g,L"从选中的完整结构保存可展开的官能团",RectF(28.f,46.f,w-56.f,18.f),12.5f,p.muted);
+            float gw=w-56.f;
+            float previewW=std::min(280.f,gw*0.5f);
+            float listCardW=gw-previewW-14.f;
+            float listCardH=std::max(140.f,fTop-238.f-12.f);
+            settings_visuals::drawCard(g,RectF(28.f,74.f,gw,156.f),p,L"创建自定义官能团");
+            settings_visuals::drawCard(g,RectF(28.f,238.f,listCardW,listCardH),p,L"已保存官能团");
+            return;
+        }
+
+        // Compact fixed left navigation rail
+        float navW=float(kNavWidth);
+        SolidBrush nav(p.navBg);g.FillRectangle(&nav,0.f,0.f,navW,h);
+        studio_ui::label(g,L"设置",RectF(18.f,16.f,navW-36.f,26.f),15.5f,p.ink,true);
+
+        // Clipped scrollable content viewport (with integrated page header on pale cool gray shell)
+        float footerTop=h-float(kFooterHeight);
+        float x=navW+float(kContentInset),right=w-float(kContentInset),content=std::max(320.f,right-x);
+        float sy=float(scrollY);
+        auto clipState=g.Save();
+        g.SetClip(RectF(navW,0.f,w-navW,std::max(1.f,footerTop)));
+
+        const wchar_t* titles[]={L"绘图样式",L"AI 与 API",L"页面与排版",L"快捷键",L"AI 预设提示词",L"基团补齐",L"自定义官能团",L"语言",L"更新与关于",L"皮肤",L"自动保存",L"右键菜单"};
+        const wchar_t* subtitles[]={L"详细绘图参数与自定义模板",L"连接服务、选择模型，配置只需一次",L"调整当前文档的纸张尺寸和页面网格",L"熟悉的操作，让绘图保持流畅",L"编辑反应条件分行、上下标和紧凑排版偏好",L"搜索缩写，设置自动补齐与公式排版",L"从选中的完整结构保存可展开的官能团",L"界面语言",L"Microsoft Store · GitHub",L"选择预设，修改颜色后点击“保存设置”",L"为有未保存修改的文档保留恢复副本",L"选择画布右键菜单显示的命令"};
+        studio_ui::label(g,titles[category],RectF(x,18.f-sy,content,28.f),21.f,p.ink,true);
+        studio_ui::label(g,subtitles[category],RectF(x,47.f-sy,content,18.f),12.5f,p.muted);
+
+        if(category==0){
+            bool showPrev=content>=600.f;
+            float prevW=showPrev?std::min(292.f,std::max(240.f,content*0.40f)):0.f;
+            float mainW=showPrev?(content-prevW-14.f):content;
+            float mx=x+18.f,mw=mainW-36.f;
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,mainW,92.f),p,L"预设模板 / 期刊样式");
+            settings_visuals::drawCard(g,RectF(x,180.f-sy,mainW,146.f),p,L"字体与字号");
+            float sizeW=78.f;
+            settings_visuals::drawFieldLabel(g,L"原子标签字体",mx,212.f-sy,mw-sizeW-10.f,p);
+            settings_visuals::drawFieldLabel(g,L"字号",mx+mw-sizeW,212.f-sy,sizeW,p);
+            settings_visuals::drawFieldLabel(g,L"普通文字字体",mx,270.f-sy,mw-sizeW-10.f,p);
+            settings_visuals::drawFieldLabel(g,L"字号",mx+mw-sizeW,270.f-sy,sizeW,p);
+
+            settings_visuals::drawCard(g,RectF(x,336.f-sy,mainW,202.f),p,L"键与几何参数");
+            float col=(mw-20.f)/3.f;
+            const wchar_t* labels[]={L"键长",L"线宽",L"粗键宽",L"链角",L"键间距",L"标签留白",L"虚楔线间距"};
+            float rowLY[]={368.f,423.f,478.f};
+            for(int i=0;i<7;++i)settings_visuals::drawFieldLabel(g,labels[i],mx+(i%3)*(col+10.f),rowLY[i/3]-sy,col,p);
+            studio_ui::label(g,L"各项可独立修改；另存模板后可重复使用。已有结构坐标不缩放。",RectF(mx+col+10.f,497.f-sy,col*2.f+10.f,32.f),11.f,p.muted);
+
+            settings_visuals::drawCard(g,RectF(x,548.f-sy,mainW,82.f),p);
+        }
+        else if(category==1){
+            float mx=x+18.f,mw=content-36.f;
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,182.f),p,L"连接与凭据");
+            settings_visuals::drawFieldLabel(g,L"API 基础地址 · 兼容 Chat Completions",mx,115.f-sy,mw,p);
+            settings_visuals::drawFieldLabel(g,L"API Key",mx,173.f-sy,mw,p);
+            settings_visuals::drawCard(g,RectF(x,272.f-sy,content,124.f),p,L"模型与连接状态");
+            settings_visuals::drawFieldLabel(g,L"模型",mx,305.f-sy,mw,p);
+            settings_visuals::drawCard(g,RectF(x,408.f-sy,content,126.f),p,L"对话与集成");
+        }
+        else if(category==2){
+            bool showPrev=content>=580.f;
+            float prevW=showPrev?std::min(286.f,std::max(236.f,content*0.40f)):0.f;
+            float mainW=showPrev?(content-prevW-14.f):content;
+            float mx=x+18.f,mw=mainW-36.f;
+            float half=(mw-12.f)*0.5f;
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,mainW,184.f),p,L"纸张尺寸与方向");
+            settings_visuals::drawFieldLabel(g,L"宽度",mx,194.f-sy,half,p);
+            settings_visuals::drawFieldLabel(g,L"高度",mx+half+12.f,194.f-sy,half,p);
+
+            settings_visuals::drawCard(g,RectF(x,274.f-sy,mainW,194.f),p,L"页面网格与默认设置");
+            settings_visuals::drawFieldLabel(g,L"横向张数",mx,310.f-sy,half,p);
+            settings_visuals::drawFieldLabel(g,L"纵向张数",mx+half+12.f,310.f-sy,half,p);
+            studio_ui::label(g,L"页面设置应用到当前文档，可按 Ctrl+Z 撤销。",RectF(mx,406.f-sy,mw,20.f),11.5f,p.ink);
+            studio_ui::label(g,L"勾选后，新建文档沿用这套纸张与张数；取消勾选则新建文档回到 A4。",RectF(mx,428.f-sy,mw,20.f),11.f,p.muted);
+        }
+        else if(category==3){
+            float card2H=std::max(240.f,footerTop-174.f-16.f);
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,84.f),p,L"搜索与管理");
+            settings_visuals::drawCard(g,RectF(x,174.f-sy,content,card2H),p,L"快捷键清单");
+        }
+        else if(category==4){
+            float cardH=std::max(280.f,footerTop-78.f-16.f);
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,cardH),p,L"AI 预设提示词");
+        }
+        else if(category==5){
+            float card3H=124.f;
+            float card3Y=std::max(380.f,footerTop-16.f-card3H);
+            float card2H=std::max(176.f,card3Y-12.f-190.f);
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,100.f),p,L"自动补齐行为");
+            settings_visuals::drawCard(g,RectF(x,190.f-sy,content,card2H),p,L"缩写清单");
+            settings_visuals::drawCard(g,RectF(x,card3Y-sy,content,card3H),p,L"自定义缩写与格式");
+        }
+        else if(category==7){
+            // Unboxed 3-column language cards sit directly on the pale cool gray shell.
+        }
+        else if(category==8){
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,128.f),p);
+            studio_ui::label(g,L"Molecule Studio",RectF(x+109.f,100.f-sy,content-255.f,34.f),22.f,p.ink,true,false,true);
+            if(content>=475.f)
+                settings_visuals::drawPill(g,RectF(x+203.f,138.f-sy,105.f,20.f),L"Microsoft Store",
+                                           p.badgeBg,p.badgeBorder,p.strong,10.f,false,true);
+            settings_visuals::drawCard(g,RectF(x,218.f-sy,content,203.f),p);
+            studio_ui::label(g,L"链接",RectF(x+18.f,222.f-sy,content-36.f,15.f),12.f,p.ink,true);
+            settings_visuals::drawCard(g,RectF(x,433.f-sy,content,86.f),p,L"更新日志");
+            auto version=text(kCurrentVersion);
+            auto notes=version==L"1.1.9.0"?version+L" · "+studio_i18n::tr(L"右键菜单自定义、结构命名与教程入口"):
+                studio_i18n::tr(L"查看历次发布的更新内容");
+            studio_ui::label(g,notes,RectF(x+18.f,478.f-sy,content-143.f,29.f),11.5f,p.ink,false,false,true);
+            studio_ui::label(g,L"© Molecule Studio",RectF(x,531.f-sy,content,22.f),10.5f,p.muted,false,false,true);
+        }
+        else if(category==kSkin){
+            float mx=x+18.f,mw=content-36.f;
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,156.f),p,L"主题预设与强调色");
+            settings_visuals::drawFieldLabel(g,L"预设皮肤",mx,115.f-sy,mw,p);
+            settings_visuals::drawFieldLabel(g,L"强调色（HEX）",mx,171.f-sy,mw,p);
+        }
+        else if(category==kRecovery){
+            float mx=x+18.f,mw=content-36.f;
+            float half=(mw-16.f)*0.5f;
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,content,136.f),p,L"自动保存开关与频率");
+            settings_visuals::drawFieldLabel(g,L"保存间隔（分钟）",mx,146.f-sy,mw,p);
+            settings_visuals::drawCard(g,RectF(x,226.f-sy,content,162.f),p,L"存储上限与保留期限");
+            settings_visuals::drawFieldLabel(g,L"文件数量上限",mx,261.f-sy,half,p);
+            settings_visuals::drawFieldLabel(g,L"空间上限",mx+half+16.f,261.f-sy,half,p);
+            settings_visuals::drawFieldLabel(g,L"保留期限",mx,321.f-sy,half,p);
+            settings_visuals::drawFieldLabel(g,L"自定义天数",mx+half+16.f,321.f-sy,half,p);
+            settings_visuals::drawCard(g,RectF(x,400.f-sy,content,90.f),p,L"恢复目录");
+            RectF pathWell(mx,440.f-sy,std::max(60.f,mw-198.f),32.f);
+            GraphicsPath pp;studio_ui::roundPath(pp,pathWell,6.f);
+            SolidBrush pfill(p.soft);g.FillPath(&pfill,&pp);
+            Pen ppen(p.hairline,1.f);g.DrawPath(&ppen,&pp);
+            studio_ui::label(g,recovery::folder(),RectF(pathWell.X+10.f,pathWell.Y,std::max(20.f,pathWell.Width-20.f),pathWell.Height),11.f,p.muted,false,false,true);
+        }
+        else if(category==kContext){
+            bool showPrev=content>=600.f;
+            float prevW=showPrev?std::min(264.f,std::max(224.f,content*0.36f)):0.f;
+            float mainW=showPrev?(content-prevW-14.f):content;
+            float cardH=std::max(260.f,footerTop-78.f-16.f);
+            settings_visuals::drawCard(g,RectF(x,78.f-sy,mainW,cardH),p,L"分类与命令");
+        }
+        g.Restore(clipState);
+
+        // Compact anchored footer bar + quiet structural dividers
+        SolidBrush footer(p.footerBg);g.FillRectangle(&footer,navW,footerTop,w-navW,float(kFooterHeight));
+        Pen divider(p.divider,1.f);
+        g.DrawLine(&divider,navW,0.f,navW,h);
+        g.DrawLine(&divider,navW,footerTop,w,footerTop);
+    }
+    void drawDynamicOverlays(HDC dc,RECT r){
+        float dpi=GetDpiForWindow(hwnd)/96.f;
+        auto p=settings_visuals::currentPalette();
+        if(groupsOnly){drawGroupPreview(dc);return;}
+
+        int saved=SaveDC(dc);
+        IntersectClipRect(dc,int(std::lround(kNavWidth*dpi)),0,r.right,std::max(0,int(r.bottom)-int(std::lround(kFooterHeight*dpi))));
+        if(category==0&&!IsRectEmpty(&drawingPreviewRect)){
+            DrawingSettings draft=*drawing;
+            try{draft=drawingDraft();}catch(...){}
+            drawingPreview.draw(dc,drawingPreviewRect,dpi,draft,p);
+        }else if(category==1){
+            // Real connection status dot beside status label 926
+            Graphics g(dc);g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);
+            float x=float(kNavWidth+kContentInset)+18.f,sy=float(scrollY);
+            auto st=ai?W(ai->apiStatus):std::wstring();
+            bool ok=st.find(L"成功")!=std::wstring::npos||st.find(L"已获取")!=std::wstring::npos||st.find(L"OK")!=std::wstring::npos;
+            bool err=st.find(L"失败")!=std::wstring::npos||st.find(L"错误")!=std::wstring::npos||st.find(L"无效")!=std::wstring::npos;
+            Color dot=ok?p.okInk:err?p.warnInk:p.muted;
+            SolidBrush db(dot);g.FillEllipse(&db,x+2.f,370.f-sy,7.f,7.f);
+        }else if(category==2){
+            // Interactive real-backed Paper Size & Orientation segment bars
+            {
+                Graphics g(dc);g.ScaleTransform(dpi,dpi);
+                g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+                int selPaper=int(studio_i18n::sendDlgItemMessage(hwnd,940,CB_GETCURSEL,0,0));
+                int selOrient=int(studio_i18n::sendDlgItemMessage(hwnd,941,CB_GETCURSEL,0,0));
+                auto drawSegGroup=[&](const RECT* rects,int count,const wchar_t* const* labels,const int* mapIdx,int activeVal,bool literal){
+                    if(count<=0||IsRectEmpty(&rects[0]))return;
+                    RectF track(rects[0].left/dpi,rects[0].top/dpi,(rects[count-1].right-rects[0].left)/dpi,(rects[0].bottom-rects[0].top)/dpi);
+                    studio_ui::round(g,track,7.f,Color(255,238,241,246));
+                    for(int i=0;i<count;++i){
+                        RectF seg(rects[i].left/dpi+2.f,rects[i].top/dpi+2.f,(rects[i].right-rects[i].left)/dpi-4.f,(rects[i].bottom-rects[i].top)/dpi-4.f);
+                        bool active=(mapIdx[i]==activeVal);
+                        if(active){
+                            studio_ui::round(g,seg,5.f,Color::White);
+                            GraphicsPath sp;studio_ui::roundPath(sp,seg,5.f);Pen sb(p.cardBorder,0.9f);g.DrawPath(&sb,&sp);
+                        }
+                        studio_ui::label(g,labels[i],seg,11.5f,active?p.strong:p.muted,active,true,literal);
+                    }
+                };
+                const int paperIdx[]={0,2,4,6};
+                std::wstring customTr=studio_i18n::tr(L"自定义");
+                const wchar_t* paperResolved[]={L"A4",L"A5",L"Letter",customTr.c_str()};
+                drawSegGroup(pagePaperChipRect,4,paperResolved,paperIdx,selPaper,true);
+
+                std::wstring portTr=studio_i18n::tr(L"纵向"),landTr=studio_i18n::tr(L"横向");
+                const wchar_t* orientResolved[]={portTr.c_str(),landTr.c_str()};
+                const int orientIdx[]={0,1};
+                drawSegGroup(pageOrientChipRect,2,orientResolved,orientIdx,selOrient,true);
+            }
+            if(!IsRectEmpty(&pagePreviewRect)){
+                double wMm=page.width*25.4/72.0,hMm=page.height*25.4/72.0,across=page.across,down=page.down;
+                DrawingSettings::parse(text(942).c_str(),25.4,5080,&wMm);
+                DrawingSettings::parse(text(943).c_str(),25.4,5080,&hMm);
+                DrawingSettings::parse(text(944).c_str(),1,pagedefaults::maxSheetsPerAxis,&across);
+                DrawingSettings::parse(text(945).c_str(),1,pagedefaults::maxSheetsPerAxis,&down);
+                bool isDefault=IsDlgButtonChecked(hwnd,946)==BST_CHECKED;
+                settings_visuals::drawPageGridPreview(dc,pagePreviewRect,dpi,wMm,hMm,int(across),int(down),isDefault,p);
+            }
+        }else if(category==8){
+            const int size=int(std::lround(74.f*dpi));
+            // Use the same executable icon resource as the desktop shortcut.
+            HICON icon=static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(1),
+                                                    IMAGE_ICON,size,size,0));
+            if(icon){
+                const int x=int(std::lround((kNavWidth+kContentInset+18)*dpi));
+                const int y=int(std::lround((104-scrollY)*dpi));
+                DrawIconEx(dc,x,y,icon,size,size,0,nullptr,DI_NORMAL);
+                DestroyIcon(icon);
+            }
+        }else if(category==kRecovery){
+            // Real-value interval quick chips beside kMinutes
+            Graphics g(dc);g.ScaleTransform(dpi,dpi);
+            g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            int curMin=_wtoi(text(kMinutes).c_str());
+            static const int presets[5]={1,5,10,15,30};
+            for(int i=0;i<5;++i){
+                if(IsRectEmpty(&autosaveMinChipRect[i]))continue;
+                RectF cr(autosaveMinChipRect[i].left/dpi,autosaveMinChipRect[i].top/dpi,
+                         (autosaveMinChipRect[i].right-autosaveMinChipRect[i].left)/dpi,
+                         (autosaveMinChipRect[i].bottom-autosaveMinChipRect[i].top)/dpi);
+                bool active=(curMin==presets[i]);
+                GraphicsPath cp;studio_ui::roundPath(cp,cr,6.f);
+                SolidBrush cf(active?p.selected:p.soft);g.FillPath(&cf,&cp);
+                Pen cb(active?p.accent:p.cardBorder,active?1.2f:1.f);g.DrawPath(&cb,&cp);
+                std::wstring lbl=std::to_wstring(presets[i])+L"m";
+                studio_ui::label(g,lbl,cr,11.5f,active?p.strong:p.muted,active,true,true);
+            }
+        }else if(category==kContext&&!IsRectEmpty(&contextPreviewRect)){
+            settings_visuals::drawContextMenuPreview(dc,contextPreviewRect,dpi,menuDraft,popupFoldDraft,p);
+        }else if(category==kSkin){
+            drawSkinPreview(dc);
+        }
+        RestoreDC(dc,saved);
     }
     void paint(){
         PAINTSTRUCT ps;HDC dc=BeginPaint(hwnd,&ps);RECT r;GetClientRect(hwnd,&r);
         if(category<0||category>=kCategories||r.right<=0||r.bottom<=0){EndPaint(hwnd,&ps);return;}
         UINT dpi=GetDpiForWindow(hwnd);
-        if(paintWidth!=r.right||paintHeight!=r.bottom||paintLanguage!=studio_i18n::current()||paintDpi!=dpi||paintSkin!=studio_ui::skinRevision()){clearPaintCache();paintWidth=r.right;paintHeight=r.bottom;paintLanguage=studio_i18n::current();paintDpi=dpi;paintSkin=studio_ui::skinRevision();}
-        if(paintCacheDisabled){drawPage(dc,r);drawGroupPreview(dc);drawSkinPreview(dc);EndPaint(hwnd,&ps);return;}
+        if(paintWidth!=r.right||paintHeight!=r.bottom||paintLanguage!=studio_i18n::current()||paintDpi!=dpi||paintSkin!=studio_ui::skinRevision()||paintScrollY!=scrollY){
+            if(paintSkin!=studio_ui::skinRevision()&&shellBrush){DeleteObject(shellBrush);shellBrush=nullptr;}
+            clearPaintCache();paintWidth=r.right;paintHeight=r.bottom;paintLanguage=studio_i18n::current();paintDpi=dpi;paintSkin=studio_ui::skinRevision();paintScrollY=scrollY;
+        }
+        if(paintCacheDisabled){drawPage(dc,r);drawDynamicOverlays(dc,r);EndPaint(hwnd,&ps);return;}
         HDC memory=CreateCompatibleDC(dc);
         if(memory){bool fresh=!pagePaint[category];if(fresh)pagePaint[category]=CreateCompatibleBitmap(dc,r.right,r.bottom);
             if(pagePaint[category]){auto previous=SelectObject(memory,pagePaint[category]);if(fresh)drawPage(memory,r);BitBlt(dc,0,0,r.right,r.bottom,memory,0,0,SRCCOPY);SelectObject(memory,previous);}
             else drawPage(dc,r);DeleteDC(memory);
         }else drawPage(dc,r);
-        drawGroupPreview(dc);drawSkinPreview(dc);EndPaint(hwnd,&ps);
+        drawDynamicOverlays(dc,r);EndPaint(hwnd,&ps);
     }
     static LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){auto self=(StudioSettingsWindow*)GetWindowLongPtrW(h,GWLP_USERDATA);if(m==WM_NCCREATE){self=(StudioSettingsWindow*)((CREATESTRUCTW*)l)->lpCreateParams;self->hwnd=h;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)self);}if(!self)return DefWindowProcW(h,m,w,l);
-        switch(m){case WM_SIZE:self->layout();RedrawWindow(h,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)l;UINT dpi=GetDpiForWindow(h);p->ptMinTrackSize={MulDiv(740,dpi,96),MulDiv(660,dpi,96)};return 0;}
+        switch(m){case WM_SIZE:self->layout();RedrawWindow(h,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);return 0;case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)l;UINT dpi=GetDpiForWindow(h);p->ptMinTrackSize={MulDiv(740,dpi,96),MulDiv(620,dpi,96)};return 0;}
+        case WM_VSCROLL:{
+            if(self->maxScrollY<=0)return 0;
+            int next=self->scrollY;
+            switch(LOWORD(w)){
+                case SB_LINEUP:next-=28;break;
+                case SB_LINEDOWN:next+=28;break;
+                case SB_PAGEUP:next-=160;break;
+                case SB_PAGEDOWN:next+=160;break;
+                case SB_TOP:next=0;break;
+                case SB_BOTTOM:next=self->maxScrollY;break;
+                case SB_THUMBTRACK:case SB_THUMBPOSITION:{
+                    SCROLLINFO si={sizeof(si),SIF_TRACKPOS};
+                    if(GetScrollInfo(h,SB_VERT,&si))next=si.nTrackPos;
+                    break;
+                }
+            }
+            next=std::max(0,std::min(self->maxScrollY,next));
+            if(next!=self->scrollY){self->scrollY=next;self->layout();RedrawWindow(h,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);}
+            return 0;
+        }
+        case WM_MOUSEWHEEL:{
+            if(self->maxScrollY<=0)return 0;
+            int delta=GET_WHEEL_DELTA_WPARAM(w);
+            int next=std::max(0,std::min(self->maxScrollY,self->scrollY-(delta/WHEEL_DELTA)*42));
+            if(next!=self->scrollY){self->scrollY=next;self->layout();RedrawWindow(h,0,0,RDW_INVALIDATE|RDW_ALLCHILDREN);}
+            return 0;
+        }
+        case WM_LBUTTONDOWN:{
+            POINT pt={GET_X_LPARAM(l),GET_Y_LPARAM(l)};
+            if(self->category==2){
+                static const int paperIdx[4]={0,2,4,6};
+                for(int i=0;i<4;++i)if(PtInRect(&self->pagePaperChipRect[i],pt)){
+                    studio_i18n::sendDlgItemMessage(h,940,CB_SETCURSEL,paperIdx[i],0);
+                    SendMessageW(h,WM_COMMAND,MAKEWPARAM(940,CBN_SELCHANGE),LPARAM(GetDlgItem(h,940)));
+                    InvalidateRect(h,nullptr,FALSE);
+                    return 0;
+                }
+                for(int i=0;i<2;++i)if(PtInRect(&self->pageOrientChipRect[i],pt)){
+                    studio_i18n::sendDlgItemMessage(h,941,CB_SETCURSEL,i,0);
+                    SendMessageW(h,WM_COMMAND,MAKEWPARAM(941,CBN_SELCHANGE),LPARAM(GetDlgItem(h,941)));
+                    InvalidateRect(h,nullptr,FALSE);
+                    return 0;
+                }
+            }else if(self->category==kRecovery){
+                static const int presets[5]={1,5,10,15,30};
+                for(int i=0;i<5;++i)if(PtInRect(&self->autosaveMinChipRect[i],pt)){
+                    self->set(kMinutes,std::to_wstring(presets[i]));
+                    SendMessageW(h,WM_COMMAND,MAKEWPARAM(kMinutes,EN_CHANGE),LPARAM(GetDlgItem(h,kMinutes)));
+                    InvalidateRect(h,nullptr,FALSE);
+                    return 0;
+                }
+            }
+            return DefWindowProcW(h,m,w,l);
+        }
         case WM_DPICHANGED:{auto r=(RECT*)l;SetWindowPos(h,0,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER);self->updateFont();self->layout();return 0;}
         case WM_NOTIFY:{auto navInfo=reinterpret_cast<NMHDR*>(l);
             if(navInfo&&navInfo->idFrom==kMenuList&&navInfo->code==NM_CUSTOMDRAW)
@@ -860,10 +1524,40 @@ struct StudioSettingsWindow {
                 if(d->nmcd.dwDrawStage==(CDDS_ITEMPREPAINT|CDDS_SUBITEM)&&d->iSubItem==1&&d->nmcd.dwItemSpec<self->completionNames.size()){
                     auto name=self->completionNames[d->nmcd.dwItemSpec];auto pieces=chemcompletion::segments(name,true);if(pieces.empty())pieces.push_back({name,0});
                     RECT r={};ListView_GetSubItemRect(header->hwndFrom,int(d->nmcd.dwItemSpec),1,LVIR_BOUNDS,&r);
-                    bool selected=ListView_GetItemState(header->hwndFrom,int(d->nmcd.dwItemSpec),LVIS_SELECTED)!=0;FillRect(d->nmcd.hdc,&r,GetSysColorBrush(selected?COLOR_HIGHLIGHT:COLOR_WINDOW));
-                    int saved=SaveDC(d->nmcd.hdc);IntersectClipRect(d->nmcd.hdc,r.left,r.top,r.right,r.bottom);SetBkMode(d->nmcd.hdc,TRANSPARENT);SetTextColor(d->nmcd.hdc,GetSysColor(selected?COLOR_HIGHLIGHTTEXT:COLOR_WINDOWTEXT));
+                    bool selected=ListView_GetItemState(header->hwndFrom,int(d->nmcd.dwItemSpec),LVIS_SELECTED)!=0;
+                    if(settings_visuals::isHighContrast()){
+                        FillRect(d->nmcd.hdc,&r,GetSysColorBrush(selected?COLOR_HIGHLIGHT:COLOR_WINDOW));
+                        SetTextColor(d->nmcd.hdc,GetSysColor(selected?COLOR_HIGHLIGHTTEXT:COLOR_WINDOWTEXT));
+                    }else{
+                        auto p=settings_visuals::currentPalette();
+                        auto fillCol=selected?RGB(p.selected.GetR(),p.selected.GetG(),p.selected.GetB()):RGB(255,255,255);
+                        HBRUSH bgBrush=CreateSolidBrush(fillCol);
+                        if(bgBrush){FillRect(d->nmcd.hdc,&r,bgBrush);DeleteObject(bgBrush);}
+                        SetTextColor(d->nmcd.hdc,RGB(p.ink.GetR(),p.ink.GetG(),p.ink.GetB()));
+                    }
+                    int saved=SaveDC(d->nmcd.hdc);IntersectClipRect(d->nmcd.hdc,r.left,r.top,r.right,r.bottom);SetBkMode(d->nmcd.hdc,TRANSPARENT);
                     LOGFONTW base={};GetObjectW(self->font,sizeof(base),&base);auto italic=chemitalic::maskUtf8(name);auto custom=chemcompletion::savedFormat(name);int x=r.left+4;size_t at=0;
                     for(auto piece:pieces)for(size_t k=0;k<piece.text.size();){size_t bytes=(unsigned char)piece.text[k]<128?1:((unsigned char)piece.text[k]<224?2:3);auto ch=W(piece.text.substr(k,bytes));bool isItalic=custom.size()==name.size()&&at<custom.size()?((custom[at]-'0')&4)!=0:at<italic.size()&&italic[at];auto font=self->completionFont(base,isItalic,piece.script!=0);auto old=SelectObject(d->nmcd.hdc,font);SIZE size={};GetTextExtentPoint32W(d->nmcd.hdc,ch.c_str(),int(ch.size()),&size);int y=r.top+(r.bottom-r.top-abs(base.lfHeight))/2+(piece.script<0?abs(base.lfHeight)/3:piece.script>0?-abs(base.lfHeight)/5:0);TextOutW(d->nmcd.hdc,x,y,ch.c_str(),int(ch.size()));x+=size.cx;SelectObject(d->nmcd.hdc,old);at+=bytes;k+=bytes;}
+                    RestoreDC(d->nmcd.hdc,saved);return CDRF_SKIPDEFAULT;
+                }
+                if(d->nmcd.dwDrawStage==(CDDS_ITEMPREPAINT|CDDS_SUBITEM)&&d->iSubItem==2&&d->nmcd.dwItemSpec<self->completionRows.size()&&!settings_visuals::isHighContrast()){
+                    RECT r={};ListView_GetSubItemRect(header->hwndFrom,int(d->nmcd.dwItemSpec),2,LVIR_BOUNDS,&r);
+                    bool selected=ListView_GetItemState(header->hwndFrom,int(d->nmcd.dwItemSpec),LVIS_SELECTED)!=0;
+                    auto p=settings_visuals::currentPalette();
+                    const auto& hit=self->completionRows[d->nmcd.dwItemSpec];
+                    auto label=studio_i18n::tr(hit.reference?L"待定结构":hit.formula?L"公式排版":hit.entry.custom?L"自定义":L"内置");
+                    float dpi=GetDpiForWindow(header->hwndFrom)/96.f;
+                    int saved=SaveDC(d->nmcd.hdc);
+                    {
+                        Graphics g(d->nmcd.hdc);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+                        SolidBrush bg(selected?p.selected:p.cardBg);g.FillRectangle(&bg,Rect(r.left,r.top,r.right-r.left,r.bottom-r.top));
+                        g.ScaleTransform(dpi,dpi);
+                        float lx=r.left/dpi+4.f,ly=r.top/dpi+2.f,lw=std::max(10.f,(r.right-r.left)/dpi-8.f),lh=std::max(12.f,(r.bottom-r.top)/dpi-4.f);
+                        Color pillBg=hit.entry.custom?p.badgeBg:hit.formula?Color(255,243,240,255):p.soft;
+                        Color pillBd=hit.entry.custom?p.badgeBorder:hit.formula?Color(255,216,208,248):p.cardBorder;
+                        Color pillFg=hit.entry.custom?p.strong:hit.formula?Color(255,96,74,178):p.muted;
+                        settings_visuals::drawPill(g,RectF(lx,ly,lw,lh),label,pillBg,pillBd,pillFg,10.f,hit.entry.custom,true);
+                    }
                     RestoreDC(d->nmcd.hdc,saved);return CDRF_SKIPDEFAULT;
                 }
             }
@@ -881,7 +1575,10 @@ struct StudioSettingsWindow {
                 return 0;
             }
             return DefWindowProcW(h,m,w,l);}
-        case WM_COMMAND:{int id=LOWORD(w),event=HIWORD(w);if(id>=810&&id<810+kCategories){self->select(id-810);return 0;}if(id==kFolder){auto dir=recovery::folder();if(apppaths::createDirectoryTree(dir))ShellExecuteW(h,L"open",dir.c_str(),nullptr,nullptr,SW_SHOW);return 0;}if(id==kEnter)return 0;if(id==kAge&&event==CBN_SELCHANGE)EnableWindow(GetDlgItem(h,kDays),SendDlgItemMessageW(h,kAge,CB_GETCURSEL,0,0)==5);if(id==800){self->save();return 0;}if(id==801||id==IDCANCEL){ShowWindow(h,SW_HIDE);return 0;}
+        case WM_COMMAND:{int id=LOWORD(w),event=HIWORD(w);
+            if(l&&(event==CBN_SETFOCUS||event==CBN_KILLFOCUS||event==CBN_DROPDOWN||event==CBN_CLOSEUP)){InvalidateRect(reinterpret_cast<HWND>(l),nullptr,FALSE);}
+            if(id==kNavSearch&&event==EN_CHANGE){self->filterNavigation(false);return 0;}
+            if(id>=810&&id<810+kCategories){self->select(id-810);return 0;}if(id==kFolder){auto dir=recovery::folder();if(apppaths::createDirectoryTree(dir))ShellExecuteW(h,L"open",dir.c_str(),nullptr,nullptr,SW_SHOW);return 0;}if(id==kEnter){if(!self->loading){self->recoveryDirty=true;self->updateFooterState();}return 0;}if(id==kAge&&event==CBN_SELCHANGE){EnableWindow(GetDlgItem(h,kDays),SendDlgItemMessageW(h,kAge,CB_GETCURSEL,0,0)==5);if(!self->loading){self->recoveryDirty=true;self->updateFooterState();}}if(id==800){self->save();return 0;}if(id==801||id==IDCANCEL){ShowWindow(h,SW_HIDE);return 0;}
             if(id==kSkinPreset&&event==CBN_SELCHANGE&&!self->loading){
                 int next=int(studio_i18n::sendDlgItemMessage(h,kSkinPreset,CB_GETCURSEL,0,0));
                 auto& draft=self->skinDraft;
@@ -894,31 +1591,43 @@ struct StudioSettingsWindow {
                 draft.selected=size_t(next);
                 self->showSkinColor();
                 self->skinDirty=true;
+                self->updateFooterState();
                 self->invalidateSkinPreview();
                 return 0;
             }
             if(id==kSkinHex&&event==EN_CHANGE&&!self->loading){
                 self->skinDirty=true;
+                self->updateFooterState();
                 self->invalidateSkinPreview();
                 return 0;
             }
             if(id==kSkinReset&&event==BN_CLICKED){
                 self->set(kSkinHex,skinHex(studio_ui::skinPresets()[self->skinDraft.selected].color));
                 self->skinDirty=true;
+                self->updateFooterState();
                 self->invalidateSkinPreview();
                 return 0;
             }
             if(id==kSkinChoose&&event==BN_CLICKED){
-                static COLORREF custom[16]={};
-                CHOOSECOLORW picker={};
-                picker.lStructSize=sizeof(picker);
-                picker.hwndOwner=h;
-                picker.rgbResult=self->skinDraft.colors[self->skinDraft.selected];
-                self->readSkinColor(picker.rgbResult);
-                picker.lpCustColors=custom;
-                picker.Flags=CC_FULLOPEN|CC_RGBINIT;
-                if(studio_i18n::chooseColor(&picker)){
-                    self->set(kSkinHex,skinHex(picker.rgbResult));
+                COLORREF current=self->skinDraft.colors[self->skinDraft.selected];
+                self->readSkinColor(current);
+                studio_ui::ColorPickerOptions opts;
+                opts.owner=h;
+                opts.title=L"强调色";
+                opts.initialColor=studio_ui::colorRefToRgba(current);
+                opts.showReset=true;
+                opts.resetLabel=L"恢复该预设默认色";
+                if(HWND btn=GetDlgItem(h,kSkinChoose)){
+                    GetWindowRect(btn,&opts.anchorRect);
+                    opts.hasAnchorRect=true;
+                }
+                auto res=studio_ui::pickColor(opts);
+                if(res.action==studio_ui::ColorPickerAction::ColorSelected){
+                    self->set(kSkinHex,skinHex(studio_ui::rgbaToColorRef(res.color)));
+                    self->skinDirty=true;
+                    self->invalidateSkinPreview();
+                }else if(res.action==studio_ui::ColorPickerAction::Reset){
+                    self->set(kSkinHex,skinHex(studio_ui::skinPresets()[self->skinDraft.selected].color));
                     self->skinDirty=true;
                     self->invalidateSkinPreview();
                 }
@@ -943,37 +1652,68 @@ struct StudioSettingsWindow {
                 return 0;}
             if(id==988&&event==BN_CLICKED){groupchoice::choose(h,"mes",true);return 0;}
             if(id==965&&event==BN_CLICKED){chemcompletion::resetEntries();self->fillCompletion();self->set(802,L"已恢复补齐默认值；自定义官能团结构库保留");return 0;}
-            if(id==969&&event==BN_CLICKED){bool on=IsDlgButtonChecked(h,969)==BST_CHECKED;CheckDlgButton(h,917,on?BST_CHECKED:BST_UNCHECKED);self->completionDirty=true;return 0;}
-            if(id==966&&event==BN_CLICKED){self->formulaDirty=true;return 0;}
-            if(id==951){self->set(950,W(AiWindow::defaultPreset()));self->dirty[4]=true;self->set(802,L"已恢复默认预设，点击保存设置后生效。");return 0;}
-            if(id==913){DrawingSettings d=*self->drawing;d.acsDefaults();self->drawingFields(d);studio_i18n::sendDlgItemMessage(h,916,CB_SETCURSEL,0,0);self->set(1010,journalStyles().front().source);EnableWindow(GetDlgItem(h,1007),FALSE);self->dirty[0]=true;return 0;}
+            if(id==969&&event==BN_CLICKED){bool on=IsDlgButtonChecked(h,969)==BST_CHECKED;CheckDlgButton(h,917,on?BST_CHECKED:BST_UNCHECKED);self->completionDirty=true;self->updateFooterState();return 0;}
+            if(id==966&&event==BN_CLICKED){self->formulaDirty=true;self->updateFooterState();return 0;}
+            if(id==951){self->set(950,W(AiWindow::defaultPreset()));self->dirty[4]=true;self->updateFooterState();self->set(802,L"已恢复默认预设，点击保存设置后生效。");return 0;}
+            if(id==913){DrawingSettings d=*self->drawing;d.acsDefaults();self->drawingFields(d);studio_i18n::sendDlgItemMessage(h,916,CB_SETCURSEL,0,0);self->set(1010,journalStyles().front().source);EnableWindow(GetDlgItem(h,1007),FALSE);self->dirty[0]=true;self->updateFooterState();self->invalidateActivePreview();return 0;}
             if(id==930){if(self->editShortcuts)self->editShortcuts();self->filterShortcuts();return 0;}
             if(id==924||id==925){if(self->syncAPI()){self->ai->start(true,id==924);self->waiting=true;self->poll();}return 0;}
             if(id==1197&&event==BN_CLICKED){self->set(802,copyMcpInstructions(h)?L"已复制 MCP 接入提示词":L"剪贴板忙，请重试");return 0;}
             if(id==927&&event==BN_CLICKED){self->exportSkillNow();return 0;}
             if(id==kPresetButton){self->select(4);return 0;}if(id==kShortcutSearch&&event==EN_CHANGE){self->filterShortcuts();return 0;}
             if(id==kTutorialButton&&event==BN_CLICKED){if(self->openIllustratedTutorial)self->openIllustratedTutorial();return 0;}
-            if((id==984||id==kStorePage)&&event==BN_CLICKED){
-                const auto url=id==kStorePage?storeUrl():L"https://github.com/chaobada10086/MoleculeStudio";
-                bool opened=self->openProjectLink?self->openProjectLink(url):INT_PTR(ShellExecuteW(h,L"open",url,nullptr,nullptr,SW_SHOWNORMAL))>32;
-                if(!opened)self->set(802,url);
-                return 0;
+            if(event==BN_CLICKED){
+                if(const auto url=aboutLink(id)){
+                    auto open=[&](const wchar_t* target){return self->openProjectLink?self->openProjectLink(target):
+                        INT_PTR(ShellExecuteW(h,L"open",target,nullptr,nullptr,SW_SHOWNORMAL))>32;};
+                    if(!open(url)&&!(id==kCheckUpdates&&open(storeUrl())))self->set(802,url);
+                    return 0;
+                }
             }
             if(id==1006&&event==BN_CLICKED){try{auto d=self->drawingDraft();std::wstring name=L"我的绘图模板";if(!self->silent&&!DrawingStyleNameDialog::show(h,name))return 0;bool exists=false;for(const auto& row:self->drawing->templates())exists|=_wcsicmp(row.preset.c_str(),name.c_str())==0;if(exists&&!self->silent&&studio_i18n::messageBox(h,L"同名自定义模板已存在，替换它的参数？",L"保存模板",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;if(!self->storeDrawingTemplate(name,d))throw std::runtime_error("无法保存模板，请检查名称或文件权限。");self->fillDrawingStyles();self->customStyles=self->drawing->templates();auto combo=GetDlgItem(h,916);::SendMessageW(combo,CB_RESETCONTENT,0,0);for(const auto& x:journalStyles())::SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)x.name);for(const auto& x:self->customStyles)::SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)x.preset.c_str());::SendMessageW(combo,CB_SETCURSEL,::SendMessageW(combo,CB_FINDSTRINGEXACT,WPARAM(-1),(LPARAM)name.c_str()),0);self->dirty[0]=true;self->set(1010,L"自定义模板 · 所有参数均可独立修改");self->set(802,L"模板已另存；点击“保存设置”应用当前参数。");EnableWindow(GetDlgItem(h,1007),TRUE);}catch(const std::exception& e){self->set(802,W(e.what()));}return 0;}
             if(id==1007&&event==BN_CLICKED){if(!self->silent&&studio_i18n::messageBox(h,L"删除选中的自定义模板？",L"删除模板",MB_YESNO|MB_ICONQUESTION)!=IDYES)return 0;if(self->eraseDrawingTemplate(self->text(916))){self->fillDrawingStyles();::SendDlgItemMessageW(h,916,CB_SETCURSEL,0,0);self->chooseDrawingStyle(0);self->set(802,L"自定义模板已删除，内置模板保留。");}return 0;}
             if(self->loading)return 0;
-            if(id==917&&event==BN_CLICKED){self->completionDirty=true;if(GetDlgItem(h,969))CheckDlgButton(h,969,IsDlgButtonChecked(h,917));return 0;}
-            int g=group(id);if(g>=0&&g<5&&(event==EN_CHANGE||event==CBN_EDITCHANGE||event==CBN_SELCHANGE||event==BN_CLICKED))self->dirty[g]=true;
+            if(id==917&&event==BN_CLICKED){self->completionDirty=true;if(GetDlgItem(h,969))CheckDlgButton(h,969,IsDlgButtonChecked(h,917));self->updateFooterState();return 0;}
+            if((id==kAuto&&event==BN_CLICKED)||((id==kMinutes||id==kCount||id==kMb||id==kDays)&&event==EN_CHANGE)){self->recoveryDirty=true;self->updateFooterState();if(id==kMinutes)InvalidateRect(h,nullptr,FALSE);}
+            int g=group(id);if(g>=0&&g<5&&(event==EN_CHANGE||event==CBN_EDITCHANGE||event==CBN_SELCHANGE||event==BN_CLICKED)){self->dirty[g]=true;self->updateFooterState();if(g==0||g==2)self->invalidateActivePreview();}
             if(id==916&&event==CBN_SELCHANGE){self->chooseDrawingStyle(int(::SendDlgItemMessageW(h,916,CB_GETCURSEL,0,0)));return 0;}
-            if(group(id)==0&&(event==EN_CHANGE||event==CBN_EDITCHANGE||((id==914||id==1008)&&event==CBN_SELCHANGE))&&id!=916){::SendDlgItemMessageW(h,916,CB_SETCURSEL,WPARAM(-1),0);self->set(1010,L"自定义参数 · 点击“另存为模板”保存为可复用模板");}
+            if(group(id)==0&&(event==EN_CHANGE||event==CBN_EDITCHANGE||((id==914||id==1008)&&event==CBN_SELCHANGE))&&id!=916){::SendDlgItemMessageW(h,916,CB_SETCURSEL,WPARAM(-1),0);self->set(1010,L"自定义参数 · 点击“另存为模板”保存为可复用模板");self->invalidateActivePreview();}
 
             if((id==940||id==941)&&event==CBN_SELCHANGE){int index=int(studio_i18n::sendDlgItemMessage(h,940,CB_GETCURSEL,0,0)),orientation=int(studio_i18n::sendDlgItemMessage(h,941,CB_GETCURSEL,0,0));double sizes[][2]={{210,297},{297,420},{148,210},{176,250},{215.9,279.4},{215.9,355.6}};
-                if(index>=0&&index<6){self->set(942,number(sizes[index][orientation?1:0]));self->set(943,number(sizes[index][orientation?0:1]));}else{double width,height;if(DrawingSettings::parse(self->text(942).c_str(),25.4,5080,&width)&&DrawingSettings::parse(self->text(943).c_str(),25.4,5080,&height)&&(orientation==1)!=(width>height)){self->set(942,number(height));self->set(943,number(width));}}}
+                if(index>=0&&index<6){self->set(942,number(sizes[index][orientation?1:0]));self->set(943,number(sizes[index][orientation?0:1]));}else{double width,height;if(DrawingSettings::parse(self->text(942).c_str(),25.4,5080,&width)&&DrawingSettings::parse(self->text(943).c_str(),25.4,5080,&height)&&(orientation==1)!=(width>height)){self->set(942,number(height));self->set(943,number(width));}}self->invalidateActivePreview();InvalidateRect(h,nullptr,FALSE);}
             return 0;}
         case WM_TIMER:if(w==2){KillTimer(h,2);self->fillCompletion();}else self->poll();return 0;case WM_CLOSE:KillTimer(h,2);ShowWindow(h,SW_HIDE);return 0;case WM_DESTROY:for(auto& page:self->pageControls)page.clear();KillTimer(h,1);KillTimer(h,2);self->hwnd=0;return 0;
         case WM_ERASEBKGND:return 1;case WM_PAINT:self->paint();return 0;
         case WM_DRAWITEM:{auto item=(DRAWITEMSTRUCT*)l;return self->paintButton(item);}
-        case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:SetBkColor((HDC)w,RGB(255,255,255));SetTextColor((HDC)w,RGB(105,121,133));return (LRESULT)GetStockObject(WHITE_BRUSH);
+        case WM_CTLCOLOREDIT:{
+            if(settings_visuals::isHighContrast())return DefWindowProcW(h,m,w,l);
+            auto p=settings_visuals::currentPalette();
+            SetBkColor((HDC)w,RGB(255,255,255));
+            SetTextColor((HDC)w,RGB(p.ink.GetR(),p.ink.GetG(),p.ink.GetB()));
+            return (LRESULT)GetStockObject(WHITE_BRUSH);
+        }
+        case WM_CTLCOLORSTATIC:case WM_CTLCOLORBTN:{
+            if(settings_visuals::isHighContrast())return DefWindowProcW(h,m,w,l);
+            auto p=settings_visuals::currentPalette();
+            HWND ctl=reinterpret_cast<HWND>(l);
+            int ctlId=GetDlgCtrlID(ctl);
+            wchar_t cls[32]={};if(ctl)GetClassNameW(ctl,cls,32);
+            if(_wcsicmp(cls,L"Edit")==0){
+                if(!self->readOnlyInputBrush)self->readOnlyInputBrush=CreateSolidBrush(RGB(p.inputReadOnlyBg.GetR(),p.inputReadOnlyBg.GetG(),p.inputReadOnlyBg.GetB()));
+                SetBkColor((HDC)w,RGB(p.inputReadOnlyBg.GetR(),p.inputReadOnlyBg.GetG(),p.inputReadOnlyBg.GetB()));
+                SetTextColor((HDC)w,IsWindowEnabled(ctl)?RGB(p.ink.GetR(),p.ink.GetG(),p.ink.GetB()):RGB(p.muted.GetR(),p.muted.GetG(),p.muted.GetB()));
+                return (LRESULT)(self->readOnlyInputBrush?self->readOnlyInputBrush:GetStockObject(WHITE_BRUSH));
+            }
+            if(ctlId==981){
+                if(!self->shellBrush)self->shellBrush=CreateSolidBrush(RGB(p.shellBg.GetR(),p.shellBg.GetG(),p.shellBg.GetB()));
+                SetBkColor((HDC)w,RGB(p.shellBg.GetR(),p.shellBg.GetG(),p.shellBg.GetB()));
+                SetTextColor((HDC)w,RGB(p.muted.GetR(),p.muted.GetG(),p.muted.GetB()));
+                return (LRESULT)(self->shellBrush?self->shellBrush:GetStockObject(WHITE_BRUSH));
+            }
+            SetBkColor((HDC)w,RGB(255,255,255));
+            SetTextColor((HDC)w,ctlId==kCurrentVersion?RGB(p.ink.GetR(),p.ink.GetG(),p.ink.GetB()):RGB(p.muted.GetR(),p.muted.GetG(),p.muted.GetB()));
+            return (LRESULT)GetStockObject(WHITE_BRUSH);
+        }
         }return DefWindowProcW(h,m,w,l);
     }
     void updateFont(){
@@ -991,12 +1731,12 @@ struct StudioSettingsWindow {
     }
     void show(HWND parent,int initial=0,bool showGroups=false){owner=parent;groupsOnly=showGroups;if(!IsWindow(hwnd)){
         WNDCLASSW wc={};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(0);wc.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(1));wc.lpszClassName=L"MoleculeStudioSettings";RegisterClassW(&wc);RECT r;GetWindowRect(parent,&r);UINT dpi=GetDpiForWindow(parent);
-        MONITORINFO mi={};mi.cbSize=sizeof(mi);GetMonitorInfoW(MonitorFromWindow(parent,MONITOR_DEFAULTTONEAREST),&mi);int width=std::min(MulDiv(820,dpi,96),int(mi.rcWork.right-mi.rcWork.left)-20),height=std::min(MulDiv(680,dpi,96),int(mi.rcWork.bottom-mi.rcWork.top)-20);
-        studio_i18n::createWindowEx(WS_EX_CONTROLPARENT,L"MoleculeStudioSettings",groupsOnly?L"自定义官能团":L"Molecule Studio · 设置",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-width)/2,mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-height)/2,width,height,parent,nullptr,wc.hInstance,this);
-        auto child=[&](const wchar_t* cls,const wchar_t* title,int id,DWORD style=0){auto control=studio_i18n::createWindowEx(0,cls,title,WS_CHILD|style,0,0,1,1,hwnd,(HMENU)(INT_PTR)id,wc.hInstance,nullptr);if(control&&_wcsicmp(cls,L"BUTTON")==0&&(style&BS_TYPEMASK)==BS_AUTOCHECKBOX)SetWindowSubclass(control,checkboxPaint,0x424,0);int page=group(id);if(control&&page>=0)pageControls[page].push_back(control);if(id==914||id==1008||id==916||id==923||id==961||id==974||id==980)studio_i18n::protect(control);if(title&&*title&&wcscmp(cls,L"EDIT")!=0&&wcscmp(cls,L"COMBOBOX")!=0)captions[id]=title;return control;};
-        auto button=[&](const wchar_t* title,int id){auto c=child(L"BUTTON",title,id,WS_TABSTOP|BS_OWNERDRAW);SetWindowSubclass(c,buttonSurface,0x423,reinterpret_cast<DWORD_PTR>(this));return c;};auto edit=[&](const wchar_t* title,int id,DWORD style=0){return child(L"EDIT",title,id,WS_TABSTOP|WS_BORDER|((style&ES_MULTILINE)?0:ES_AUTOHSCROLL)|style);};
+        MONITORINFO mi={};mi.cbSize=sizeof(mi);GetMonitorInfoW(MonitorFromWindow(parent,MONITOR_DEFAULTTONEAREST),&mi);int width=std::min(MulDiv(groupsOnly?820:960,dpi,96),int(mi.rcWork.right-mi.rcWork.left)-20),height=std::min(MulDiv(groupsOnly?640:700,dpi,96),int(mi.rcWork.bottom-mi.rcWork.top)-20);
+        studio_i18n::createWindowEx(WS_EX_CONTROLPARENT,L"MoleculeStudioSettings",groupsOnly?L"自定义官能团":L"Molecule Studio · 设置",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN|(groupsOnly?0:WS_VSCROLL),mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-width)/2,mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-height)/2,width,height,parent,nullptr,wc.hInstance,this);
+        auto child=[&](const wchar_t* cls,const wchar_t* title,int id,DWORD style=0){auto control=studio_i18n::createWindowEx(0,cls,title,WS_CHILD|style,0,0,1,1,hwnd,(HMENU)(INT_PTR)id,wc.hInstance,nullptr);if(control&&_wcsicmp(cls,L"BUTTON")==0&&(style&BS_TYPEMASK)==BS_AUTOCHECKBOX)SetWindowSubclass(control,checkboxPaint,0x424,0);if(control&&_wcsicmp(cls,L"COMBOBOX")==0)settings_visuals::styleRoundedCombo(control);int page=group(id);if(control&&page>=0)pageControls[page].push_back(control);if(id==914||id==1008||id==916||id==923||id==961||id==974||id==980)studio_i18n::protect(control);if(title&&*title&&wcscmp(cls,L"EDIT")!=0&&wcscmp(cls,L"COMBOBOX")!=0)captions[id]=title;return control;};
+        auto button=[&](const wchar_t* title,int id){auto c=child(L"BUTTON",title,id,WS_TABSTOP|BS_OWNERDRAW);SetWindowSubclass(c,buttonSurface,0x423,reinterpret_cast<DWORD_PTR>(this));return c;};auto edit=[&](const wchar_t* title,int id,DWORD style=0){bool multi=(style&ES_MULTILINE)!=0;auto c=child(L"EDIT",title,id,WS_TABSTOP|(multi?0:ES_AUTOHSCROLL)|style);settings_visuals::styleRoundedFrame(c,!multi);if(multi)::SendMessageW(c,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(8,8));return c;};
         if(groupsOnly){
-            child(L"STATIC",L"1  画出完整官能团，用一根单键连接末端 R 原子。\n2  框选整组结构（包括 R），在此输入缩写并保存。\n示例：Ns = 邻硝基苯磺酰基，R 连接硫原子。\nR 是外部连接占位，保存后不会作为真实原子展开。",970);edit(L"",971);studio_i18n::sendDlgItemMessage(hwnd,971,EM_SETLIMITTEXT,24,0);studio_i18n::sendDlgItemMessage(hwnd,971,EM_SETCUEBANNER,TRUE,(LPARAM)L"缩写名称，例如 Ns");button(L"保存画布选区",972);button(L"删除所选定义",973);child(L"LISTBOX",L"",974,WS_TABSTOP|WS_BORDER|WS_VSCROLL|LBS_NOTIFY);
+            child(L"STATIC",L"1  画出完整官能团，用一根单键连接末端 R 原子。\n2  框选整组结构（包括 R），在此输入缩写并保存。\n示例：Ns = 邻硝基苯磺酰基，R 连接硫原子。\nR 是外部连接占位，保存后不会作为真实原子展开。",970);edit(L"",971);studio_i18n::sendDlgItemMessage(hwnd,971,EM_SETLIMITTEXT,24,0);studio_i18n::sendDlgItemMessage(hwnd,971,EM_SETCUEBANNER,TRUE,(LPARAM)L"缩写名称，例如 Ns");button(L"保存画布选区",972);button(L"删除所选定义",973);auto groupList=child(L"LISTBOX",L"",974,WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY);settings_visuals::styleRoundedFrame(groupList,false);
             button(L"关闭",801);
             child(L"STATIC",L"",802);
             for(int id:{801,802,970,971,972,973,974})ShowWindow(GetDlgItem(hwnd,id),SW_SHOWNA);
@@ -1004,24 +1744,31 @@ struct StudioSettingsWindow {
             updateFont();
         }else{
         navTips=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_ALWAYSTIP|TTS_NOPREFIX,0,0,0,0,hwnd,nullptr,wc.hInstance,nullptr);
+        auto navSearch=edit(L"",kNavSearch);settings_visuals::setInputOnNavBg(navSearch);ShowWindow(navSearch,SW_SHOW);
+        studio_i18n::sendDlgItemMessage(hwnd,kNavSearch,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索设置…");
         const wchar_t* categories[]={L"绘图样式",L"AI 与 API",L"页面与排版",L"快捷键",L"AI 预设",L"基团补齐",L"自定义官能团",L"语言",L"更新与关于",L"皮肤",L"自动保存",L"右键菜单"};for(int i=0;i<kCategories;i++){if(i==kGroups||i==4)continue;auto nav=button(categories[i],810+i);ShowWindow(nav,SW_SHOW);
             TOOLINFOW tip={sizeof(TOOLINFOW)};tip.hwnd=hwnd;tip.uId=UINT_PTR(nav);tip.uFlags=TTF_SUBCLASS|TTF_IDISHWND;tip.lpszText=LPSTR_TEXTCALLBACKW;
             SendMessageW(navTips,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));}
         edit(L"",950,ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL);studio_i18n::sendDlgItemMessage(hwnd,950,EM_SETLIMITTEXT,6000,0);button(L"恢复默认预设",951);child(L"STATIC",L"预设提示词",952);child(L"STATIC",L"试剂与当量在上，溶剂温度时间在下；保存后从下一次发送起生效。",953);
         child(L"COMBOBOX",L"",916,WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL);for(auto& style:journalStyles())studio_i18n::sendDlgItemMessage(hwnd,916,CB_ADDSTRING,0,(LPARAM)style.name);child(L"COMBOBOX",L"",914,WS_TABSTOP|CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_VSCROLL);studio_i18n::sendDlgItemMessage(hwnd,914,CB_LIMITTEXT,120,0);for(auto name:{L"Arial",L"Helvetica",L"Times New Roman",L"Calibri",L"Courier New",L"Microsoft YaHei",L"Symbol"})studio_i18n::sendDlgItemMessage(hwnd,914,CB_ADDSTRING,0,(LPARAM)name);edit(L"10",915);edit(L"14.40",910);edit(L"0.60",911);edit(L"120",1001);edit(L"18",1002);edit(L"2",1003);edit(L"1.6",1004);edit(L"2.5",1005);button(L"另存为模板…",1006);button(L"删除模板",1007);child(L"STATIC",L"",1010);child(L"COMBOBOX",L"",1008,WS_TABSTOP|CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_VSCROLL);studio_i18n::sendDlgItemMessage(hwnd,1008,CB_LIMITTEXT,120,0);for(auto name:{L"Arial",L"Helvetica",L"Times New Roman",L"Calibri",L"Courier New"})::SendDlgItemMessageW(hwnd,1008,CB_ADDSTRING,0,(LPARAM)name);edit(L"10",1009);child(L"BUTTON",L"同时应用到当前文档的默认格式",912,WS_TABSTOP|BS_AUTOCHECKBOX);button(L"恢复默认值",913);
+        for(int uid:{910,911,915,1003,1004,1005,1009})settings_visuals::setInputUnit(GetDlgItem(hwnd,uid),L"pt");
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,1001),L"°");
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,1002),L"%");
         child(L"BUTTON",L"自动补齐基团大小写和连字符（如 tbu → t-Bu）",917,WS_TABSTOP|BS_AUTOCHECKBOX);
         child(L"BUTTON",L"启用基团自动补齐（按下面的清单识别官能团缩写）",969,WS_TABSTOP|BS_AUTOCHECKBOX);
         child(L"BUTTON",L"公式排版：原子数下标、同位素与电荷上标，支持自由基（SO4 → SO₄²⁻）",966,WS_TABSTOP|BS_AUTOCHECKBOX);
         button(L"歧义官能团选择…",988);child(L"STATIC",L"缩写清单",960);
-        {auto list=child(WC_LISTVIEWW,L"",961,WS_BORDER|LVS_REPORT|LVS_OWNERDATA|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_TABSTOP);
+        {auto list=child(WC_LISTVIEWW,L"",961,LVS_REPORT|LVS_OWNERDATA|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_TABSTOP);
+         settings_visuals::styleRoundedFrame(list,false);
          studio_i18n::sendMessage(list,LVM_SETEXTENDEDLISTVIEWSTYLE,0,LPARAM(LVS_EX_FULLROWSELECT|LVS_EX_CHECKBOXES|LVS_EX_DOUBLEBUFFER));
          ListView_SetCallbackMask(list,LVIS_STATEIMAGEMASK);SetWindowSubclass(list,completionInput,1,reinterpret_cast<DWORD_PTR>(this));
          const wchar_t* headers[]={L"",L"缩写",L"来源"};const int widths[]={28,300,60};
          for(int i=0;i<3;i++){LVCOLUMNW column={};column.mask=LVCF_TEXT|LVCF_WIDTH;column.cx=widths[i];column.pszText=const_cast<wchar_t*>(headers[i]);studio_i18n::sendMessage(list,LVM_INSERTCOLUMNW,UINT(i),(LPARAM)&column);}}
         edit(L"",968);studio_i18n::sendDlgItemMessage(hwnd,968,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索缩写、别名或公式（如 SO4）…");
-        LoadLibraryW(L"Msftedit.dll");auto completionEdit=child(L"RICHEDIT50W",L"",962,WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL|ES_NOHIDESEL);
+        LoadLibraryW(L"Msftedit.dll");auto completionEdit=child(L"RICHEDIT50W",L"",962,WS_TABSTOP|ES_AUTOHSCROLL|ES_NOHIDESEL);
+        settings_visuals::styleRoundedFrame(completionEdit,false);
         ::SendMessageW(completionEdit,EM_SETBKGNDCOLOR,0,RGB(255,255,255));
-        ::SendMessageW(completionEdit,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(6,6));
+        ::SendMessageW(completionEdit,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(8,8));
         button(L"上标",985);button(L"下标",986);button(L"斜体",987);studio_i18n::sendDlgItemMessage(hwnd,962,EM_SETLIMITTEXT,120,0);
         button(L"添加",963);button(L"删除选中",964);button(L"恢复默认",965);child(L"STATIC",L"",967);
         edit(L"https://api.deepseek.com",920);edit(L"",921,ES_PASSWORD);studio_i18n::sendDlgItemMessage(hwnd,921,EM_SETLIMITTEXT,512,0);child(L"BUTTON",L"在这台电脑记住密钥（Windows 加密保存）",922,WS_TABSTOP|BS_AUTOCHECKBOX);
@@ -1029,14 +1776,14 @@ struct StudioSettingsWindow {
         button(L"预设提示词",kPresetButton);button(L"另存 AI 绘图 Skill…",927);button(L"复制 MCP 接入提示词，粘贴到自己的 AI",1197);
         {
             const auto version=executableVersion();
-            const auto label=version.empty()?std::wstring(L"Molecule Studio"):L"Molecule Studio "+version;
-            child(L"STATIC",label.c_str(),kCurrentVersion,SS_NOPREFIX);
+            child(L"STATIC",version.c_str(),kCurrentVersion,SS_NOPREFIX);
         }
         child(L"STATIC",L"商店版本由 Microsoft Store 自动更新，无需手动下载安装包。",983);
         button(L"github.com/chaobada10086/MoleculeStudio",984);
         edit(L"",kShortcutSearch);
         {
             auto list=child(WC_LISTVIEWW,L"",kMenuList,WS_TABSTOP|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|LVS_NOSORTHEADER);
+            settings_visuals::styleRoundedFrame(list,false);
             SetWindowSubclass(list,menuListProc,kMenuList,reinterpret_cast<DWORD_PTR>(this));
             ListView_SetExtendedListViewStyle(list,LVS_EX_CHECKBOXES|LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER);
             const wchar_t* columns[]={L"分类与命令",L"已启用",L"右键菜单样式"};
@@ -1047,16 +1794,24 @@ struct StudioSettingsWindow {
         }
         button(L"Microsoft Store   ·   apps.microsoft.com/detail/9nc68npqh23x",kStorePage);
         button(L"打开简易图文教程",kTutorialButton);
-        button(L"编辑快捷键…",930);edit(L"",931,ES_MULTILINE|ES_READONLY|WS_VSCROLL);child(L"STATIC",L"支持修改、清除与恢复 默认快捷键。",932);
+        button(L"商店更新",kCheckUpdates);
+        button(L"反馈问题",kFeedback);
+        button(L"查看全部",kReleaseNotes);
+        button(L"编辑快捷键…",930);auto shortcutList=edit(L"",931,ES_MULTILINE|ES_READONLY|WS_VSCROLL);settings_visuals::styleShortcutTable(shortcutList);child(L"STATIC",L"支持修改、清除与恢复 默认快捷键。",932);
         child(L"COMBOBOX",L"",940,WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL);for(auto name:{L"A4",L"A3",L"A5",L"B5 (ISO)",L"US Letter",L"US Legal",L"自定义"})studio_i18n::sendDlgItemMessage(hwnd,940,CB_ADDSTRING,0,(LPARAM)name);
         child(L"COMBOBOX",L"",941,WS_TABSTOP|CBS_DROPDOWNLIST);for(auto name:{L"纵向",L"横向"})studio_i18n::sendDlgItemMessage(hwnd,941,CB_ADDSTRING,0,(LPARAM)name);
         edit(L"210",942);edit(L"297",943);edit(L"1",944);edit(L"1",945);
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,942),L"mm");
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,943),L"mm");
         child(L"BUTTON",L"同时设为新建文档的默认页面（宽高与张数）",946,WS_TABSTOP|BS_AUTOCHECKBOX);
         button(L"保存设置",800);button(L"关闭",801);child(L"STATIC",L"",802);for(int id:{800,801,802})ShowWindow(GetDlgItem(hwnd,id),SW_SHOW);
         for(int i=0;i<15;++i){auto lang=button(studio_i18n::name(i),kLang+i);studio_i18n::protect(lang);::SetWindowTextW(lang,studio_i18n::name(i));captions.erase(kLang+i);}child(L"STATIC",L"选择语言后立即生效并自动保存。",981);
         child(L"BUTTON",L"启用自动保存",kAuto,WS_TABSTOP|BS_AUTOCHECKBOX);
         child(L"BUTTON",L"Enter 发送，Ctrl+Enter 换行（取消勾选可对调）",kEnter,WS_TABSTOP|BS_AUTOCHECKBOX);
         for(int id:{kMinutes,kCount,kMb,kDays})edit(L"",id,ES_NUMBER);
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,kMinutes),L"min");
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,kMb),L"MB");
+        settings_visuals::setInputUnit(GetDlgItem(hwnd,kDays),L"d");
         child(L"COMBOBOX",L"",kAge,WS_TABSTOP|CBS_DROPDOWNLIST);
         for(auto name:{L"无限制",L"一年",L"一个月（30天）",L"一星期",L"一天",L"自定义"})studio_i18n::sendDlgItemMessage(hwnd,kAge,CB_ADDSTRING,0,(LPARAM)name);
         button(L"打开自动保存文件夹",kFolder);

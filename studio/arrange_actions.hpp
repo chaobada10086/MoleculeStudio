@@ -1,6 +1,7 @@
 #ifndef STUDIO_ARRANGE_ACTIONS_HPP
 #define STUDIO_ARRANGE_ACTIONS_HPP
 #include "engine/name_link.hpp"
+#include "geometry_transform.hpp"
 // Alignment, distribution, grouping and ungrouping, all through one entry
 // point so the ribbon, the keyboard shortcuts and the menus cannot drift apart.
 //
@@ -81,13 +82,15 @@ bool App::arrangeAction(const std::string& op,int arg){
     }
     if(op=="align"){
         if(refs.size()<2){status=refs.size()==1?"对齐需要至少两个独立对象":"请先选择要排列的对象";invalidate();return true;}
+        if(s.scene.size()==0)s.refresh();
         auto report=std::make_shared<selection::TransformReport>();
         Error e=s.submit(Command("对齐",kInvalidateGeometry,[this,refs,arg,report](CommandContext& c){
             StudioTextBounds metrics(s.glyphs);
             selection::AlignOptions options;
             options.textBounds=&metrics;
-            selection::alignObjects(c.document,refs,selection::AlignMode(arg),options,&*report);
-            return CommandResult::success();
+            const render::Scene* scene=c.document.id()==s.doc.id()?&s.scene:0;
+            Error result=studio_geom::alignVisualObjects(c.document,refs,selection::AlignMode(arg),scene,options,&*report);
+            return result.ok()?CommandResult::success():CommandResult::fail(result.code,result.message);
         }),"对齐");
         if(e.ok()){
             if(report->objectsConsidered<2)status="所选对象属于同一结构，已作为整体处理";
@@ -98,12 +101,15 @@ bool App::arrangeAction(const std::string& op,int arg){
     }
     if(op=="distribute"){
         if(refs.size()<3){status="分布需要至少三个独立对象";invalidate();return true;}
+        if(s.scene.size()==0)s.refresh();
         auto report=std::make_shared<selection::DistributeReport>();
         Error e=s.submit(Command("分布",kInvalidateGeometry,[this,refs,arg,report](CommandContext& c){
             StudioTextBounds metrics(s.glyphs);
             selection::DistributeOptions options;
             options.textBounds=&metrics;
-            *report=selection::distributeObjects(c.document,refs,selection::DistributeMode(arg),options);
+            const render::Scene* scene=c.document.id()==s.doc.id()?&s.scene:0;
+            Error result=studio_geom::distributeVisualObjects(c.document,refs,selection::DistributeMode(arg),scene,options,&*report);
+            if(!result.ok())return CommandResult::fail(result.code,result.message);
             if(!report->applied)return CommandResult::fail(ErrorCode::Unsupported,report->why);
             return CommandResult::success();
         }),"分布");

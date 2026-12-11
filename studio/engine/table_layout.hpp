@@ -3,6 +3,7 @@
 namespace r62 { namespace graphics {
 struct TableSegment {core::Vec2 a,b;double width;bool dashed;};
 inline std::string tableStyle(const core::Document& doc,core::ObjectId id){auto value=doc.extensions(core::ObjectRef(core::ObjectKind::Table,id)).findValue("studio.table.style");return value?*value:"grid";}
+inline bool tableHeaderRow(const core::Document& doc,core::ObjectId id){const auto& ext=doc.extensions(core::ObjectRef(core::ObjectKind::Table,id));if(auto value=ext.findValue("studio.table.headerRow"))return *value!="0"&&*value!="false";return tableStyle(doc,id)=="three"||ext.findValue("studio.chargeTable")!=nullptr;}
 inline bool coveredCell(const TableGrid& g,uint32_t r,uint32_t c){for(const auto& m:g.merged)if(r>=m.row&&r<m.row+m.rowSpan&&c>=m.column&&c<m.column+m.columnSpan)return r!=m.row||c!=m.column;return false;}
 inline std::vector<TableSegment> tableSegments(const core::Document& doc,core::ObjectId id,const TableData& data){
     const auto& g=data.grid;std::vector<TableSegment> lines;auto style=tableStyle(doc,id);double width=g.borderWidth>0?g.borderWidth:.6;

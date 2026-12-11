@@ -1,5 +1,6 @@
 #ifndef STUDIO_SELECTION_TRANSFORM_HPP
 #define STUDIO_SELECTION_TRANSFORM_HPP
+#include "geometry_transform.hpp"
 // The selection frame of a single caption is its text box: a fixed wrap width
 // set on the object wins over the ink extents, so a short caption still shows
 // the whole box and its two width handles stay where the user put them.
@@ -191,7 +192,15 @@ bool App::beginSelectionTransform(Vec2 pixel,uint32_t modifiers){
     }
     auto points=selectionHandlePoints();transformHandle=hit;transformBox=Box(points[0],points[7]);
     const int opposite[]={7,6,5,4,3,2,1,0};
-    transformPivot=hit==8?(transformBox.min+transformBox.max)*.5:points[opposite[hit]];
+    Box rawBox=studioio::selectionBounds(s);
+    {Box textBox;if(textWrapBox(&textBox)){rawBox.min.x=textBox.min.x;rawBox.max.x=textBox.max.x;}}
+    if(!rawBox.empty()){
+        const double rx=(rawBox.min.x+rawBox.max.x)*.5,ry=(rawBox.min.y+rawBox.max.y)*.5;
+        const Vec2 rawPoints[]={rawBox.min,Vec2(rx,rawBox.min.y),Vec2(rawBox.max.x,rawBox.min.y),Vec2(rawBox.min.x,ry),Vec2(rawBox.max.x,ry),Vec2(rawBox.min.x,rawBox.max.y),Vec2(rx,rawBox.max.y),rawBox.max};
+        transformPivot=hit==8?Vec2(rx,ry):rawPoints[opposite[hit]];
+    }else{
+        transformPivot=hit==8?(transformBox.min+transformBox.max)*.5:points[opposite[hit]];
+    }
     transformPress=s.view().toDocument(pixel);transformMatrix=selection::Affine2();transformRefs=s.selected;
     transformOwned=studioio::expanded(s.doc,transformRefs);transformPreviewDocument=0;s.cancel();
 #ifdef MOLECULE_STUDIO_DX11
@@ -201,6 +210,7 @@ bool App::beginSelectionTransform(Vec2 pixel,uint32_t modifiers){
         if(primitive.text.compare(0,10,"CDXML-EMF:")==0){rotationGpuEligible=false;break;}
         int mode=1;Vec2 anchor;
         if(primitive.source.kind==ObjectKind::Atom){mode=2;anchor=s.doc.atoms().get(primitive.source.id)->position;}
+        if(primitive.source.kind==ObjectKind::Symbol&&studio_geom::isAtomBoundChemicalSymbol(s.doc,primitive.source.id)){symbols::SymbolParams sym;bool ok=false;if(symbols::readSymbol(s.doc,primitive.source.id,&sym,&ok).ok()&&ok){mode=2;anchor=sym.position;}}
         if(primitive.source.kind==ObjectKind::Text){mode=3;anchor=s.doc.texts().get(primitive.source.id)->position;}
         rotationTargets.emplace_back(primitive.cacheKey,mode,anchor);
         // Upright atom labels translate with their atom. Their ink can extend
@@ -237,7 +247,7 @@ void App::updateSelectionTransform(Vec2 pixel,uint32_t modifiers){
         factor=std::max(.01,std::min(100.,factor));
         // Chemistry defaults (font and stroke points) stay fixed, as with the
         // numeric scale command. Corners resize the geometry proportionally.
-        bool graphicOnly=true;for(auto ref:transformRefs)if(ref.kind!=ObjectKind::Arrow&&ref.kind!=ObjectKind::Bracket)graphicOnly=false;
+        bool graphicOnly=studio_geom::supportsNonUniformScale(s.doc,transformRefs);
         double sx=factor,sy=factor;if(graphicOnly){if(transformHandle==1||transformHandle==6)sx=1;else if(transformHandle==3||transformHandle==4)sy=1;}
         transformMatrix=selection::Affine2::scaling(transformPivot,sx,sy);
     }
@@ -258,12 +268,11 @@ void App::finishSelectionTransform(Vec2 pixel,uint32_t modifiers){
             }),"旋转单键"));
         }
         bondRotationAtoms.clear();bondRotationPreview.reset();
-    }else if(moved)error(s.submit(Command("选区缩放/旋转",kInvalidateGeometry,[refs,matrix](CommandContext& c){std::vector<ObjectRef> other;for(auto ref:refs){
-            auto frame=[&](graphics::ShapeFrame& f){auto origin=f.centre;f.centre=matrix.apply(origin);f.axisU=matrix.apply(origin+f.axisU)-f.centre;f.axisV=matrix.apply(origin+f.axisV)-f.centre;};
-            bool valid=false;Error e;if(ref.kind==ObjectKind::Arrow){graphics::ShapeParams p;graphics::readShape(c.document,ref.id,&p,&valid);if(valid){frame(p.frame);graphics::swapCircleForOval(&p);e=graphics::writeShape(c.document,ref.id,p,c.document.defaultLineWidth());}}
-            else if(ref.kind==ObjectKind::Bracket){graphics::BracketParams p;graphics::readBracket(c.document,ref.id,&p,&valid);if(valid){frame(p.frame);e=graphics::writeBracket(c.document,ref.id,p,c.document.defaultLineWidth());}}
-            if(!e.ok())return CommandResult::fail(e.code,e.message);if(!valid)other.push_back(ref);
-        }selection::TransformOptions opts;selection::transformObjects(c.document,other,matrix,opts);return CommandResult::success();}),"选区缩放/旋转"));
+    }else if(moved)error(s.submit(Command("选区缩放/旋转",kInvalidateGeometry,[refs,matrix](CommandContext& c){
+            selection::TransformOptions opts;
+            Error e=studio_geom::transformObjects(c.document,refs,matrix,opts);
+            return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
+        }),"选区缩放/旋转"));
     transformOwned.clear();transformRefs.clear();transformPreview.clear();transformPreviewSlots.clear();transformPreviewDocument=0;updateCanvasCursor();invalidate();
 }
 void App::cancelSelectionTransform(){
@@ -296,6 +305,7 @@ const render::Scene& App::selectionTransformScene(){
         const auto& original=originals[i];auto& p=transformPreview.mutablePrimitives()[offset+i];p=s.gpuScene.primitives()[offset+i];
         auto matrix=transformMatrix;
         if(original.source.kind==ObjectKind::Atom){auto a=s.doc.atoms().alive(original.source.id);if(a)matrix=selection::Affine2::translation(transformMatrix.apply(a->position)-a->position);}
+        if(original.source.kind==ObjectKind::Symbol&&studio_geom::isAtomBoundChemicalSymbol(s.doc,original.source.id)){symbols::SymbolParams sym;bool ok=false;if(symbols::readSymbol(s.doc,original.source.id,&sym,&ok).ok()&&ok)matrix=selection::Affine2::translation(transformMatrix.apply(sym.position)-sym.position);}
         if(original.source.kind==ObjectKind::Text){auto t=s.doc.texts().alive(original.source.id);if(t){
             const Vec2 anchor=transformMatrix.apply(t->position);double scale=std::hypot(transformMatrix.m00,transformMatrix.m10);
             if(scale>1e-12&&transformMatrix.determinant()>0){matrix.m00/=scale;matrix.m01/=scale;matrix.m10/=scale;matrix.m11/=scale;matrix.m02=anchor.x-matrix.m00*t->position.x-matrix.m01*t->position.y;matrix.m12=anchor.y-matrix.m10*t->position.x-matrix.m11*t->position.y;}

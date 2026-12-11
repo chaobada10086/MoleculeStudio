@@ -32,7 +32,9 @@ else:
     CLI = str(HERE.with_name('draw.py'))
     PYTHON = str(chemistry_python(HERE.parents[3]))
 
-STATE = Path(os.getenv('LOCALAPPDATA') or tempfile.gettempdir())/'MoleculeStudio'/'MCP-jobs'
+worker_args = dict(zip(sys.argv[5::2], sys.argv[6::2])) if sys.argv[3:4] == ['--worker'] else {}
+STATE = (Path(worker_args['--state-dir']) if '--state-dir' in worker_args else
+         Path(os.getenv('LOCALAPPDATA') or tempfile.gettempdir())/'MoleculeStudio'/'MCP-jobs')
 STATE.mkdir(parents=True,exist_ok=True)
 DB = STATE/'jobs.sqlite3'
 DIRECT = {'lookup_compound','draw_scheme','draw_reaction','draw_smiles','render_preview',
@@ -75,6 +77,7 @@ def start_worker(job):
     data_dir = os.environ.get('MOLECULE_STUDIO_DATA_DIR')
     if data_dir:
         command.extend(['--data-dir', str(Path(data_dir).resolve())])
+    command.extend(['--state-dir', str(STATE.resolve())])
     if os.name=='nt':
         # Windows MCP hosts can terminate the entire stdio process tree at disconnect.
         # WMI starts the local worker under the same user outside that tree.

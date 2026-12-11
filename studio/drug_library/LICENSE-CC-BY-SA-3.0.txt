@@ -1,0 +1,22 @@
+Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+==================================================================
+
+Applies exclusively to the ChEMBL-derived drug structure data asset in
+`drug_library/drugs_chembl.tsv`.
+
+Upstream source:
+  ChEMBL database (EMBL-EBI), https://www.ebi.ac.uk/chembl/
+  Licensing policy: https://chembl.github.io/chembl-licensing/
+
+Full legal code:
+  https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+Summary of terms:
+  - Attribution: You must give appropriate credit to ChEMBL (EMBL-EBI),
+    provide a link to the license, and indicate if changes were made.
+  - ShareAlike: If you remix, transform, or build upon the material,
+    you must distribute your contributions under the same license as
+    the original (CC BY-SA 3.0).
+  - No additional restrictions: You may not apply legal terms or
+    technological measures that legally restrict others from doing
+    anything the license permits.

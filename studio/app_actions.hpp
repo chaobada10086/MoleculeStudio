@@ -6,7 +6,37 @@
 Error App::finishClone(Vec2 p,uint32_t pointerModifiers){
     cloneDragging=false;s.cancel();if(!cloneSource)return Error();auto source=cloneSource;cloneSource.reset();auto delta=p-clonePress;if((mods()|pointerModifiers)&kModShift){if(std::abs(delta.x)>=std::abs(delta.y))delta.y=0;else delta.x=0;}if(core::length(delta)<s.view().deviceRadiusToDocument(2))return Error();auto refs=source->all();auto inserted=std::make_shared<std::vector<ObjectRef>>();auto e=s.submit(Command("拖动复制",kInvalidateStructure|kInvalidateGeometry,[source,refs,delta,inserted](CommandContext& c){inserted->clear();auto e=studioio::append(source->doc,c.document,refs,delta,inserted.get());return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}),"Ctrl 拖动复制");if(e.ok()){s.selected=*inserted;status="已复制结构";}return e;
 }
-bool App::shortcut(UINT key,uint32_t mask,bool editor){
+bool App::toggleHoveredCarbonLabel(const interaction::Hotspot& spot,bool repeated){
+    if(down||pan||!pointerOverCanvas||spot.kind!=interaction::HotspotKind::Atom)return false;
+    const Document& doc=s.doc;
+    const auto target=spot.object;
+    const auto* atom=doc.atoms().alive(target.id);
+    if(!atom||atom->element!=6||atom->semantics.nodeType!=uint8_t(NodeType::Element))return false;
+    const bool hide=studioatom::carbonHydrogenLabelEnabled(doc,*atom);
+    if(!hide){
+        const auto& label=doc.atomLabel(atom->id);
+        const auto& sem=atom->semantics;
+        const auto& bag=doc.extensions(target);
+        if((!label.empty()&&label!="C")||sem.showLabel||sem.charge||sem.radical||sem.isotope||
+           bag.findValue("studio.hydrogens.manual")||bag.findValue("pst.attr.MoleculeStudioLiteralLabel"))return false;
+        const int hydrogens=integration::molecular::carbonHydrogenLabelCount(doc,*atom);
+        if(hydrogens<1||hydrogens>3)return false;
+    }
+    if(repeated)return true;
+    if(lockedTargets({target},false)){lockedMoveFeedback();return true;}
+    editAtCapture(target,[&]{
+        auto result=s.submit(Command("切换碳氢标签",kInvalidateAppearance,[target,hide](CommandContext& ctx){
+            auto& bag=ctx.document.extensions(target);
+            if(hide)bag.erase(studioatom::carbonHydrogenLabelKey());
+            else bag.set(studioatom::carbonHydrogenLabelKey(),"1");
+            return CommandResult::success();
+        }),"切换碳氢标签");
+        error(result);
+    });
+    invalidate();
+    return true;
+}
+bool App::shortcut(UINT key,uint32_t mask,bool editor,bool repeated){
     if(!editor&&!textEditor.active&&!down&&pointerOverCanvas&&mask==0&&key>=32&&key<127){
         s.input.refreshHotspot(&s);bool ambiguous=false;shortcutSpot(&ambiguous);
         if(ambiguous&&(shortcuts.match(key,mask,1)||shortcuts.match(key,mask,2))){swallowHotkeyChar=true;return true;}
@@ -70,6 +100,10 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
             auto selection=s.selected;s.selected={spot.object};swallowHotkeyChar=true;editorHotkey(chargeKey->arg);s.selected=selection;invalidate();return true;
         }
     }
+    if(!editor&&key=='K'&&mask==kModControl&&s.selected.empty()&&workspaceEdit&&IsWindowVisible(workspaceEdit)){
+        focusWorkspaceSearch();
+        return true;
+    }
     auto r=shortcuts.match(key,mask,0);
     if(editor){if(r&&(r->command=="@nudge"||r->command=="@delete"||r->command=="@rotateStep"||r->command=="@fixedAngles"||r->command=="@fixedLength"))return false;}
     else {
@@ -91,6 +125,8 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor){
             if(r&&r->command=="@cycleHydrogen"){swallowHotkeyChar=true;const auto target=shortcutSpot().object;editAtCapture(target,[&]{if(!cycleAtomHydrogens(target.id))editorHotkey(r->arg);});invalidate();return true;}
             if(r&&r->command=="@defaultHotkey"){
                 const auto& binding=keymap::hotkeys[r->arg];
+                if(key=='C'&&mask==0&&std::string(binding.command)=="LABELTEXT"&&std::string(binding.value)=="C"&&
+                   toggleHoveredCarbonLabel(shortcutSpot(),repeated))return true;
                 const bool opensText=std::string(binding.command)=="TOOLMODE"&&std::string(binding.value)=="TEXT";
                 if(opensText)swallowHotkeyChar=true;
                 editorHotkey(r->arg);
@@ -155,8 +191,9 @@ HMENU App::createArrowMenu(){
     category(0);studio_i18n::appendMenu(menu,MF_POPUP,(UINT_PTR)sizes,L"箭头头部大小（非机理）");return menu;
 }
 void App::arrowMenu(){
+    RibbonPopupGuard popupGuard(this);
     HMENU menu=createArrowMenu();
-    POINT p;GetCursorPos(&p);if(ribbonTab==1)for(const auto& group:graphicsGroups)for(const auto& b:group.items)if(b.id=="graphics.arrowStyle"){p={int((b.r.X+2)*scale),int((b.r.Y+24)*scale)};ClientToScreen(h,&p);}
+    POINT p;GetCursorPos(&p);if(ribbonTab==1)for(const auto& group:graphicsGroups)for(const auto& b:group.items)if(b.id=="graphics.arrowStyle"){p={int((b.r.X+2)*scale),int((b.r.Y+22)*scale)};ClientToScreen(h,&p);}
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,p.x,p.y,0,h,0);DestroyMenu(menu);if(id>=2010&&id<2015){setArrowHeadTier(id-2010);return;}if(id<1000)return;auto preset=arrows::presetById(uint32_t(id-1000));if(!preset)return;
     chooseArrowPreset(preset->presetId);
 }

@@ -29,6 +29,53 @@ static void checkNmrParallel(App& app,const std::string& fixture,const std::stri
         log<<"solvent_restarts_all=1 stale_rejected=1 failed_spectrum_isolated=1\n";log.flush();
         auto closing=std::make_shared<Round>();nmr.asyncPredictor=predictor(closing);SendMessageW(GetDlgItem(page->nmrChild,732),CB_SETCURSEL,2,0);nmr.applyConditions(page->nmrChild);until([&](){return closing->active==3;},1000);auto closingJobs=std::vector<std::shared_ptr<NmrDialog::PredictionJob>>(nmr.predictionJobs,nmr.predictionJobs+3);host.closeTab(page);pump();until([&](){for(const auto& job:closingJobs)if(!job->finished)return false;return true;},1000);for(const auto& job:closingJobs)require(job->cancelled,"closing NMR tab cancels all nuclei");require(host.tabs.size()==1&&host.tabs.front()==editor,"closing prediction preserves source");
         log<<"close_cancels_all=1\n";log.flush();
+        {
+            editor->openNmrTab(source);App* nmr1dTab=host.tabs.back();nmr1dTab->testing=true;
+            nmr1dTab->nmrPage->asyncPredictor=[](const std::string&,std::string*,const std::atomic<bool>*){return false;};
+            require(bool(nmr1dTab->nmrPage->openCorrelationTab),"1D NMR tab exposes 2D correlation tab callback");
+            nmr1dTab->nmrPage->protonMHz=600.0;
+            for(const char* exp:{"COSY","HMQC","HMBC","NOESY","HSQC"}){
+                nmr1dTab->nmrPage->openCorrelationTab(exp,"cdcl3");
+                App* tab2d=host.tabs.back();tab2d->testing=true;
+                require(tab2d->nmr2dPage!=nullptr&&tab2d->nmrChild!=nullptr&&tab2d->isNmrPage(),"2D NMR tab created");
+                require(tab2d->nmr2dPage->experiment==exp,"2D tab tracks requested spectrum type");
+                require(std::abs(tab2d->nmr2dPage->protonMHz-600.0)<1e-8,"2D tab inherits 1D instrument MHz");
+                auto release2d=std::make_shared<std::atomic<bool>>(false);
+                auto started2d=std::make_shared<std::atomic<bool>>(false);
+                std::string expName=exp;
+                tab2d->nmr2dPage->asyncPredictor=[expName,release2d,started2d](const std::string& action,std::string* result,const std::atomic<bool>* cancel){
+                    *started2d=true;
+                    while(!release2d->load()&&!cancel->load())std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    if(cancel->load())return false;
+                    if(action!="correlation;"+expName+";cdcl3")return false;
+                    bool hetero=(expName=="HSQC"||expName=="HMQC"||expName=="HMBC");
+                    std::string traces=hetero
+                        ?"x_peak\t1.18\t3.0\t2\t3.65\ny_peak\t171.0\t1.0\ny_peak\t18.2\t1.0\n"
+                        :"x_peak\t3.65\t2.0\t3\t1.18\nx_peak\t1.18\t3.0\t2\t3.65\ny_peak\t3.65\t2.0\t3\t1.18\ny_peak\t1.18\t3.0\t2\t3.65\n";
+                    *result="NMR2D\t1\nexperiment\t"+expName+"\nsolvent\tcdcl3\nformula\tC2H6O\nhetero\t"+(hetero?"1":"0")+"\nx_axis\t¹H\ny_axis\t"+(hetero?"¹³C":"¹H")+"\nx_range\t0.5\t4.5\ny_range\t0.5\t"+(hetero?"176.0":"4.5")+"\nnote\t测试说明\n"+traces+"point\t1.18\t"+(hetero?"18.2":"3.65")+"\nsvg\t<svg></svg>\n";
+                    return true;
+                };
+                until([&](){return started2d->load();},1000);
+                host.selectTab(0);
+                if(expName=="HSQC"){
+                    auto job2d=tab2d->nmr2dPage->predictionJob;
+                    require(job2d!=nullptr,"2D background job active");
+                    host.closeTab(tab2d);pump();
+                    until([&](){return job2d->finished.load();},1000);
+                    require(job2d->cancelled.load(),"closing 2D tab cancels background job");
+                }else{
+                    *release2d=true;
+                    until([&](){return !tab2d->nmr2dPage->pendingPrediction()&&tab2d->nmr2dPage->loaded;},1000);
+                    const bool expectHetero=(expName=="HMQC"||expName=="HMBC");
+                    require(host.active==0&&tab2d->nmr2dPage->points.size()==1&&!tab2d->nmr2dPage->svg.empty(),"2D completion retains source focus and populates data");
+                    require(tab2d->nmr2dPage->hasModelXPeaks&&tab2d->nmr2dPage->hasModelYPeaks&&tab2d->nmr2dPage->xAxis=="¹H"&&tab2d->nmr2dPage->yAxis==(expectHetero?"¹³C":"¹H"),"2D completion preserves modeled marginal traces and axis nuclei");
+                    host.closeTab(tab2d);pump();
+                }
+            }
+            host.closeTab(nmr1dTab);pump();
+            require(host.tabs.size()==1&&host.tabs.front()==editor,"closing 2D and 1D tabs restores source tab");
+            log<<"nmr_2d_tabs=1 nmr_2d_cancel=1\n";log.flush();
+        }
         if(std::getenv("MOLECULE_STUDIO_NMR_REAL_CHECK")){
             std::string xml=chemservice::read(W(fixture));editor->openNmrTab(xml);page=host.tabs.back();page->testing=true;auto& real=*page->nmrPage;double start=App::now();until([&](){return real.batchStarted;},1000);host.selectTab(0);require(IsWindowEnabled(editor->h)&&IsWindowEnabled(host.hwnd),"real backend keeps source enabled");until([&](){return !real.pendingPredictions();},42000);double elapsed=App::now()-start;
             for(int i=0;i<3;++i){require(real.completed[i],real.failures[i].c_str());require(real.cached[i].find("solvent\tcdcl3")!=std::string::npos,"real model solvent");real.loadTab(page->nmrChild,i);require(!real.loading&&!real.peaks.empty()&&real.structure,"real cached result has atom annotations");std::ofstream(dir+"/"+NmrDialog::predictionNucleus(i)+".tsv")<<real.cached[i];}

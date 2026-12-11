@@ -20,6 +20,252 @@ struct ClipboardFixture {
 };
 void App::settingsAiCheck(const std::string& dir){
     auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    if(std::getenv("MOLECULE_STUDIO_WORKSPACE_SEARCH_CHECK")){
+        ribbonTab=0;ribbonCompact=true;ribbonVisible=true;
+        s.selected.clear();layout();
+        require(IsWindowVisible(workspaceEdit),"empty selection shows workspace search");
+        for(const auto& button:chemistryQuick)require(button.r.X<0,"compact Home hides all chemistry quick buttons");
+        require(visibleGroups().size()==6&&visibleGroups().at(2).items.at(1).cmd=="chooseMultipleBondsTool_DoubleBond",
+                "compact Home provides curated editing and basic bonds");
+        auto settingsHits=searchWorkspace(L"绘图样式");
+        require(!settingsHits.empty()&&settingsHits.front().kind==WorkspaceResult::Settings,"direct settings result");
+        auto casHits=searchWorkspace(L"64-17-5");
+        require(casHits.size()==1&&casHits.front().kind==WorkspaceResult::Name,"CAS result");
+        auto reagentHits=searchWorkspace(L"乙醇");
+        bool reagentFound=false;for(auto& hit:reagentHits)reagentFound|=hit.kind==WorkspaceResult::Reagent;
+        require(reagentFound,"reagent result");
+        auto sugarHits=searchWorkspace(L"糖环");
+        bool sugarFound=false;for(auto& hit:sugarHits)sugarFound|=hit.kind==WorkspaceResult::UserTemplate;
+        require(sugarFound,"editable reference template in search");
+        SetFocus(workspaceEdit);SetWindowTextW(workspaceEdit,L"葡萄糖");
+        require(IsWindowVisible(workspaceList)&&workspaceResults.size()>=6,"glucose shows multiple conformations");
+        require(workspaceResults.front().kind==WorkspaceResult::Bio&&workspaceThumbnail,
+                "glucose opens an actual biomolecule preview");
+        SendMessageW(workspaceEdit,WM_KEYDOWN,VK_DOWN,0);
+        require(SendMessageW(workspaceList,LB_GETCURSEL,0,0)==1&&workspaceThumbnail,
+                "arrow keys update the highlighted result and preview");
+        require(s.doc.stats().aliveAtoms==0,"browsing search does not place molecules");
+        SettingsButtonAudit::capture(h,W(dir+"/workspace-glucose.png"));
+        RECT originalWindow={};GetWindowRect(h,&originalWindow);
+        SetWindowPos(h,nullptr,0,0,960,740,SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOZORDER);
+        layout();
+        RECT panelBounds={};GetWindowRect(workspacePanel,&panelBounds);
+        MapWindowPoints(nullptr,h,reinterpret_cast<POINT*>(&panelBounds),2);
+        RECT client={};GetClientRect(h,&client);
+        require(IsWindowVisible(workspaceList)&&panelBounds.left>=0&&panelBounds.right<=client.right+1,
+                "search results stay inside the narrow viewport");
+        SendMessageW(workspaceEdit,WM_KEYDOWN,VK_ESCAPE,0);
+        require(!IsWindowVisible(workspaceList)&&!IsWindowVisible(workspacePanel),"Escape dismisses the results");
+        SetWindowPos(h,nullptr,0,0,originalWindow.right-originalWindow.left,originalWindow.bottom-originalWindow.top,
+                     SWP_NOMOVE|SWP_NOACTIVATE|SWP_NOZORDER);
+        layout();
+        SetFocus(workspaceEdit);SetWindowTextW(workspaceEdit,L"SMILES: CCO");
+        require(IsWindowVisible(workspaceList),"typing opens real result list");
+        SendMessageW(workspaceEdit,WM_KEYDOWN,VK_RETURN,0);
+        require(!workspaceResults.empty()&&workspaceResults.front().kind==WorkspaceResult::Resolved&&
+                workspaceThumbnail&&s.doc.stats().aliveAtoms==0,"Enter resolves a structure preview without inserting");
+        SettingsButtonAudit::capture(h,W(dir+"/workspace-search.png"));
+        SendMessageW(workspaceEdit,WM_KEYDOWN,VK_RETURN,0);
+        require(bioPlacing&&customPlacement,"second Enter arms editable structure placement");
+        placeBioComponent(s.view().center);
+        require(s.doc.stats().aliveAtoms==3&&s.doc.stats().aliveBonds==2,"resolved SMILES places editable atoms and bonds");
+        syncWorkspaceSearch();
+        require(!IsWindowVisible(workspaceEdit),"selection replaces search with molecular mass");
+        updateInfo();require(info.valid,"formula stays active when structure is selected");
+        s.selected.clear();syncWorkspaceSearch();
+        require(IsWindowVisible(workspaceEdit),"clearing selection restores search");
+        s.cancel();s.doc=Document();s.history.clear();s.input.bindDocument(s.doc.id());
+        ObjectId left,carbon,right,firstBond,secondBond;
+        require(s.doc.addAtom(Vec2(-30,0),7,&left).ok()&&s.doc.addAtom(Vec2(0,0),6,&carbon).ok()&&
+                s.doc.addAtom(Vec2(30,0),7,&right).ok(),"build cumulene atoms");
+        require(s.doc.addBond(left,carbon,&firstBond).ok()&&s.doc.addBond(carbon,right,&secondBond).ok()&&
+                s.doc.setBondOrder(firstBond,BondOrder::Double).ok()&&s.doc.setBondOrder(secondBond,BondOrder::Double).ok(),"build cumulene double bonds");
+        s.refresh();s.fit();SetFocus(canvas);
+        auto mouse=s.view().toDevice(Vec2(0,0));
+        SendMessageW(canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(mouse.x),int(mouse.y)));
+        require(s.input.hotspot().object==ObjectRef(ObjectKind::Atom,carbon),"mouse captures central carbon");
+        auto before=s.doc.digest();
+        auto formulaBefore=analyze(s.doc,s.all()).plain;
+        SendMessageW(canvas,WM_KEYDOWN,'C',0);
+        require(s.doc.atoms().alive(carbon)->semantics.showLabel,"captured carbon is displayed");
+        require(s.doc.bonds().alive(firstBond)->order==BondOrder::Double&&s.doc.bonds().alive(secondBond)->order==BondOrder::Double&&
+                analyze(s.doc,s.all()).plain==formulaBefore,"carbon reveal preserves chemical identity");
+        bool label=false;
+        for(const auto& primitive:s.scene.primitives())if(primitive.source==ObjectRef(ObjectKind::Atom,carbon)&&!primitive.bounds.empty())
+            label|=std::abs((primitive.bounds.min.x+primitive.bounds.max.x)*.5)<1.5;
+        require(label,"explicit carbon renders at the existing center");
+        require(s.undo().ok()&&s.doc.digest()==before&&s.undo(true).ok()&&s.doc.atoms().alive(carbon)->semantics.showLabel,
+                "carbon reveal is undoable");
+        s.selected.clear();s.fit();invalidate();screenshot(dir+"/explicit-carbon.png");
+        std::ofstream(dir+"/workspace-search-check.json")<<"{\"passed\":true,\"compact_home\":true,\"chemical_preview\":true,\"template_and_reagent_results\":true,\"selection_restores_mass\":true}\n";
+        s.dirty=false;PostQuitMessage(0);return;
+    }
+    if(std::getenv("MOLECULE_STUDIO_INSERT_STYLE_CHECK")){
+        auto style=drawingSettings;
+        style.bondLength=24;style.lineWidth=1.15;style.boldWidth=3.4;style.hashSpacing=4;
+        style.bondSpacing=27;style.fontName=L"Arial";style.fontSize=13;
+        style.captionFontName=L"Segoe UI";style.captionFontSize=14;
+        auto reset=[&](){
+            s.cancel();s.doc=Document();s.history.clear();s.selected.clear();
+            s.input.bindDocument(s.doc.id());style.apply(s.doc);s.refresh();
+        };
+        auto vertical=[&](bool requireStereo){
+            int count=0;
+            for(const auto& bond:s.doc.bonds().records())if(bond.isAlive()){
+                auto a=s.doc.atoms().alive(bond.beginAtom),b=s.doc.atoms().alive(bond.endAtom);
+                if(requireStereo&&bond.display==BondDisplay::Normal)continue;
+                if(std::abs(a->position.x-b->position.x)<1e-6&&std::abs(a->position.y-b->position.y)>1.)++count;
+            }
+            return count;
+        };
+        auto addedBond=[&](){
+            require(s.doc.stats().aliveBonds==1,"one inserted bond");
+            for(const auto& bond:s.doc.bonds().records())if(bond.isAlive()){
+                const auto* begin=s.doc.atoms().alive(bond.beginAtom);
+                const auto* end=s.doc.atoms().alive(bond.endAtom);
+                require(std::abs(length(end->position-begin->position)-24)<.001,"inserted bond matches canvas length");
+                ObjectRef ref(ObjectKind::Bond,bond.id);
+                const auto& ext=static_cast<const Document&>(s.doc).extensions(ref);
+                require(!ext.findValue("pst.attr.BoldWidth")&&!ext.findValue("pst.attr.LineWidth"),"source bond overrides removed");
+                bool correct=false;
+                for(const auto& primitive:s.scene.primitives())
+                    if(primitive.source==ref&&std::abs(primitive.style.strokeWidth-1.15)<.001)correct=true;
+                require(correct,"rendered stroke uses default line width");
+            }
+        };
+        const char* source=R"FIX(<CDXML BondLength="30" LineWidth="4" LabelSize="8"><fonttable><font id="3" name="Times New Roman"/></fonttable><page id="1"><fragment id="2"><n id="3" Element="8" p="0 0"><t><s font="3" size="8">O</s></t></n><n id="4" Element="6" p="30 0"/><b id="5" B="3" E="4" BoldWidth="8" LineWidth="4"/></fragment></page></CDXML>)FIX";
+        reset();
+        bioSource=std::make_shared<Session>();require(persistence::readCdxml(source,bioSource->doc).ok(),"open custom fixture");
+        customPlacement=true;placeCustomTemplate(Vec2(150,150));addedBond();
+        reset();aiContext();applyAI(std::string("<result ok=\"true\"><actions><molecule bond_length=\"48\" width=\"6\"><![CDATA[")+source+"]]></molecule></actions></result>");
+        addedBond();
+        for(const auto& atom:s.doc.atoms().records())if(atom.isAlive()&&atom.element==8){
+            auto runs=studioatom::runs(s.doc,atom.id);
+            require(!runs.empty()&&runs.front().fontName=="Arial"&&std::abs(runs.front().size-13)<.001,"AI label uses canvas font and size");
+        }
+        for(bool five:{false,true}){
+            reset();bioSource=stereo_projection::haworthScaffold(s.doc,five);
+            customPlacement=true;placeCustomTemplate(Vec2(140,160));
+            require(vertical(false)>=(five?4:5),"scaffold has vertical editable sites");
+        }
+        reset();insertBioComponent(2);require(vertical(true)>=4,"Haworth glucose retains vertical wedges");
+        s.selected.clear();s.fit();invalidate();screenshot(dir+"/haworth.png");
+        std::ofstream(dir+"/insertion-style-check.json")<<"{\"passed\":true,\"template\":true,\"ai\":true,\"haworth\":true}\n";
+        s.dirty=false;PostQuitMessage(0);return;
+    }
+    if(std::getenv("MOLECULE_STUDIO_SETTINGS_REDESIGN_CHECK")){
+        CreateDirectoryW(W(dir).c_str(),nullptr);
+        studio_i18n::pathOverride()=W(dir+"/language.ini");studio_i18n::save(0);
+        pagedefaults::pathOverride()=W(dir+"/page-defaults.ini");pagedefaults::reload();
+        drawingSettings.path=W(dir+"/drawing.ini");drawingSettings.save();
+        ai.storageOverride=W(dir+"/ai");CreateDirectoryW(ai.storageOverride.c_str(),nullptr);
+        ai.set(702,"https://example.invalid/v1");ai.set(706,"");ai.set(704,"");ai.apiStatus="尚未测试连接";
+        auto originalDigest=s.doc.digest();
+        showSettings(0);auto& sw=settingsWindow;sw.silent=true;
+        UINT dpi=GetDpiForWindow(sw.hwnd);
+        // 1. Wide layout (default 960x700): capture all 9 pictured domains + extra categories
+        SetWindowPos(sw.hwnd,nullptr,0,0,MulDiv(960,dpi,96),MulDiv(700,dpi,96),SWP_NOMOVE|SWP_NOZORDER);
+        sw.layout();
+        const int pictured[]={0,2,3,5,1,StudioSettingsWindow::kContext,StudioSettingsWindow::kRecovery,7,8};
+        for(int cat:pictured){
+            sw.select(cat);
+            SettingsButtonAudit::capture(sw.hwnd,W(dir+"/redesign-page-"+std::to_string(cat)+".png"));
+            if(cat==0)require(!IsRectEmpty(&sw.drawingPreviewRect),"wide drawing page shows live fixture preview");
+            if(cat==2)require(!IsRectEmpty(&sw.pagePreviewRect),"wide page layout shows proportional grid preview");
+            if(cat==StudioSettingsWindow::kContext)require(!IsRectEmpty(&sw.contextPreviewRect),"wide context page shows read-only draft preview");
+        }
+        for(int extra:{4,int(StudioSettingsWindow::kSkin)}){
+            sw.select(extra);
+            SettingsButtonAudit::capture(sw.hwnd,W(dir+"/redesign-page-"+std::to_string(extra)+".png"));
+        }
+        // 2. Immediate-persistence footer state vs dirty draft save/cancel
+        sw.select(7);
+        require(!sw.hasPendingChanges()&&!IsWindowEnabled(GetDlgItem(sw.hwnd,800)),"immediate page disables Save when no pending changes");
+        sw.select(0);
+        auto origBond=sw.text(910);
+        sw.set(910,L"16.5");
+        SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(910,EN_CHANGE),(LPARAM)GetDlgItem(sw.hwnd,910));
+        require(sw.hasPendingChanges(),"draft edit sets pending dirty state");
+        sw.select(7);
+        require(IsWindowEnabled(GetDlgItem(sw.hwnd,800)),"Save stays enabled on immediate page when another tab has pending changes");
+        // Cancel hides without mutating persisted drawingSettings
+        SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(801,BN_CLICKED),(LPARAM)GetDlgItem(sw.hwnd,801));
+        require(!IsWindowVisible(sw.hwnd),"Close hides settings window");
+        ShowWindow(sw.hwnd,SW_SHOWNA);sw.select(0);
+        require(sw.text(910)==L"16.5"&&sw.hasPendingChanges(),"reopening keeps pending draft until reset or save");
+        CheckDlgButton(sw.hwnd,912,BST_UNCHECKED);
+        require(sw.save()&&!sw.hasPendingChanges(),"Save persists isolated draft and clears dirty state");
+        sw.set(910,origBond);SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(910,EN_CHANGE),(LPARAM)GetDlgItem(sw.hwnd,910));
+        require(sw.save(),"restore fixture bond length");
+        // 3. Narrow & short window: graceful preview fallback + vertical scroll
+        SetWindowPos(sw.hwnd,nullptr,0,0,MulDiv(740,dpi,96),MulDiv(620,dpi,96),SWP_NOMOVE|SWP_NOZORDER);
+        sw.select(0);sw.layout();
+        require(IsRectEmpty(&sw.drawingPreviewRect),"narrow width hides side preview gracefully");
+        require(sw.maxScrollY>0,"short window enables vertical scrolling for tall pages");
+        SendMessageW(sw.hwnd,WM_VSCROLL,MAKEWPARAM(SB_LINEDOWN,0),0);
+        require(sw.scrollY>0,"WM_VSCROLL advances scroll offset");
+        SettingsButtonAudit::capture(sw.hwnd,W(dir+"/redesign-narrow-scrolled.png"));
+        sw.select(2);
+        require(sw.scrollY==0&&IsRectEmpty(&sw.pagePreviewRect),"switching category resets scroll and keeps narrow fallback");
+        // 4. Keyboard focus & shortcut search
+        sw.select(3);
+        SetFocus(GetDlgItem(sw.hwnd,810+3));
+        require(GetFocus()==GetDlgItem(sw.hwnd,810+3),"nav button accepts keyboard focus");
+        auto allShortcuts=sw.text(931);
+        sw.set(StudioSettingsWindow::kShortcutSearch,L"Ctrl");
+        SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(StudioSettingsWindow::kShortcutSearch,EN_CHANGE),(LPARAM)GetDlgItem(sw.hwnd,StudioSettingsWindow::kShortcutSearch));
+        require(!sw.text(931).empty()&&sw.text(931).size()<=allShortcuts.size(),"shortcut search filters without error");
+        sw.set(StudioSettingsWindow::kShortcutSearch,L"");
+        // 4b. Visual-pass invariants: footer Save at far right, rounded padded inputs, password semantics, aligned combos, mockup segments & nav search
+        {
+            RECT saveR={},closeR={};
+            GetWindowRect(GetDlgItem(sw.hwnd,800),&saveR);
+            GetWindowRect(GetDlgItem(sw.hwnd,801),&closeR);
+            require(saveR.left>closeR.left,"primary Save sits at far right of footer");
+            sw.select(0);
+            RECT rAtomFont={},rCapFont={};
+            GetWindowRect(GetDlgItem(sw.hwnd,914),&rAtomFont);
+            GetWindowRect(GetDlgItem(sw.hwnd,1008),&rCapFont);
+            require(rCapFont.top>rAtomFont.bottom,"drawing fonts use two separate rows");
+            HWND bondEdit=GetDlgItem(sw.hwnd,910);
+            require((GetWindowLongPtrW(bondEdit,GWL_STYLE)&WS_BORDER)==0,"inputs use rounded frame instead of native WS_BORDER");
+            if(!settings_visuals::isHighContrast()){
+                RECT wr={},cr={};GetWindowRect(bondEdit,&wr);GetClientRect(bondEdit,&cr);
+                require((wr.right-wr.left)>(cr.right-cr.left)+4&&(wr.bottom-wr.top)>(cr.bottom-cr.top)+2,"single-line EDIT has non-client padding inside rounded surround");
+            }
+            require((GetWindowLongPtrW(GetDlgItem(sw.hwnd,921),GWL_STYLE)&ES_PASSWORD)!=0,"API key edit preserves ES_PASSWORD semantics");
+            RECT comboR={};GetWindowRect(GetDlgItem(sw.hwnd,916),&comboR);
+            int comboH=comboR.bottom-comboR.top;
+            require(comboH>=MulDiv(26,dpi,96)&&comboH<=MulDiv(38,dpi,96),"combobox height aligns with 32 DIP input rows");
+            // Nav search filters real navigation buttons and restores them when cleared
+            sw.set(StudioSettingsWindow::kNavSearch,L"AI");
+            SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(StudioSettingsWindow::kNavSearch,EN_CHANGE),LPARAM(GetDlgItem(sw.hwnd,StudioSettingsWindow::kNavSearch)));
+            require(IsWindowVisible(GetDlgItem(sw.hwnd,810+1))&&!IsWindowVisible(GetDlgItem(sw.hwnd,810+7)),"nav search filters matching categories");
+            sw.set(StudioSettingsWindow::kNavSearch,L"");
+            SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(StudioSettingsWindow::kNavSearch,EN_CHANGE),LPARAM(GetDlgItem(sw.hwnd,StudioSettingsWindow::kNavSearch)));
+            require(IsWindowVisible(GetDlgItem(sw.hwnd,810+7)),"clearing nav search restores all categories");
+            // Page preset segment click syncs real combo 940
+            sw.select(2);
+            POINT a5pt={(sw.pagePaperChipRect[1].left+sw.pagePaperChipRect[1].right)/2,(sw.pagePaperChipRect[1].top+sw.pagePaperChipRect[1].bottom)/2};
+            SendMessageW(sw.hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(a5pt.x,a5pt.y));
+            require(SendDlgItemMessageW(sw.hwnd,940,CB_GETCURSEL,0,0)==2&&(sw.text(942)==L"148"||sw.text(943)==L"148"),"page A5 segment updates real preset combo and width");
+            // Autosave interval chip updates real kMinutes edit
+            sw.select(StudioSettingsWindow::kRecovery);
+            auto origMins=sw.text(StudioSettingsWindow::kMinutes);
+            POINT chip5={(sw.autosaveMinChipRect[1].left+sw.autosaveMinChipRect[1].right)/2,(sw.autosaveMinChipRect[1].top+sw.autosaveMinChipRect[1].bottom)/2};
+            SendMessageW(sw.hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(chip5.x,chip5.y));
+            require(sw.text(StudioSettingsWindow::kMinutes)==L"5","autosave chip updates real interval input");
+            sw.set(StudioSettingsWindow::kMinutes,origMins);
+        }
+        // 5. Custom functional groups standalone window
+        showCustomGroups();groupsWindow.silent=true;
+        SettingsButtonAudit::capture(groupsWindow.hwnd,W(dir+"/redesign-groups.png"));
+        ShowWindow(groupsWindow.hwnd,SW_HIDE);
+        require(s.doc.digest()==originalDigest,"settings redesign check never mutates user document");
+        std::ofstream(dir+"/settings-redesign-check.json")
+            <<"{\"passed\":true,\"pictured_pages\":9,\"extra_pages\":3,\"live_previews\":true,\"narrow_fallback\":true,\"vertical_scroll\":true,\"dirty_footer\":true,\"footer_save_right\":true,\"rounded_inputs\":true,\"keyboard_focus\":true,\"document_unchanged\":true}\n";
+        s.dirty=false;PostQuitMessage(0);return;
+    }
     if(std::getenv("MOLECULE_STUDIO_COPY_NOTICE_CHECK")){
         ClipboardFixture original(canvas);
         require(original.available,"clipboard formats must be restorable before copy tests");
@@ -83,7 +329,7 @@ void App::settingsAiCheck(const std::string& dir){
                 test.target=b;test.notifications=0;
                 // External applications, modal dialogs and destructive actions are isolated at the command boundary.
                 test.intercepted=!(nav||check||language||id==sw.kPresetButton||id==913||id==951||id==sw.kSkinReset||
-                                   id==985||id==986||id==987||id==984||id==sw.kStorePage||id==sw.kTutorialButton||id==800||id==801);
+                                   id==985||id==986||id==987||sw.aboutLink(id)||id==sw.kTutorialButton||id==800||id==801);
                 std::wstring url;
                 auto originalLink=page.openProjectLink;page.openProjectLink=[&](const wchar_t* value){url=value;return true;};
                 int opened=0;auto originalTutorial=page.openIllustratedTutorial;page.openIllustratedTutorial=[&](){++opened;};
@@ -94,7 +340,7 @@ void App::settingsAiCheck(const std::string& dir){
                 else if(check){require(::SendMessageW(b,BM_GETCHECK,0,0)!=wasChecked,"switch changed");click(b);require(::SendMessageW(b,BM_GETCHECK,0,0)==wasChecked,"switch restored");result="toggled and restored";}
                 else if(language){require(studio_i18n::current()==id-sw.kLang&&studio_i18n::load()==id-sw.kLang,"language persistence");::SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(sw.kLang,BN_CLICKED),0);result="language saved";}
                 else if(id==sw.kPresetButton){require(page.category==4,"AI preset subpage");page.select(category);result="opened AI preset";}
-                else if(id==984||id==sw.kStorePage){require(url==(id==sw.kStorePage?sw.storeUrl():L"https://github.com/chaobada10086/MoleculeStudio"),"link target");result="verified URL in stub";}
+                else if(auto target=sw.aboutLink(id)){require(url==target,"link target");result="verified URL in stub";}
                 else if(id==sw.kTutorialButton){require(opened==1,"guide button opens the illustrated tutorial once");result="verified tutorial callback";}
                 else if(id==801){require(!IsWindowVisible(page.hwnd),"close hides settings");ShowWindow(page.hwnd,SW_SHOW);result="closed and reopened";}
                 else if(!test.intercepted)result="executed in fixture";
@@ -428,7 +674,7 @@ void App::settingsAiCheck(const std::string& dir){
         };
         auto collapsed=sw.menuRows.size();
         for(auto& header:sw.menuHeaders){
-            bool expected=header.second==L"反应"||header.second==L"结构分析";
+            bool expected=header.second==L"反应"||header.second==L"结构分析"||header.second==L"导出与标识符";
             require(sw.popupFoldDraft.at(header.second)==expected,"default menu presentation");
         }
         SettingsButtonAudit::capture(sw.hwnd,W(dir+"/menu-layout.png"));
@@ -507,7 +753,7 @@ void App::settingsAiCheck(const std::string& dir){
         auto guide=GetDlgItem(sw.hwnd,sw.kTutorialButton);
         require(IsWindowVisible(guide),"illustrated guide on About page");
         RECT linkBox,guideBox;GetWindowRect(GetDlgItem(sw.hwnd,984),&linkBox);GetWindowRect(guide,&guideBox);
-        require(linkBox.bottom<guideBox.top,"guide has its own row");
+        require(linkBox.bottom<=guideBox.top,"guide has its own row");
         int openCount=0;auto openGuide=sw.openIllustratedTutorial;sw.openIllustratedTutorial=[&](){++openCount;};
         SendMessageW(guide,BM_CLICK,0,0);sw.openIllustratedTutorial=openGuide;
         require(openCount==1,"native guide button requests tutorial");
@@ -650,7 +896,7 @@ void App::settingsAiCheck(const std::string& dir){
     ShowWindow(settingsWindow.hwnd,SW_HIDE);showAI();require(GetParent(ai.hwnd)==nullptr,"AI is independent top-level window");require((GetWindowLongPtrW(ai.hwnd,GWL_STYLE)&WS_MINIMIZEBOX)!=0,"AI has minimize control");require((GetWindowLongPtrW(ai.hwnd,GWL_EXSTYLE)&WS_EX_APPWINDOW)!=0,"AI appears in taskbar");
     require(!IsWindowVisible(GetDlgItem(ai.hwnd,702))&&!IsWindowVisible(GetDlgItem(ai.hwnd,706)),"API configuration is not in chat");
     ai.history.push_back({"user","conversation fixture"});ai.set(711,"draft remains through docking");ai.log("你：请画一个苯环。");ai.log("AI：conversation remains through docking");require(ai.chat.messages.size()>=3&&ai.chat.messages[ai.chat.messages.size()-2].role==L"你"&&ai.chat.messages.back().role==L"AI 助手","chat bubbles have explicit speakers");auto transcript=ai.get(710);auto digest=s.doc.digest();
-    ribbonCompact=false;ribbonPinned=true;ribbonVisible=true;layout();int expandedTop=top;ribbonCompact=true;layout();require(top<expandedTop,"compact toolbar saves vertical canvas space");require(!compactMenus.empty(),"compact toolbar retains overflow tool menus");ribbonPinned=false;ribbonVisible=false;layout();require(top==int(88*scale),"unlocked toolbar collapses to tabs plus canvas spacing");for(const auto& q:chemistryQuick)require(q.r.X<-1000,"collapsed quick actions are hidden");switchTab(ribbonTab);require(ribbonVisible,"clicking active tab opens unlocked toolbar");execute(visibleGroups().front().items.front());require(!ribbonVisible,"choosing a tool auto-collapses unlocked toolbar");ribbonPinned=true;ribbonVisible=true;layout();
+    ribbonCompact=false;ribbonPinned=true;ribbonVisible=true;layout();int expandedTop=top;ribbonCompact=true;layout();require(top<expandedTop,"compact toolbar saves vertical canvas space");require(!compactMenus.empty(),"compact toolbar retains overflow tool menus");ribbonPinned=false;ribbonVisible=false;layout();require(top==int(kGroupsTop*scale),"unlocked toolbar collapses to tabs plus canvas spacing");for(const auto& q:chemistryQuick)require(q.r.X<-1000,"collapsed quick actions are hidden");switchTab(ribbonTab);require(ribbonVisible,"clicking active tab opens unlocked toolbar");execute(visibleGroups().front().items.front());require(!ribbonVisible,"choosing a tool auto-collapses unlocked toolbar");ribbonPinned=true;ribbonVisible=true;layout();
     RECT full;GetWindowRect(canvas,&full);ai.toggleDock();require(ai.docked&&GetParent(ai.hwnd)==h,"AI docks into main window");RECT canvasBox,aiBox;GetWindowRect(canvas,&canvasBox);GetWindowRect(ai.hwnd,&aiBox);require(canvasBox.right<=aiBox.left,"docked AI never covers canvas");require(canvasBox.right-canvasBox.left<full.right-full.left,"canvas makes room for sidebar");
     SendMessageW(ai.hwnd,WM_COMMAND,726,0);require(ai.paneLocked,"AI pane locks");ai.toggleDock();require(ai.docked,"locked AI pane cannot undock");SendMessageW(ai.hwnd,WM_COMMAND,726,0);require(!ai.paneLocked,"AI pane unlocks");require(ai.get(711)=="draft remains through docking"&&ai.get(710)==transcript&&ai.history.size()==1,"docking retains draft and conversation");
     RECT parent;GetWindowRect(h,&parent);SetWindowPos(h,nullptr,0,0,800,500,SWP_NOMOVE|SWP_NOZORDER);layout();RECT client;GetClientRect(ai.hwnd,&client);

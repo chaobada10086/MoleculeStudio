@@ -1,5 +1,11 @@
 # Third-party notices — MoleculeStudio
 
+## Offline drug structure data asset
+
+| Component | Distribution and license evidence |
+| --- | --- |
+| ChEMBL 37 approved small-molecule drug subset (`drug_library/drugs_chembl.tsv`) | Separate data asset derived from [ChEMBL 37](https://www.ebi.ac.uk/chembl/) (EMBL-EBI, release 2026-05-01), licensed under **CC BY-SA 3.0** ([ChEMBL licensing](https://chembl.github.io/chembl-licensing/)). Exact source endpoint, build date, curation steps, SHA-256 digest and ShareAlike attribution ship in [`drug_library/ATTRIBUTION.md`](studio/drug_library/ATTRIBUTION.md) and [`drug_library/LICENSE-CC-BY-SA-3.0.txt`](studio/drug_library/LICENSE-CC-BY-SA-3.0.txt). MoleculeStudio application source code remains under the repository's project license. |
+
 ## Renderer and vector tracing in 1.0.8.0
 
 | Component | Distribution and license evidence |

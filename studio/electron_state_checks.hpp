@@ -42,6 +42,56 @@ void App::electronStateCheck(const std::string& dir){
     auto H=[&](ObjectId id){return chemistry::refreshAtomDerived(s.doc,id,{}).newHydrogenCount;};
     // Tool digits depend on the mouse hotspot, never on selection emptiness.
     auto hoverAt=[&](Vec2 p){auto v=s.view();v.center=p;v.scale=4;s.setView(v);s.refresh();const auto px=s.view().toDevice(p);SendMessageW(canvas,WM_MOUSEMOVE,0,MAKELPARAM(int(std::lround(px.x)),int(std::lround(px.y))));s.input.refreshHotspot(&s);};
+    // Exercise the Windows key path and the same clear-space layout used on the canvas.
+    for(int hydrogens:{3,2,1}){
+        reset();
+        const Vec2 center(80,80);
+        const auto host=atom(center);
+        bond(host,atom(center+Vec2(-26,-15)));
+        if(hydrogens<3)bond(host,atom(center+Vec2(26,-15)));
+        if(hydrogens==1)bond(host,atom(center+Vec2(0,30)));
+        hoverAt(center);
+        const auto before=s.doc.digest();
+        const auto semantics=s.doc.atoms().alive(host)->semantics;
+        const std::string expected=hydrogens==1?"CH":"CH"+std::to_string(hydrogens);
+        auto pressC=[&](LPARAM flags=0){SendMessageW(canvas,WM_KEYDOWN,'C',flags);};
+        pressC();
+        const auto shown=s.doc.digest();
+        const auto* carbon=s.doc.atoms().alive(host);
+        require(studioatom::carbonHydrogenLabelEnabled(s.doc,*carbon)&&shown!=before&&
+                carbon->semantics==semantics&&s.doc.atomLabel(host).empty()&&H(host)==hydrogens,
+                "C reveals the correct implicit hydrogens without changing chemistry");
+        auto font=std::unique_ptr<text::GlyphProvider>(text::createGdiGlyphProvider("Arial","Microsoft YaHei"));
+        text::GlyphCache glyphs(font.get());
+        auto labels=integration::molecular::labels(s.doc,glyphs,integration::RingGeometry(s.doc));
+        const auto& glyph=labels.at(host).layout.glyphs;
+        require(glyph.size()==expected.size()&&glyph[0].codepoint=='C'&&glyph[1].codepoint=='H',
+                "C shortcut creates visible atom label glyphs");
+        const double dy=glyph[1].y-glyph[0].y;
+        require(hydrogens==3?(std::abs(dy)<1&&glyph[1].x>glyph[0].x):(hydrogens==2?dy>2:dy<-2),
+                "methyl is horizontal, methylene is below and methine is above");
+        if(hydrogens>1)require(glyph[2].codepoint=='0'+hydrogens&&glyph[2].y>glyph[1].y,
+                               "hydrogen number is a subscript");
+        pressC(1L<<30);
+        require(s.doc.digest()==shown,"held C does not toggle repeatedly");
+        require(s.undo().ok()&&s.doc.digest()==before,"toggle undoes to the original skeleton");
+        require(s.undo(true).ok()&&s.doc.digest()==shown,"redo restores the visible label");
+        for(const char* extension:{".molstudio",".cdxml"}){
+            const std::string path=dir+"/carbon-label-"+std::to_string(hydrogens)+extension;
+            Session reopened;
+            require(s.save(path,false).ok()&&reopened.open(path).ok(),"carbon label file opens after saving");
+            const AtomRecord* savedCarbon=nullptr;
+            for(const auto& atom:reopened.doc.atoms().records())
+                if(atom.isAlive()&&studioatom::carbonHydrogenLabelEnabled(reopened.doc,atom))savedCarbon=&atom;
+            require(savedCarbon&&savedCarbon->semantics==semantics&&reopened.doc.atomLabel(savedCarbon->id).empty()&&
+                    reopened.doc.incidentBonds(savedCarbon->id).size()==size_t(4-hydrogens)&&
+                    integration::molecular::displayedLabel(reopened.doc,*savedCarbon)==expected,
+                    "reopen preserves automatic display, connectivity and chemistry");
+        }
+        pressC();
+        require(!studioatom::carbonHydrogenLabelEnabled(s.doc,*s.doc.atoms().alive(host))&&
+                s.doc.digest()==before,"pressing C again restores the skeleton");
+    }
     for(UINT key:std::vector<UINT>{'1','2','3','5','6','X'}){
         reset();auto host=atom(Vec2(80,80));hoverAt(Vec2(80,80));
         require(s.selected.empty()&&s.input.hotspot().kind==interaction::HotspotKind::Atom,"unselected atom is captured by the mouse");

@@ -720,12 +720,12 @@ class OnlineInstaller {
    if(desktopShortcut==null||desktopShortcut.IsChecked!=true)return;
    if(State(root,packages[0])!=1)return;
    string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-   if(!File.Exists(ShortcutPath(root,desktop,false)))Shortcut(root,desktop,false);
+   Shortcut(root,desktop,false);
   }catch{}
  }
  static void CoreHealth(string root){
   string exe=Path.Combine(root,"chemistry_python/python.exe");if(!File.Exists(exe))throw new IOException("缺少化学解释器");
-  var si=new ProcessStartInfo(exe,"-B -c \"from rdkit.Chem import AllChem,rdDistGeom;import torch,scipy,pandas;import sys;sys.path.append('chemistry_runtime/nmr-ml-site');from csp5 import predict_mols\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
+  var si=new ProcessStartInfo(exe,"-B chemistry_open.py --check-core-runtime"){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
   using(var p=Process.Start(si)){string error="";p.ErrorDataReceived+=(s,e)=>{if(e.Data!=null)error+=e.Data+"\n";};p.BeginErrorReadLine();if(!p.WaitForExit(120000)){p.Kill();throw new IOException("运行时自检超时");}p.WaitForExit();if(p.ExitCode!=0)throw new IOException("运行时自检失败，可能被系统策略拦截：\n"+error);}
  }
  static void AIHealth(string root,Package package){
@@ -962,7 +962,13 @@ class OnlineInstaller {
     Shortcut(root,desktop,false);string link=ShortcutPath(root,desktop,false);if(!File.Exists(link))return 20;byte[] before=File.ReadAllBytes(link);Shortcut(root,desktop,false);if(!Convert.ToBase64String(before).Equals(Convert.ToBase64String(File.ReadAllBytes(link))))return 21;
     Shortcut(Path.Combine(t,"other"),desktop,true);if(!File.Exists(link))return 22;Shortcut(root,desktop,true);if(File.Exists(link))return 23;
     // Another installation owns the normal name: create a distinct shortcut, never overwrite it.
-    string other=Path.Combine(t,"other");Directory.CreateDirectory(other);File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(other,"MoleculeStudio.exe"));Shortcut(other,desktop,false);Shortcut(root,desktop,false);if(!File.Exists(ShortcutPath(root,desktop,true)))return 24;Shortcut(root,desktop,true);if(!File.Exists(link)||File.Exists(ShortcutPath(root,desktop,true)))return 25;Shortcut(other,desktop,true);return 0;
+    string other=Path.Combine(t,"other");Directory.CreateDirectory(other);File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(other,"MoleculeStudio.exe"));Shortcut(other,desktop,false);Shortcut(root,desktop,false);if(!File.Exists(ShortcutPath(root,desktop,true)))return 24;Shortcut(root,desktop,true);if(!File.Exists(link)||File.Exists(ShortcutPath(root,desktop,true)))return 25;Shortcut(other,desktop,true);
+    dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+    dynamic legacy=shell.CreateShortcut(link);legacy.TargetPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+    legacy.Arguments=@"shell:AppsFolder\ChaobaDa.MoleculeStudio_fixture!MoleculeStudio";legacy.Save();
+    Shortcut(root,desktop,false);dynamic repaired=shell.CreateShortcut(link);
+    if(!String.Equals((string)repaired.TargetPath,Path.Combine(root,"MoleculeStudio.exe"),StringComparison.OrdinalIgnoreCase)||!String.IsNullOrEmpty((string)repaired.Arguments))return 26;
+    Shortcut(root,desktop,true);return 0;
    }
    if(args[0]=="--dependency-test"){
     TestPackages();

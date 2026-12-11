@@ -35,6 +35,7 @@ def probe(python):
 def chemistry_python(app):
     config = app / 'chemistry_backend.ini'
     candidates = []
+    external = []
     if config.is_file():
         parser = configparser.ConfigParser(interpolation=None)
         raw = config.read_bytes()
@@ -42,8 +43,13 @@ def chemistry_python(app):
         for key in ('ChemistryPython', 'Python'):
             value = parser.get('Backend', key, fallback='')
             if value:
-                candidates.append(app / value)
+                configured = Path(value)
+                if configured.is_absolute():
+                    external.append(configured)
+                else:
+                    candidates.append(app / configured)
     candidates.extend([app / 'chemistry_python/python.exe', app / 'python/python.exe'])
+    candidates.extend(external)
     source = next((p.resolve() for p in candidates if p.is_file()), None)
     if source is None:
         raise ValueError(f'安装目录缺少化学运行时：{app}')

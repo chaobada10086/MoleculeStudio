@@ -45,6 +45,7 @@ public class Painting {
     }
 }
 public static class Engine {
+    internal static string VectorHost { get; set; }
     public static readonly JavaScriptSerializer Json=new JavaScriptSerializer{MaxJsonLength=64000000};
     public static Color Mix(Color a, Color b,double t){return Color.FromArgb((int)(a.R+(b.R-a.R)*t),(int)(a.G+(b.G-a.G)*t),(int)(a.B+(b.B-a.B)*t));}
     public static Bitmap Blank(Painting p){
@@ -182,7 +183,7 @@ public static class Engine {
             elem.Value=string.Join(" ",m.points.Select(p=>XmlConvert.ToString(p[0])+" "+XmlConvert.ToString(p[1])));root.Add(elem);
         }
         var dir=AppDomain.CurrentDomain.BaseDirectory;
-        string exe=Path.Combine(dir,"MoleculeStudio-BrushPresets.exe");if(!File.Exists(exe))exe=Path.Combine(dir,"MoleculeStudio-PageBrush.exe");if(!File.Exists(exe))exe=Path.Combine(dir,"MoleculeStudio.exe");
+        string exe=VectorHost;if(!File.Exists(exe))exe=Path.Combine(dir,"MoleculeStudio-BrushPresets.exe");if(!File.Exists(exe))exe=Path.Combine(dir,"MoleculeStudio-PageBrush.exe");if(!File.Exists(exe))exe=Path.Combine(dir,"MoleculeStudio.exe");
         string plan=Path.GetTempFileName(),stage=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try{
             root.Save(plan,SaveOptions.DisableFormatting);

@@ -38,13 +38,35 @@ void App::vectorFill(bool ring){
     AppendMenuW(menu,MF_STRING,6,L"移除填充");
     int choice=TrackPopupMenu(menu,TPM_RETURNCMD,pos.x,pos.y,0,h,nullptr);DestroyMenu(menu);if(!choice)return;
     uint32_t start=0xBDEBFFFF,end=0xA88AEFFF;
-    auto pick=[&](uint32_t& ink){
-        static COLORREF custom[16]={};CHOOSECOLORW cc={};cc.lStructSize=sizeof(cc);cc.hwndOwner=h;cc.lpCustColors=custom;
-        cc.rgbResult=RGB(ink>>24,ink>>16,ink>>8);cc.Flags=CC_RGBINIT|CC_FULLOPEN;
-        if(!studio_i18n::chooseColor(&cc))return false;
-        ink=(uint32_t(GetRValue(cc.rgbResult))<<24)|(GetGValue(cc.rgbResult)<<16)|(GetBValue(cc.rgbResult)<<8)|255;return true;
+    RECT anchor={pos.x,pos.y,pos.x+1,pos.y+1};
+    const char* cmdName=ring?"@ringFill":"@gradientFill";
+    for(const auto& group:visibleGroups()){
+        bool matched=false;
+        for(const auto& b:group.items){
+            if(b.cmd==cmdName&&b.r.X>=0){
+                POINT tl={int(std::floor(b.r.X*scale)),int(std::floor(b.r.Y*scale))};
+                POINT br={int(std::ceil(b.r.GetRight()*scale)),int(std::ceil(b.r.GetBottom()*scale))};
+                ClientToScreen(h,&tl);ClientToScreen(h,&br);
+                anchor={tl.x,tl.y,br.x,br.y};
+                matched=true;break;
+            }
+        }
+        if(matched)break;
+    }
+    auto pick=[&](uint32_t& ink,const wchar_t* caption){
+        studio_ui::ColorPickerOptions opts;
+        opts.owner=h;
+        opts.title=caption;
+        opts.initialColor=ink;
+        opts.hasAnchorRect=true;
+        opts.anchorRect=anchor;
+        auto res=studio_ui::pickColor(opts);
+        if(res.action!=studio_ui::ColorPickerAction::ColorSelected)return false;
+        ink=(res.color&0xFFFFFF00u)|255u;
+        return true;
     };
-    if(choice<=2){if(!pick(start))return;if(choice==1)end=0;else if(!pick(end))return;}
+    if(choice==1){if(!pick(start,L"颜色"))return;end=0;}
+    else if(choice==2){if(!pick(start,L"起点色"))return;if(!pick(end,L"终点色"))return;}
     if(choice==4){start=0xFFEDAAFF;end=0xFF847AFF;}
     if(choice==5){start=0xB8F4D4FF;end=0x50BDE5FF;}
     if(choice==6)start=end=0;

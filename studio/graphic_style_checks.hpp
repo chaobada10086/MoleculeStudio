@@ -100,13 +100,53 @@ void App::graphicStyleCheck(const std::string& dir){
     s.selected.clear();require(applyGraphicsStyle(.6,0x000000FFu,true,true).ok(),"restore future default graphic format");switchTab(1);layout();s.fit();screenshot(dir+"/compact-graphics-format.png");
     require(applyGraphicsStyle(.75,0x0046DCFFu,true,true).ok(),"visible format fixture");
     require(graphicWidthText(s.graphicsWidth)=="0.75 磅","line width remains visible");
-    for(unsigned palette:{3000u,3200u}){
-        Bitmap sample(160,40,PixelFormat32bppARGB);
-        Graphics target(&sample);
-        DRAWITEMSTRUCT item={};item.CtlType=ODT_MENU;item.itemData=palette+2;item.rcItem={0,0,160,40};
+    {
+        Bitmap widthSample(260,40,PixelFormat32bppARGB);
+        Graphics target(&widthSample);
+        DRAWITEMSTRUCT item={};item.CtlType=ODT_MENU;item.itemData=2003;item.rcItem={0,0,260,40};
         item.hDC=target.GetHDC();bool drawn=drawGraphicStyleItem(&item);target.ReleaseHDC(item.hDC);
-        Color pixel;sample.GetPixel(80,20,&pixel);
-        require(drawn&&pixel.GetR()==0&&pixel.GetG()==70&&pixel.GetB()==220,"both palettes paint the blue swatch");
+        require(drawn,"line width menu item remains owner-drawn");
+    }
+    {
+        uint32_t parsed=0;
+        require(studio_ui::parseHexColor(L"#3A7BD5",parsed)&&parsed==0x3A7BD5FFu,"parseHexColor parses 6-digit hex");
+        require(studio_ui::parseHexColor(L"128c7e",parsed)&&parsed==0x128C7EFFu,"parseHexColor parses bare hex");
+        require(studio_ui::parseHexColor(L"#0f8",parsed)&&parsed==0x00FF88FFu,"parseHexColor expands 3-digit hex");
+        require(!studio_ui::parseHexColor(L"#12345",parsed),"parseHexColor rejects malformed hex");
+        auto saveBitmapPng=[&](Bitmap& bmp,const std::string& filename){
+            UINT count=0,bytes=0;GetImageEncodersSize(&count,&bytes);std::vector<uint8_t> storage(bytes);
+            auto encoders=(ImageCodecInfo*)storage.data();GetImageEncoders(count,bytes,encoders);
+            for(UINT i=0;i<count;++i)if(wcscmp(encoders[i].MimeType,L"image/png")==0)
+                bmp.Save(W(dir+"/"+filename).c_str(),&encoders[i].Clsid,0);
+        };
+        for(bool fillMode:{false,true}){
+            studio_ui::ColorPopover card;
+            card.opts.title=fillMode?L"图案填充":L"颜色";
+            card.opts.initialColor=0x2563EBFFu;
+            card.opts.initialAlpha=fillMode?178u:255u;
+            card.opts.showNoFill=fillMode;
+            card.opts.showTransparency=fillMode;
+            if(fillMode)card.opts.extraSwatches={{0xE6F2EFFFu,L"浅青色"},{0xDFEBFAFFu,L"浅蓝色"},{0xFFF0DCFFu,L"浅橙色"},{0xFFFFFFFFu,L"白色"}};
+            card.scale=1.f;
+            card.transparencyPercent=studio_ui::ColorPopover::alphaToPercent(card.opts.initialAlpha);
+            card.initFocus();
+            card.layout();
+            require(card.primaryRects.size()==8,"color popover renders 8 prominent swatches");
+            int bmpW=int(std::ceil(card.cardW+studio_ui::ColorPopover::shadowPad()*2.f));
+            int bmpH=int(std::ceil(card.cardH+studio_ui::ColorPopover::shadowPad()*2.f));
+            Bitmap sample(bmpW,bmpH,PixelFormat32bppARGB);
+            {Graphics g(&sample);g.SetPageUnit(UnitPixel);card.paintContent(g);}
+            auto checkSwatch=[&](size_t idx,BYTE r,BYTE gg,BYTE b,const char* label){
+                const auto& sr=card.primaryRects[idx];
+                Color px;sample.GetPixel(int(sr.X+sr.Width*0.5f),int(sr.Y+sr.Height*0.5f),&px);
+                require(px.GetR()==r&&px.GetG()==gg&&px.GetB()==b,label);
+            };
+            checkSwatch(0,0x00,0x00,0x00,"palette paints black swatch");
+            checkSwatch(1,0x25,0x63,0xEB,"palette paints blue swatch");
+            checkSwatch(3,0xDC,0x26,0x26,"palette paints red swatch");
+            checkSwatch(4,0x16,0xA3,0x4A,"palette paints green swatch");
+            saveBitmapPng(sample,fillMode?"color-picker-fill-card.png":"color-picker-card.png");
+        }
     }
     {Bitmap strip(width,top,PixelFormat32bppARGB);Graphics g(&strip);paint(g,true,false);UINT count=0,bytes=0;GetImageEncodersSize(&count,&bytes);std::vector<uint8_t> storage(bytes);auto encoders=(ImageCodecInfo*)storage.data();GetImageEncoders(count,bytes,encoders);for(UINT i=0;i<count;++i)if(wcscmp(encoders[i].MimeType,L"image/png")==0)strip.Save(W(dir+"/visible-format-controls.png").c_str(),&encoders[i].Clsid,0);}
     std::ofstream(dir+"/visible-format-checks.json")<<"{\"independent_width_color_controls\":true,\"width_value\":\"0.75 磅\",\"color_swatches\":true}";

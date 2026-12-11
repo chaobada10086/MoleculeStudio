@@ -1,5 +1,6 @@
 #include "ring_geometry.hpp"
 #include "next/bonds/edit.hpp"
+#include "engine/atom_runs.hpp"
 #include <map>
 #include <deque>
 #include <cmath>
@@ -40,11 +41,14 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
     }
     Vec2 axis=z-a;double axisLength=length(axis);
     bool plainDouble=b.order==BondOrder::Double&&b.display==BondDisplay::Normal&&b.stereo==BondStereo::None;
+    const bool automaticSide=!explicitSide&&!ext.findValue(bonds::kSideExtensionKey);
+    const bool betweenLabels=plainDouble&&studioatom::showsLabel(doc,*first,edges[b.beginAtom].size())&&
+                            studioatom::showsLabel(doc,*last,edges[b.endAtom].size());
     if(plainDouble&&axisLength>1e-6){
         Vec2 u=axis*(1/axisLength),n(-u.y,u.x);
-        // Automatic terminal doubles (e.g. aldehydes) follow the adjacent bond.
-        // Branched carbonyls remain centered; a collinear cumulene stays centered.
-        if(!explicitSide&&axes.side==bonds::DoubleSide::Symmetric){
+        // A terminal double can share a skeleton stroke with the adjacent bond.
+        // Two visible labels interrupt that junction and bookend centered strokes.
+        if(automaticSide&&!betweenLabels&&axes.side==bonds::DoubleSide::Symmetric){
             ObjectId junction=kInvalidObjectId;
             if(edges[b.beginAtom].size()==2&&edges[b.endAtom].size()==1)junction=b.beginAtom;
             if(edges[b.endAtom].size()==2&&edges[b.beginAtom].size()==1)junction=b.endAtom;
@@ -54,7 +58,7 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
         // Centering both strokes leaves the adjoining single bonds dangling.
         // Preserve explicit placement and let the ring projection below handle
         // cycles; carbonyls and cumulenes have different connection rules.
-        if(!explicitSide&&!ext.findValue(bonds::kSideExtensionKey)&&axes.side==bonds::DoubleSide::Symmetric&&
+        if(automaticSide&&!betweenLabels&&axes.side==bonds::DoubleSide::Symmetric&&
            (edges[b.beginAtom].size()>1||edges[b.endAtom].size()>1)&&
            doc.atoms().get(b.beginAtom)->element==6&&doc.atoms().get(b.endAtom)->element==6){
             std::set<ObjectId> seen;std::deque<ObjectId> queue;queue.push_back(b.beginAtom);seen.insert(b.beginAtom);
@@ -74,7 +78,15 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
                 axes.side=side>0?bonds::DoubleSide::Right:bonds::DoubleSide::Left;
         }
     }
-    auto data=bonds::buildBondGeometry(a,z,axes,opts);
+    // The tapered sides of a Haworth drawing are perspective marks, not
+    // stereochemical bonds. Keep them separate from the bond record.
+    auto perspective=ext.findValue("pst.attr.MoleculeStudioHaworthSide");
+    const bool plainHaworth=ext.findValue("pst.attr.MoleculeStudioHaworthPlain")&&b.order==BondOrder::Single;
+    if(plainHaworth){axes.display=BondDisplay::Normal;axes.stereo=BondStereo::None;}
+    const bool tapered=!plainHaworth&&perspective&&b.order==BondOrder::Single&&b.display==BondDisplay::Normal&&b.stereo==BondStereo::None;
+    if(tapered)axes.display=BondDisplay::Wedge;
+    const bool reverse=tapered&&*perspective=="end";
+    auto data=bonds::buildBondGeometry(reverse?z:a,reverse?a:z,axes,opts);
     for(auto& shape:data.shapes)if(shape.strokeWidth<=0)shape.strokeWidth=opts.lineWidth;
     if(plainDouble&&axisLength>1e-6){
         Vec2 u=axis*(1/axisLength),n(-u.y,u.x);
@@ -83,11 +95,12 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
         if(axes.side==bonds::DoubleSide::Left){offsets[0]=0;offsets[1]=-gap;}
         if(axes.side==bonds::DoubleSide::Right){offsets[0]=0;offsets[1]=gap;}
         // "centered" is the editor's explicit centered placement too.
+        const bool trimToNeighbors=!betweenLabels||axes.side==bonds::DoubleSide::Left||axes.side==bonds::DoubleSide::Right;
         data.shapes.clear();
         for(double offset:offsets){
             bonds::BondShape line;line.strokeWidth=opts.lineWidth;
             Vec2 ends[2]={a+n*offset,z+n*offset};ObjectId ids[2]={b.beginAtom,b.endAtom};
-            for(int end=0;end<2;++end){
+            for(int end=0;trimToNeighbors&&end<2;++end){
                 double nearest=axisLength;bool found=false;
                 for(auto edge:edges[ids[end]])if(edge.second!=b.id){
                     Vec2 v=pos(edge.first)-pos(ids[end]);double den=cross(u,v);

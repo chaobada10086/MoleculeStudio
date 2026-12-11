@@ -28,7 +28,7 @@ std::vector<Group> makeExpandedTools(bool text){
         group("段落对齐");copy(4,"@textalign",0);copy(4,"@textalign",1);copy(4,"@textalign",2);copy(4,"@textalign",3);
         group("剪贴板与撤销");result.back().items.push_back(Button("text.copy","复制","copy","@copy"));result.back().items.push_back(Button("text.paste","粘贴","paste","@paste"));copy(0,"@undo");copy(0,"@redo");
     }else{
-        group("图案");result.back().items.push_back(Button("graphics.shapes","插入图案","rect","@shapes"));result.back().items.push_back(Button("graphics.tlc","插入TLC板","table","chooseTLCPlateTool"));result.back().items.push_back(Button("graphics.fill","图案填充","shapeFill","@shapeFill"));result.back().items.push_back(Button("graphics.gradient","渐变色填充","gradient","@gradient"));result.back().items.push_back(Button("graphics.ringfill","环填色","ringFill","@ringFill"));result.back().items.push_back(Button("graphics.text","插入文字","font","chooseEdittingTool_Text"));
+        group("图案");result.back().items.push_back(Button("graphics.shapes","插入图案","rect","@shapes"));result.back().items.push_back(Button("graphics.tlc","插入TLC板","tlcPlate","chooseTLCPlateTool"));result.back().items.push_back(Button("graphics.fill","图案填充","shapeFill","@shapeFill"));result.back().items.push_back(Button("graphics.gradient","渐变色填充","gradient","@gradient"));result.back().items.push_back(Button("graphics.ringfill","环填色","ringFill","@ringFill"));result.back().items.push_back(Button("graphics.text","插入文字","font","chooseEdittingTool_Text"));
         group("基本图形");result.back().items.push_back(Button("graphics.ellipse","椭圆","oval","chooseDrawingTool_Oval_Hollow"));for(const char* command:{"chooseDrawingTool_Line","chooseDrawingTool_Circle_Hollow","chooseDrawingTool_Rectangle_Hollow","chooseDrawingTool_RoundRect_Hollow","chooseDrawingTool_Rectangle_Dashed","chooseDrawingTool_RoundRect_Dashed"})copy(3,command);
         group("曲线");copy(3,"choosePenTool_DrawCurve");copy(3,"choosePenTool_EditCurve");result.back().items.push_back(Button("graphics.trace","矢量描图","vectorTrace","@traceImage"));
         group("箭头样式");result.back().items.push_back(Button("graphics.arrowStyle","选择箭头样式","arrow","@arrows"));
@@ -46,9 +46,11 @@ std::vector<Group> makeExpandedTools(bool text){
 
 
 std::vector<Group> makeTemplateTools(){
-    Group builtins;builtins.name="内置模板";builtins.items={Button("templates.rings","更多环","otherRings","@otherRings"),Button("templates.bio","生物分子","benzene","@bioComponents")};
+    Group builtins;builtins.name="内置模板";builtins.items={Button("templates.rings","更多环","otherRings","@otherRings"),Button("templates.bio","生物分子","biomolecule","@bioComponents"),Button("templates.drugs","药物分子","drugCapsule","@drugLibrary")};
     builtins.items.push_back(Button("templates.inorganic","常见无机试剂","inorganicReagents","@inorganicReagents"));builtins.items.push_back(Button("templates.organic","常见有机合成试剂","organicReagents","@organicReagents"));
-    Group custom;custom.name="自定义模板";custom.items={Button("templates.mine","我的模板","benzene","@customTemplates"),Button("templates.functionalGroups","自定义官能团","benzene","@customGroups"),Button("templates.add","添加自定义模板","rowPlus","@addCustomTemplate")};custom.items.back().enabled=false;
+    builtins.items.push_back(Button("templates.haworth","糖环投影","haworthSugar","@haworthProjection"));
+    builtins.items.push_back(Button("templates.favorites","收藏夹","star","@favoriteTemplates"));
+    Group custom;custom.name="自定义模板";custom.items={Button("templates.mine","我的模板","customTemplate","@customTemplates"),Button("templates.functionalGroups","自定义官能团","functionalGroup","@customGroups"),Button("templates.add","添加自定义模板","templateAdd","@addCustomTemplate")};custom.items.back().enabled=false;
     Group files;files.name="模板文件";files.items={Button("templates.import","导入模板文件","templateImport","@importCustomTemplate"),Button("templates.export","导出模板文件","templateExport","@exportCustomTemplate")};return {builtins,custom,makeProjectionTools(),files};
 }
 std::vector<Group> makeMechanismTools(){

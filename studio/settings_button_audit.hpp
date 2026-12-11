@@ -1,3 +1,4 @@
+#pragma once
 // Native button input, paint states and page inventory for the settings acceptance run.
 struct SettingsButtonAudit {
     HWND target=nullptr;
