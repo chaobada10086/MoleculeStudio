@@ -131,6 +131,34 @@ struct InlineTextEditor {
         auto label=session->doc.atomLabel(a);return label.empty()||label=="C";
     }
     bool manualCase=false;
+    void removeInheritedChemicalItalics(){
+        if(!chemcompletion::formulaLayout()||(format.flags&kItalic)||initial.empty())return;
+        const auto& doc=static_cast<const Document&>(session->doc);
+        const auto saved=doc.extensions(editingObject()).findValue(textbackup::key());
+        if(!saved)return;
+        tinyxml2::XMLDocument backup;
+        if(backup.Parse(saved->c_str())!=tinyxml2::XML_SUCCESS||!backup.RootElement())return;
+        const auto first=backup.RootElement()->FirstChildElement("s");
+        if(!first)return;
+        for(auto run=first;run;run=run->NextSiblingElement("s"))
+            if(run->UnsignedAttribute("flags")&kItalic)return;
+
+        std::wstring current;
+        for(const auto& run:initial)current+=W(run.utf8);
+        const auto mask=automaticItalics(current);
+        if(mask.size()!=current.size()||!chemcompletion::savedFormat(U(current)).empty())return;
+        // RichEdit uses the first run's style when its entire selection is
+        // replaced. Load automatic italics as upright editing text and let the
+        // chemical pass recalculate them for the newly committed spelling.
+        size_t start=0;
+        for(auto& run:initial){
+            const size_t end=start+W(run.utf8).size();
+            if(end>start&&(run.flags&kItalic)&&
+               std::all_of(mask.begin()+start,mask.begin()+end,[](uint8_t italic){return italic!=0;}))
+                run.flags&=~kItalic;
+            start=end;
+        }
+    }
     void begin(ObjectId t,ObjectId a,Vec2 p,bool atEnd=true,double wrap=0){
         if(t!=kInvalidObjectId&&static_cast<const Document&>(session->doc).extensions({ObjectKind::Text,t}).findValue("pst.attr.MoleculeStudioLocked")){
             session->status="请先解锁选中的文字";return;
@@ -144,6 +172,7 @@ struct InlineTextEditor {
         if(t!=kInvalidObjectId){const auto& bag=static_cast<const Document&>(session->doc).extensions(ObjectRef(ObjectKind::Text,t));if(auto width=bag.findValue("studio.text.width"))widthLimit=std::max(0.,std::atof(width->c_str()));}
         if(t!=kInvalidObjectId||a!=kInvalidObjectId){auto& bag=static_cast<const Document&>(session->doc).extensions(editingObject());if(auto colors=bag.findValue("studio.text.colors")){std::istringstream in(*colors);uint32_t c;while(in>>c)initialColors.push_back(c);}if(auto color=bag.findValue("studio.color"))format.colorRGBA=uint32_t(std::strtoull(color->c_str(),0,10));}
         if(t!=kInvalidObjectId||a!=kInvalidObjectId){const auto& bag=static_cast<const Document&>(session->doc).extensions(editingObject());if(auto color=bag.findValue("studio.color.override")){format.colorRGBA=uint32_t(std::strtoull(color->c_str(),0,10));initialColors.assign(initial.size(),format.colorRGBA);}}
+        if(t!=kInvalidObjectId||a!=kInvalidObjectId)removeInheritedChemicalItalics();
         contentWidth=12;contentHeight=20;lastX=lastY=lastW=lastH=0;active=loading=true;session->selected.clear();studio_i18n::sendMessage(hwnd,WM_SETREDRAW,FALSE,0);studio_i18n::setWindowText(hwnd,L"");TextRun base;base.flags=format.flags;base.fontName=family;base.size=size;auto cf=style(base);studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_DEFAULT,(LPARAM)&cf);studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_ALL,(LPARAM)&cf);
         PARAFORMAT2 pf={};pf.cbSize=sizeof(pf);pf.dwMask=PFM_ALIGNMENT|PFM_SPACEBEFORE|PFM_SPACEAFTER|PFM_LINESPACING;pf.wAlignment=format.align==1?PFA_CENTER:format.align==2?PFA_RIGHT:format.align==3?PFA_JUSTIFY:PFA_LEFT;pf.bLineSpacingRule=0;pf.dyLineSpacing=0;studio_i18n::sendMessage(hwnd,EM_SETPARAFORMAT,0,(LPARAM)&pf);
         for(size_t ri=0;ri<initial.size();++ri){auto r=initial[ri];auto w=W(r.utf8);std::wstring normalized;for(auto c:w){if(c==L'\n')normalized+=L'\r';else if(c!=L'\r')normalized+=c;}LONG start=LONG(value().size());select(start,start);auto cs=style(r);if(ri<initialColors.size()){auto color=initialColors[ri];cs.crTextColor=RGB((color>>24)&255,(color>>16)&255,(color>>8)&255);}studio_i18n::sendMessage(hwnd,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&cs);studio_i18n::sendMessage(hwnd,EM_REPLACESEL,FALSE,(LPARAM)normalized.c_str());if(r.flags&kFormula){select(start,start+LONG(normalized.size()));toggle(kFormula);}}

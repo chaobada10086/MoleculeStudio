@@ -1692,6 +1692,7 @@ const std::map<ObjectId,Box>& Session::staleCaptionBounds(){
 render::OverlayScene Session::overlay(bool showCapture){
     render::OverlayScene o;auto nodes=dynamic_cast<arrows::CurveNodes*>(entries[activeIndex].tool.get());if(!moving&&!nodes)studioio::selectionOverlay(*this,o);size_t previewBegin=o.scene().size();
     core::PreviewScene drawingPreview,capturePreview;
+    std::vector<ObjectRef> toolCaptureTargets;
     bool hasToolCapture=false;
     const bool mechanismTool=entries[activeIndex].command=="chooseArrowTool_90_CW"||entries[activeIndex].command=="chooseArrowTool_MechanismFishhook";
     for(const auto& item:ghost.items()){
@@ -1700,11 +1701,13 @@ render::OverlayScene Session::overlay(bool showCapture){
             auto marker=captureMarker(item.subject);
             if(!marker.points.empty()){
                 capturePreview.add(studio_capture::previewMarker(item.subject,marker));
+                toolCaptureTargets.push_back(item.subject);
                 hasToolCapture=true;
             }
         }else if(item.subject.valid()&&((mechanismTool&&(molecular||virtual_bonds::isGuide(doc,item.subject)))||
-                  (molecular&&item.primitive==PreviewPrimitive::Polygon&&item.style.colorRGBA==studio_capture::blue))){
+                  (molecular&&item.primitive==PreviewPrimitive::Polygon&&studio_capture::isCaptureColor(item.style.colorRGBA)))){
             capturePreview.add(item);
+            if(!mechanismTool&&molecular)toolCaptureTargets.push_back(item.subject);
             hasToolCapture=true;
         }else drawingPreview.add(item);
     }
@@ -1714,6 +1717,29 @@ render::OverlayScene Session::overlay(bool showCapture){
     if(graphic)for(size_t i=previewBegin;i<o.scene().size();++i){auto& p=o.scene().mutablePrimitives()[i];if(p.style.stroke.rgba==virtual_bonds::color)continue;p.style.stroke.rgba=graphicsColor;if(command!="chooseTLCPlateTool"&&command.find("chooseDrawingTool_")!=0)p.style.fill.rgba=graphicsColor;if(graphicsWidth>0&&entries[activeIndex].owner!="T07"&&entries[activeIndex].owner!="T08")p.style.strokeWidth=graphicsWidth;p.bounds=render::geom::computeBounds(p,.6);}
     if(bondDrawing||command.find("chooseArrowTool_")==0)for(auto& p:o.scene().mutablePrimitives())if(p.kind==render::PrimKind::Polygon&&p.style.fill.enabled)p.style.stroke.enabled=false;
     if(nodes){core::PreviewScene handles;nodes->appendHandles(*this,handles);builder.buildPreview(handles,view(),&o);}
+    // Re-emit captured label/bond ink above the translucent capture marker so
+    // underlying glyphs and strokes keep full contrast across GL/DX11/GDI+.
+    auto preserveCapturedInk=[&](ObjectRef target,bool includeIncidentBonds=false){
+        if(target.kind!=ObjectKind::Atom&&target.kind!=ObjectKind::Bond)return;
+        auto emitObject=[&](ObjectRef ref){
+            bool emitted=false;
+            for(const auto& p:scene.primitives()){
+                if(p.source!=ref||p.layer.value!=100u)continue;
+                auto ink=p;
+                ink.layer=render::LayerId(900);
+                ink.z=105;
+                ink.cacheKey=0;
+                o.scene().add(std::move(ink));
+                emitted=true;
+            }
+            return emitted;
+        };
+        const bool emitted=emitObject(target);
+        if(includeIncidentBonds&&!emitted&&target.kind==ObjectKind::Atom&&doc.atoms().alive(target.id)){
+            for(auto bid:doc.incidentBonds(target.id))
+                emitObject(ObjectRef(ObjectKind::Bond,bid));
+        }
+    };
     const size_t captureBegin=o.scene().size();
     builder.buildPreview(capturePreview,view(),&o);
     for(size_t i=captureBegin;i<o.scene().size();++i){
@@ -1723,27 +1749,29 @@ render::OverlayScene Session::overlay(bool showCapture){
             p.bounds=Box(p.points.front(),p.points.front()+Vec2(p.textSize*p.text.size(),p.textSize*1.2));
         }
     }
-    auto ring=[&](Vec2 p,bool joined){
-        render::Primitive q;q.kind=render::PrimKind::Polyline;q.style.stroke=render::Paint(joined?0x15803DFF:0x2563EBFF,true);q.style.fill.enabled=false;q.style.strokeWidth=view().deviceRadiusToDocument(2.5);q.layer=render::LayerId(900);q.z=100;
-        double r=view().deviceRadiusToDocument(joined?11:9);
-        for(int i=0;i<=40;++i)q.points.push_back(p+Vec2(std::cos(i*6.283185307/40),std::sin(i*6.283185307/40))*r);
-        q.bounds=render::geom::computeBounds(q,.6);
-        auto halo=q;halo.style.stroke.rgba=0xFFFFFFFF;halo.style.strokeWidth=view().deviceRadiusToDocument(5);halo.bounds=render::geom::computeBounds(halo,.6);o.scene().add(halo);o.scene().add(q);
-        if(joined){q.kind=render::PrimKind::Segment;q.points={p-Vec2(r*.5,0),p+Vec2(r*.5,0)};o.scene().add(q);q.points={p-Vec2(0,r*.5),p+Vec2(0,r*.5)};o.scene().add(q);}
-    };
+    for(auto target:toolCaptureTargets)preserveCapturedInk(target,false);
     const auto& hs=input.hotspot();
     if(showCapture&&hs.valid()&&!moving&&!selecting&&!mechanismTool&&!hasToolCapture){
         auto marker=captureMarker(hs.object);
         if(!marker.points.empty()){
             marker.bounds=render::geom::computeBounds(marker,.6);
             o.scene().add(marker);
+            preserveCapturedInk(hs.object,true);
         }
     }
-    if(bondDrawing&&!ghost.items().empty()){ring(bondOrigin.point,false);ring(bondSnap.endpoint,bondSnap.joined);}
+    if(bondDrawing&&!ghost.items().empty()){
+        studio_capture::appendBondEndpoint(o.scene(),view(),bondOrigin.point,studio_capture::EndpointRole::Start);
+        studio_capture::appendBondEndpoint(o.scene(),view(),bondSnap.endpoint,
+            bondSnap.joined?studio_capture::EndpointRole::Joined:studio_capture::EndpointRole::Free);
+        if(bondOrigin.joined)preserveCapturedInk(bondOrigin.target,false);
+        if(bondSnap.joined)preserveCapturedInk(bondSnap.target,false);
+    }
     for(const auto& warning:valenceWarnings()){
         const auto id=warning.first;
+        const auto* a=doc.atoms().alive(id);
+        if(!a)continue;
         const ObjectRef atom(ObjectKind::Atom,id);
-        auto q=captureMarker(atom);
+        auto q=studio_capture::warningMarker(doc,view(),a->id,a->position);
         if(q.points.empty())continue;
         q.kind=render::PrimKind::Polyline;
         q.points.push_back(q.points.front());

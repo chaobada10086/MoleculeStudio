@@ -1256,6 +1256,8 @@ Error writeDocument(Writer& writer) {
             for(auto& cell:data.cells)if(cell.kind==graphics::CellKind::Text){auto text=document.texts().alive(cell.text);if(!text)return fail("table text is missing",ErrorCode::NotFound);cell.text=writer.objectId(ObjectRef(ObjectKind::Text,text->id),text->sourceId);}
             out<<"<group";attributeInteger(out,"id",writer.objectId(ref,document.tables().get(ref.id)->sourceId));
             if(auto links=document.extensions(ref).findValue("studio.chargeTable"))attribute(out,"MoleculeStudioChargeTable",*links);
+            if(document.extensions(ref).findValue("studio.table.headerRow"))
+                attribute(out,"MoleculeStudioTableHeader",std::string(graphics::tableHeaderRow(document,ref.id)?"yes":"no"));
             attribute(out,"MoleculeStudioTable",graphics::encodeTableParams(data));attribute(out,"MoleculeStudioStyle",graphics::tableStyle(document,ref.id));
             std::ostringstream box;box.precision(17);box<<data.grid.frame.min.x<<" "<<data.grid.frame.min.y<<" "<<data.grid.frame.max.x<<" "<<data.grid.frame.max.y;attribute(out,"BoundingBox",box.str());out<<">";
             for(const auto& line:lines){out<<"<graphic";attributeInteger(out,"id",writer.reserveFileId());attribute(out,"GraphicType",std::string("Line"));

@@ -1029,7 +1029,7 @@ Error resolveBond(ReaderContext& ctx, const XMLElement* element, RawRegion* regi
     const ObjectRef ref(ObjectKind::Bond, id);
     if(order==core::BondOrder::Double && element->Attribute("MoleculeStudioUnspecifiedEZ","yes"))
         ctx.document.extensions(ref).set("studio.bond.unspecifiedEZ","yes");
-    for(const char* key:{"MoleculeStudioInsetDash","MoleculeStudioRepeatBegin","MoleculeStudioRepeatEnd","ShowPerspective","DoublePosition","DoubleBondSpacing","LineWidth","BoldWidth","HashSpacing","Visible","MoleculeStudioBridgeLayer","MoleculeStudioPerspectiveFront","MoleculeStudioProjectionBegin","MoleculeStudioProjectionEnd"})if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
+    for(const char* key:{"MoleculeStudioInsetDash","MoleculeStudioRepeatBegin","MoleculeStudioRepeatEnd","ShowPerspective","DoublePosition","DoubleBondSpacing","LineWidth","BoldWidth","HashSpacing","Visible","MoleculeStudioBridgeLayer","MoleculeStudioPerspectiveFront","MoleculeStudioHaworthSide","MoleculeStudioHaworthPlain","MoleculeStudioProjectionBegin","MoleculeStudioProjectionEnd"})if(const char* value=element->Attribute(key))ctx.document.extensions(ref).set(std::string("pst.attr.")+key,value);
     sourceAppearance(ctx,element,ref);
     if (region) {
         region->ref = ref;
@@ -2110,6 +2110,7 @@ core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
     const std::string& input=(projections||arrows)?prepared:bytes;
     std::string tableInput;
     std::map<size_t,std::string> chargeTables;std::vector<std::pair<graphics::TableData,std::string>> tables;std::set<size_t> lockedTables,lockedFigures;
+    std::map<size_t,bool> tableHeaders;
     std::vector<std::pair<experimental::PlateFigure,experimental::PlateFrame>> figures;std::vector<double> figureDiameters;std::vector<bool> figureRf;
     tinyxml2::XMLDocument tableXml;
     if((input.find("<tlcplate")!=std::string::npos||input.find("MoleculeStudioTLC")!=std::string::npos||input.find("MoleculeStudioTable")!=std::string::npos)&&tableXml.Parse(input.c_str())==tinyxml2::XML_SUCCESS&&tableXml.RootElement()){
@@ -2149,6 +2150,8 @@ core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
                     if(node->Attribute("MoleculeStudioLocked","yes"))lockedFigures.insert(figures.size());figures.push_back({figure,frame});parent->DeleteChild(node);
                 }else if(auto params=node->Attribute("MoleculeStudioTable")){bool ok=false;auto data=graphics::decodeTableParams(params,&ok);if(!ok)return Error(ErrorCode::ParseError,"Invalid table metadata");
                     if(auto bb=node->Attribute("BoundingBox")){std::istringstream b(bb);if(!(b>>data.grid.frame.min.x>>data.grid.frame.min.y>>data.grid.frame.max.x>>data.grid.frame.max.y))return Error(ErrorCode::ParseError,"Invalid table frame");}
+                    if(node->Attribute("MoleculeStudioTableHeader","yes"))tableHeaders[tables.size()]=true;
+                    else if(node->Attribute("MoleculeStudioTableHeader","no"))tableHeaders[tables.size()]=false;
                     if(node->Attribute("MoleculeStudioLocked","yes"))lockedTables.insert(tables.size());if(auto links=node->Attribute("MoleculeStudioChargeTable"))chargeTables[tables.size()]=links;tables.push_back({data,node->Attribute("MoleculeStudioStyle")?node->Attribute("MoleculeStudioStyle"):"grid"});parent->DeleteChild(node);
                 }else{auto e=scan(node);if(!e.ok())return e;}node=next;
             }return Error();};
@@ -2179,6 +2182,8 @@ core::Error readCdxml(const std::string& sourceBytes, core::Document& document,
             for(auto& cell:data.cells)if(cell.kind==graphics::CellKind::Text){auto found=textIds.find(int(cell.text));if(found==textIds.end())return Error(ErrorCode::ParseError,"Table cell text reference is missing");cell.text=found->second;scratch.texts().mutableGet(cell.text)->role=core::TextRole::TableCell;}
             core::ObjectId id;auto e=graphics::createTable(scratch,data.grid,&id);if(!e.ok())return e;e=graphics::writeTable(scratch,id,data);if(!e.ok())return e;
             scratch.extensions(core::ObjectRef(core::ObjectKind::Table,id)).set("studio.table.style",table.second);
+            auto header=tableHeaders.find(size_t(&table-tables.data()));
+            if(header!=tableHeaders.end())scratch.extensions({core::ObjectKind::Table,id}).set("studio.table.headerRow",header->second?"1":"0");
             auto charge=chargeTables.find(size_t(&table-tables.data()));if(charge!=chargeTables.end())scratch.extensions({core::ObjectKind::Table,id}).set("studio.chargeTable",charge->second);
             if(lockedTables.count(size_t(&table-tables.data()))){
                 scratch.extensions({core::ObjectKind::Table,id}).set("pst.attr.MoleculeStudioLocked","yes");

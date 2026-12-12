@@ -93,6 +93,429 @@ class BrushSlider:TrackBar {
         base.WndProc(ref m);
     }
 }
+class StudioColorPicker {
+    // Mirrored from studio/color_picker.hpp so WinForms matches the native C++ picker.
+    public struct SwatchItem {
+        public Color Color;
+        public string Name;
+        public SwatchItem(int r,int g,int b,string name){Color=Color.FromArgb(255,r,g,b);Name=name;}
+    }
+    public static readonly SwatchItem[] PrimarySwatches=new[]{
+        new SwatchItem(0x00,0x00,0x00,"黑色"),
+        new SwatchItem(0x25,0x63,0xEB,"蓝色"),
+        new SwatchItem(0x7C,0x3A,0xED,"紫色"),
+        new SwatchItem(0xDC,0x26,0x26,"红色"),
+        new SwatchItem(0x16,0xA3,0x4A,"绿色"),
+        new SwatchItem(0xEA,0xB3,0x08,"黄色"),
+        new SwatchItem(0x64,0x74,0x8B,"蓝灰"),
+        new SwatchItem(0x33,0x41,0x55,"石板灰")
+    };
+    public static readonly SwatchItem[] ExtendedSwatches=new[]{
+        new SwatchItem(0xFF,0xFF,0xFF,"白色"),
+        new SwatchItem(0xDC,0x1E,0x1E,"经典红"),
+        new SwatchItem(0x00,0x46,0xDC,"经典蓝"),
+        new SwatchItem(0x00,0x8C,0x46,"经典绿"),
+        new SwatchItem(0xB4,0x00,0xB4,"经典紫"),
+        new SwatchItem(0xE6,0x82,0x00,"橙色"),
+        new SwatchItem(0x6E,0x6E,0x6E,"中灰"),
+        new SwatchItem(0x0D,0x94,0x88,"青绿")
+    };
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int value,int size);
+    static void ApplyRoundedCorners(IntPtr handle){
+        try{int pref=2;DwmSetWindowAttribute(handle,33,ref pref,sizeof(int));}catch{}
+    }
+    static bool SameRgb(Color a,Color b){return a.R==b.R&&a.G==b.G&&a.B==b.B;}
+    static double Luminance(Color c){
+        Func<int,double> lin=v=>{double x=v/255.0;return x<=0.04045?x/12.92:Math.Pow((x+0.055)/1.055,2.4);};
+        return 0.2126*lin(c.R)+0.7152*lin(c.G)+0.0722*lin(c.B);
+    }
+    static GraphicsPath RoundRect(RectangleF r,float radius){
+        var p=new GraphicsPath();
+        float d=Math.Max(1f,Math.Min(radius*2f,Math.Min(r.Width,r.Height)));
+        p.AddArc(r.X,r.Y,d,d,180,90);
+        p.AddArc(r.Right-d,r.Y,d,d,270,90);
+        p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);
+        p.AddArc(r.X,r.Bottom-d,d,d,90,90);
+        p.CloseFigure();
+        return p;
+    }
+    static void PaintSwatch(Graphics g,RectangleF cell,Color fill,bool selected,bool hovered,bool focused,Color accent,float dpi){
+        float inset=3f*dpi;
+        var inner=new RectangleF(cell.X+inset,cell.Y+inset,cell.Width-inset*2f,cell.Height-inset*2f);
+        float radius=Math.Min(5.5f*dpi,inner.Width*0.26f);
+        if(hovered&&!selected){
+            using(var hp=RoundRect(cell,radius+2f*dpi))
+            using(var hb=new SolidBrush(Color.FromArgb(236,242,250)))
+                g.FillPath(hb,hp);
+        }
+        using(var fp=RoundRect(inner,radius))
+        using(var fb=new SolidBrush(Color.FromArgb(255,fill.R,fill.G,fill.B))){
+            g.FillPath(fb,fp);
+            double lum=Luminance(fill);
+            using(var op=new Pen(lum>0.65?Color.FromArgb(88,15,23,42):Color.FromArgb(30,15,23,42),1f*dpi))
+                g.DrawPath(op,fp);
+        }
+        if(selected||focused){
+            var ring=new RectangleF(cell.X+0.8f*dpi,cell.Y+0.8f*dpi,cell.Width-1.6f*dpi,cell.Height-1.6f*dpi);
+            using(var rp=RoundRect(ring,radius+2.2f*dpi))
+            using(var pen=new Pen(accent,(selected?1.85f:1.25f)*dpi))
+                g.DrawPath(pen,rp);
+        }
+    }
+    static void RgbToHsv(Color c,out double h,out double s,out double v){
+        double rf=c.R/255.0,gf=c.G/255.0,bf=c.B/255.0;
+        double mx=Math.Max(rf,Math.Max(gf,bf)),mn=Math.Min(rf,Math.Min(gf,bf)),d=mx-mn;
+        v=mx;s=mx>1e-9?d/mx:0.0;
+        if(d<=1e-9)h=0.0;
+        else if(mx==rf){h=60.0*(((gf-bf)/d)%6.0);if(h<0)h+=360.0;}
+        else if(mx==gf)h=60.0*(((bf-rf)/d)+2.0);
+        else h=60.0*(((rf-gf)/d)+4.0);
+    }
+    static Color HsvToRgb(double h,double s,double v){
+        h=h%360.0;if(h<0)h+=360.0;
+        s=Math.Max(0.0,Math.Min(1.0,s));v=Math.Max(0.0,Math.Min(1.0,v));
+        double c=v*s,x=c*(1.0-Math.Abs((h/60.0)%2.0-1.0)),m=v-c;
+        double rf=0,gf=0,bf=0;
+        if(h<60){rf=c;gf=x;}else if(h<120){rf=x;gf=c;}else if(h<180){gf=c;bf=x;}
+        else if(h<240){gf=x;bf=c;}else if(h<300){rf=x;bf=c;}else{rf=c;bf=x;}
+        return Color.FromArgb(255,
+            Math.Max(0,Math.Min(255,(int)Math.Round((rf+m)*255.0))),
+            Math.Max(0,Math.Min(255,(int)Math.Round((gf+m)*255.0))),
+            Math.Max(0,Math.Min(255,(int)Math.Round((bf+m)*255.0))));
+    }
+    static bool TryParseHex(string text,out Color color){
+        color=Color.Black;
+        if(text==null)return false;
+        string s=text.Trim();
+        if(s.StartsWith("#"))s=s.Substring(1);
+        if(s.Length==3)s=""+s[0]+s[0]+s[1]+s[1]+s[2]+s[2];
+        if(s.Length!=6)return false;
+        int rgb;
+        if(!int.TryParse(s,System.Globalization.NumberStyles.HexNumber,System.Globalization.CultureInfo.InvariantCulture,out rgb))return false;
+        color=Color.FromArgb(255,(rgb>>16)&255,(rgb>>8)&255,rgb&255);
+        return true;
+    }
+    class CustomDialog:Form {
+        readonly Color original,accent;
+        readonly float dpi;
+        readonly List<SwatchItem> swatches=new List<SwatchItem>();
+        readonly List<RectangleF> swatchRects=new List<RectangleF>();
+        readonly TextBox hexBox=new TextBox(),rBox=new TextBox(),gBox=new TextBox(),bBox=new TextBox();
+        readonly ToolTip tip=new ToolTip();
+        Rectangle svRect,hueRect,origRect,currRect;
+        Bitmap svBmp,hueBmp;
+        double hue,sat,val;
+        int dragMode,hoverSwatch=-1;
+        bool updating;
+        public Color SelectedColor{get;private set;}
+        public CustomDialog(string title,Color initial,Color themeAccent){
+            original=Color.FromArgb(255,initial.R,initial.G,initial.B);
+            SelectedColor=original;
+            accent=themeAccent;
+            RgbToHsv(original,out hue,out sat,out val);
+            swatches.AddRange(PrimarySwatches);
+            swatches.AddRange(ExtendedSwatches);
+            Text=string.IsNullOrEmpty(title)?"更多颜色":title;
+            FormBorderStyle=FormBorderStyle.FixedDialog;
+            MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;
+            StartPosition=FormStartPosition.CenterParent;
+            BackColor=Color.White;ForeColor=Color.FromArgb(32,43,61);
+            Font=new Font("Microsoft YaHei UI",9f);
+            DoubleBuffered=true;KeyPreview=true;
+            using(var g=CreateGraphics())dpi=Math.Max(1f,g.DpiX/96f);
+            Func<int,int> S=v=>(int)Math.Round(v*dpi);
+            ClientSize=new Size(S(264),S(326));
+            svRect=new Rectangle(S(14),S(12),S(210),S(112));
+            hueRect=new Rectangle(S(232),S(12),S(18),S(112));
+            origRect=new Rectangle(S(14),S(134),S(36),S(24));
+            currRect=new Rectangle(S(50),S(134),S(36),S(24));
+            Action<TextBox,int,int,int,int> placeBox=(box,x,y,w,max)=>{
+                box.SetBounds(S(x),S(y),S(w),S(22));box.MaxLength=max;box.BorderStyle=BorderStyle.FixedSingle;
+                Controls.Add(box);
+            };
+            placeBox(hexBox,102,135,76,7);
+            placeBox(rBox,14,174,56,3);
+            placeBox(gBox,80,174,56,3);
+            placeBox(bBox,146,174,56,3);
+            for(int i=0;i<swatches.Count;i++){
+                int col=i%8,row=i/8;
+                swatchRects.Add(new RectangleF(S(14)+col*S(30),S(210)+row*S(30),S(26),S(26)));
+            }
+            var cancel=new Button{Text="取消",DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,BackColor=Color.White,ForeColor=Color.FromArgb(32,43,61)};
+            cancel.FlatAppearance.BorderColor=Color.FromArgb(205,213,224);
+            cancel.SetBounds(S(112),S(284),S(64),S(28));
+            var ok=new Button{Text="确定",DialogResult=DialogResult.OK,FlatStyle=FlatStyle.Flat,BackColor=accent,ForeColor=Color.White};
+            ok.FlatAppearance.BorderSize=0;
+            ok.SetBounds(S(184),S(284),S(66),S(28));
+            Controls.Add(cancel);Controls.Add(ok);
+            AcceptButton=ok;CancelButton=cancel;
+            hexBox.TextChanged+=(o,e)=>{
+                if(updating)return;
+                Color parsed;
+                if(TryParseHex(hexBox.Text,out parsed)){SetColor(parsed,true,false,true);}
+            };
+            EventHandler rgbChanged=(o,e)=>{
+                if(updating)return;
+                int rv,gv,bv;
+                if(int.TryParse(rBox.Text,out rv)&&int.TryParse(gBox.Text,out gv)&&int.TryParse(bBox.Text,out bv)){
+                    rv=Math.Max(0,Math.Min(255,rv));gv=Math.Max(0,Math.Min(255,gv));bv=Math.Max(0,Math.Min(255,bv));
+                    SetColor(Color.FromArgb(255,rv,gv,bv),true,true,false);
+                }
+            };
+            rBox.TextChanged+=rgbChanged;gBox.TextChanged+=rgbChanged;bBox.TextChanged+=rgbChanged;
+            RebuildHue();RebuildSv();SyncBoxes(true,true);
+        }
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);ApplyRoundedCorners(Handle);}
+        protected override void Dispose(bool disposing){
+            if(disposing){if(svBmp!=null)svBmp.Dispose();if(hueBmp!=null)hueBmp.Dispose();tip.Dispose();}
+            base.Dispose(disposing);
+        }
+        void RebuildHue(){
+            if(hueBmp!=null)hueBmp.Dispose();
+            int w=Math.Max(1,hueRect.Width),h=Math.Max(1,hueRect.Height);
+            hueBmp=new Bitmap(w,h,PixelFormat.Format32bppArgb);
+            for(int y=0;y<h;y++){
+                Color c=HsvToRgb(360.0*y/Math.Max(1,h-1),1.0,1.0);
+                for(int x=0;x<w;x++)hueBmp.SetPixel(x,y,c);
+            }
+        }
+        void RebuildSv(){
+            if(svBmp!=null)svBmp.Dispose();
+            int w=Math.Max(1,svRect.Width),h=Math.Max(1,svRect.Height);
+            svBmp=new Bitmap(w,h,PixelFormat.Format32bppArgb);
+            for(int y=0;y<h;y++){
+                double vv=1.0-(double)y/Math.Max(1,h-1);
+                for(int x=0;x<w;x++){
+                    double ss=(double)x/Math.Max(1,w-1);
+                    svBmp.SetPixel(x,y,HsvToRgb(hue,ss,vv));
+                }
+            }
+        }
+        void SyncBoxes(bool syncHex,bool syncRgb){
+            updating=true;
+            if(syncHex)hexBox.Text="#"+SelectedColor.R.ToString("X2")+SelectedColor.G.ToString("X2")+SelectedColor.B.ToString("X2");
+            if(syncRgb){
+                rBox.Text=SelectedColor.R.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                gBox.Text=SelectedColor.G.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                bBox.Text=SelectedColor.B.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            updating=false;
+        }
+        void SetColor(Color c,bool updateHsv,bool syncHex,bool syncRgb){
+            SelectedColor=Color.FromArgb(255,c.R,c.G,c.B);
+            if(updateHsv){double oldH=hue;RgbToHsv(SelectedColor,out hue,out sat,out val);if(sat<1e-6)hue=oldH;RebuildSv();}
+            SyncBoxes(syncHex,syncRgb);
+            Invalidate();
+        }
+        void UpdateDrag(Point pt){
+            if(dragMode==1){
+                sat=Math.Max(0.0,Math.Min(1.0,(pt.X-svRect.Left)/(double)Math.Max(1,svRect.Width-1)));
+                val=Math.Max(0.0,Math.Min(1.0,1.0-(pt.Y-svRect.Top)/(double)Math.Max(1,svRect.Height-1)));
+                SelectedColor=HsvToRgb(hue,sat,val);
+                SyncBoxes(true,true);Invalidate();
+            }else if(dragMode==2){
+                hue=Math.Max(0.0,Math.Min(359.99,360.0*(pt.Y-hueRect.Top)/(double)Math.Max(1,hueRect.Height-1)));
+                RebuildSv();SelectedColor=HsvToRgb(hue,sat,val);
+                SyncBoxes(true,true);Invalidate();
+            }
+        }
+        protected override void OnMouseDown(MouseEventArgs e){
+            base.OnMouseDown(e);
+            if(e.Button!=MouseButtons.Left)return;
+            if(svRect.Contains(e.Location)){dragMode=1;Capture=true;UpdateDrag(e.Location);return;}
+            if(hueRect.Contains(e.Location)){dragMode=2;Capture=true;UpdateDrag(e.Location);return;}
+            if(origRect.Contains(e.Location)){SetColor(original,true,true,true);return;}
+            for(int i=0;i<swatchRects.Count;i++){
+                if(swatchRects[i].Contains(e.Location)){SetColor(swatches[i].Color,true,true,true);return;}
+            }
+        }
+        protected override void OnMouseMove(MouseEventArgs e){
+            base.OnMouseMove(e);
+            if(dragMode!=0){UpdateDrag(e.Location);return;}
+            int hit=-1;
+            for(int i=0;i<swatchRects.Count;i++)if(swatchRects[i].Contains(e.Location)){hit=i;break;}
+            if(hit!=hoverSwatch){
+                hoverSwatch=hit;
+                tip.SetToolTip(this,hit>=0?swatches[hit].Name:"");
+                Invalidate();
+            }
+        }
+        protected override void OnMouseUp(MouseEventArgs e){
+            base.OnMouseUp(e);
+            if(dragMode!=0){dragMode=0;Capture=false;}
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            if(svBmp!=null)g.DrawImageUnscaled(svBmp,svRect.Location);
+            if(hueBmp!=null)g.DrawImageUnscaled(hueBmp,hueRect.Location);
+            using(var bp=new Pen(Color.FromArgb(205,213,224),1f*dpi)){
+                g.DrawRectangle(bp,svRect);g.DrawRectangle(bp,hueRect);
+            }
+            float sx=svRect.Left+(float)(sat*(svRect.Width-1));
+            float sy=svRect.Top+(float)((1.0-val)*(svRect.Height-1));
+            float sr=5f*dpi;
+            using(var outer=new Pen(Color.White,2f*dpi))
+            using(var inner=new Pen(Color.FromArgb(32,43,61),1f*dpi)){
+                g.DrawEllipse(outer,sx-sr,sy-sr,sr*2,sr*2);
+                g.DrawEllipse(inner,sx-sr-1f,sy-sr-1f,sr*2+2f,sr*2+2f);
+            }
+            float hy=hueRect.Top+(float)((hue/360.0)*(hueRect.Height-1));
+            using(var hp=new Pen(Color.FromArgb(32,43,61),2f*dpi))
+                g.DrawRectangle(hp,hueRect.Left-1,hy-2f*dpi,hueRect.Width+2,4f*dpi);
+            using(var ob=new SolidBrush(original))g.FillRectangle(ob,origRect);
+            using(var cb=new SolidBrush(SelectedColor))g.FillRectangle(cb,currRect);
+            using(var bp=new Pen(Color.FromArgb(205,213,224),1f*dpi)){
+                g.DrawRectangle(bp,origRect);g.DrawRectangle(bp,currRect);
+            }
+            using(var lblFont=new Font("Microsoft YaHei UI",8f))
+            using(var mb=new SolidBrush(Color.FromArgb(96,110,130))){
+                g.DrawString("HEX",lblFont,mb,hexBox.Left,hexBox.Top-14f*dpi);
+                g.DrawString("R",lblFont,mb,rBox.Left,rBox.Top-14f*dpi);
+                g.DrawString("G",lblFont,mb,gBox.Left,gBox.Top-14f*dpi);
+                g.DrawString("B",lblFont,mb,bBox.Left,bBox.Top-14f*dpi);
+            }
+            for(int i=0;i<swatches.Count;i++){
+                PaintSwatch(g,swatchRects[i],swatches[i].Color,SameRgb(SelectedColor,swatches[i].Color),i==hoverSwatch,false,accent,dpi);
+            }
+        }
+    }
+    class Popover:Form {
+        readonly string caption;
+        readonly Color initialColor,accent;
+        readonly float dpi;
+        readonly RectangleF[] swatchRects=new RectangleF[8];
+        readonly RectangleF moreRect;
+        readonly ToolTip tip=new ToolTip();
+        int hoverIndex=-1,focusIndex=0;
+        bool openingCustom;
+        public Color SelectedColor{get;private set;}
+        protected override CreateParams CreateParams{
+            get{
+                var cp=base.CreateParams;
+                cp.ClassStyle|=0x00020000; // CS_DROPSHADOW
+                return cp;
+            }
+        }
+        public Popover(string title,Color initial,Color themeAccent,Control anchor){
+            caption=string.IsNullOrEmpty(title)?"颜色":title;
+            initialColor=Color.FromArgb(255,initial.R,initial.G,initial.B);
+            SelectedColor=initialColor;
+            accent=themeAccent;
+            FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
+            BackColor=Color.White;DoubleBuffered=true;KeyPreview=true;
+            using(var g=CreateGraphics())dpi=Math.Max(1f,g.DpiX/96f);
+            float pad=10f*dpi,headerH=20f*dpi,cell=30f*dpi,gap=4f*dpi,moreH=28f*dpi;
+            float gridW=4*cell+3*gap;
+            float w=pad*2f+gridW;
+            float gridTop=pad+headerH+4f*dpi;
+            for(int i=0;i<8;i++){
+                int col=i%4,row=i/4;
+                swatchRects[i]=new RectangleF(pad+col*(cell+gap),gridTop+row*(cell+gap),cell,cell);
+                if(SameRgb(PrimarySwatches[i].Color,initialColor))focusIndex=i;
+            }
+            float divY=gridTop+2*cell+gap+8f*dpi;
+            moreRect=new RectangleF(pad,divY+5f*dpi,gridW,moreH);
+            float h=moreRect.Bottom+pad;
+            ClientSize=new Size((int)Math.Ceiling(w),(int)Math.Ceiling(h));
+            var work=(anchor!=null?Screen.FromControl(anchor):Screen.FromPoint(Cursor.Position)).WorkingArea;
+            Point pos=anchor!=null?anchor.PointToScreen(new Point(0,anchor.Height+(int)(4*dpi))):Cursor.Position;
+            if(pos.Y+Height>work.Bottom&&anchor!=null){
+                pos=anchor.PointToScreen(new Point(0,-Height-(int)(4*dpi)));
+            }
+            pos.X=Math.Max(work.Left+4,Math.Min(work.Right-Width-4,pos.X));
+            pos.Y=Math.Max(work.Top+4,Math.Min(work.Bottom-Height-4,pos.Y));
+            Location=pos;
+            Deactivate+=(o,e)=>{if(!openingCustom&&DialogResult==DialogResult.None){DialogResult=DialogResult.Cancel;Close();}};
+        }
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);ApplyRoundedCorners(Handle);}
+        protected override void Dispose(bool disposing){if(disposing)tip.Dispose();base.Dispose(disposing);}
+        void OpenMore(){
+            openingCustom=true;
+            Hide();
+            using(var dlg=new CustomDialog(caption,initialColor,accent)){
+                if(dlg.ShowDialog(Owner)==DialogResult.OK){
+                    SelectedColor=dlg.SelectedColor;
+                    DialogResult=DialogResult.OK;
+                }else{
+                    DialogResult=DialogResult.Cancel;
+                }
+            }
+            Close();
+        }
+        void ActivateIndex(int idx){
+            if(idx>=0&&idx<8){SelectedColor=PrimarySwatches[idx].Color;DialogResult=DialogResult.OK;Close();}
+            else if(idx==8)OpenMore();
+        }
+        protected override void OnMouseMove(MouseEventArgs e){
+            base.OnMouseMove(e);
+            int hit=-1;
+            for(int i=0;i<8;i++)if(swatchRects[i].Contains(e.Location)){hit=i;break;}
+            if(hit<0&&moreRect.Contains(e.Location))hit=8;
+            if(hit!=hoverIndex){
+                hoverIndex=hit;
+                if(hit>=0)focusIndex=hit;
+                tip.SetToolTip(this,(hit>=0&&hit<8)?PrimarySwatches[hit].Name:"");
+                Invalidate();
+            }
+        }
+        protected override void OnMouseLeave(EventArgs e){
+            base.OnMouseLeave(e);
+            if(hoverIndex!=-1){hoverIndex=-1;Invalidate();}
+        }
+        protected override void OnMouseUp(MouseEventArgs e){
+            base.OnMouseUp(e);
+            if(e.Button!=MouseButtons.Left)return;
+            for(int i=0;i<8;i++)if(swatchRects[i].Contains(e.Location)){ActivateIndex(i);return;}
+            if(moreRect.Contains(e.Location))OpenMore();
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys keyData){
+            if(keyData==Keys.Escape){DialogResult=DialogResult.Cancel;Close();return true;}
+            if(keyData==Keys.Return||keyData==Keys.Space){ActivateIndex(focusIndex);return true;}
+            if(keyData==Keys.Left){focusIndex=(focusIndex+8)%9;Invalidate();return true;}
+            if(keyData==Keys.Right){focusIndex=(focusIndex+1)%9;Invalidate();return true;}
+            if(keyData==Keys.Up){focusIndex=focusIndex==8?4:(focusIndex>=4?focusIndex-4:8);Invalidate();return true;}
+            if(keyData==Keys.Down){focusIndex=focusIndex==8?0:(focusIndex<4?focusIndex+4:8);Invalidate();return true;}
+            return base.ProcessCmdKey(ref msg,keyData);
+        }
+        protected override void OnPaint(PaintEventArgs e){
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.Clear(Color.White);
+            var borderRect=new RectangleF(0.5f,0.5f,ClientSize.Width-1f,ClientSize.Height-1f);
+            using(var pen=new Pen(Color.FromArgb(205,213,224),1f*dpi))
+                g.DrawRectangle(pen,borderRect.X,borderRect.Y,borderRect.Width,borderRect.Height);
+            float pad=10f*dpi;
+            using(var titleFont=new Font("Microsoft YaHei UI",9f,FontStyle.Bold))
+            using(var tb=new SolidBrush(Color.FromArgb(32,43,61)))
+                g.DrawString(caption,titleFont,tb,pad,pad);
+            for(int i=0;i<8;i++){
+                PaintSwatch(g,swatchRects[i],PrimarySwatches[i].Color,SameRgb(initialColor,PrimarySwatches[i].Color),hoverIndex==i,focusIndex==i,accent,dpi);
+            }
+            float divY=moreRect.Top-5f*dpi;
+            using(var dp=new Pen(Color.FromArgb(228,233,240),1f*dpi))
+                g.DrawLine(dp,pad,divY,ClientSize.Width-pad,divY);
+            if(hoverIndex==8||focusIndex==8){
+                using(var mp=RoundRect(moreRect,6f*dpi))
+                using(var mb=new SolidBrush(Color.FromArgb(236,242,250)))
+                    g.FillPath(mb,mp);
+            }
+            using(var sf=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
+            using(var mf=new Font("Microsoft YaHei UI",9f))
+            using(var tb=new SolidBrush(Color.FromArgb(32,43,61)))
+                g.DrawString("更多颜色…",mf,tb,moreRect,sf);
+        }
+    }
+    public static bool Pick(IWin32Window owner,Control anchor,string title,Color initial,Color themeAccent,out Color chosen){
+        chosen=initial;
+        using(var pop=new Popover(title,initial,themeAccent,anchor)){
+            if(pop.ShowDialog(owner)==DialogResult.OK){
+                chosen=pop.SelectedColor;
+                return true;
+            }
+        }
+        return false;
+    }
+}
 class Editor:Form {
     XDocument template;int brushIndex;
     string sourcePath;
@@ -126,6 +549,7 @@ class Editor:Form {
         numbers[field]=num;
     }
     bool updatingPreset,pageSettings;
+    Color themeAccent=Color.FromArgb(64,98,190);
     Dictionary<string,Settings> available;
     Action updateSample;
     [DllImport("BrushSwatch.dll",CallingConvention=CallingConvention.Cdecl,CharSet=CharSet.Ansi)]
@@ -167,7 +591,11 @@ class Editor:Form {
         grain.SelectedIndex=Array.IndexOf(new[]{"paper","canvas","bristle"},b.grain);tip.SelectedIndex=Array.IndexOf(new[]{"round","flat","square"},b.shape);gradient.Checked=b.gradient;follow.Checked=b.follow;color.BackColor=C(b.color);end.BackColor=C(b.end);}finally{updatingPreset=false;}if(updateSample!=null)updateSample();}
     Settings Get(){var b=new Settings();foreach(var kv in numbers)typeof(Settings).GetField(kv.Key).SetValue(b,(double)kv.Value.Value/(Percent(kv.Key)?100:1));
         b.grain=new[]{"paper","canvas","bristle"}[grain.SelectedIndex];b.shape=new[]{"round","flat","square"}[tip.SelectedIndex];b.gradient=gradient.Checked;b.follow=follow.Checked;b.color=Hex(color.BackColor);b.end=Hex(end.BackColor);return b;}
-    void Colors(Button b){using(var d=new ColorDialog{Color=b.BackColor,FullOpen=true})if(d.ShowDialog(this)==DialogResult.OK)b.BackColor=d.Color;}
+    void Colors(Button b){
+        string title=b==end?"终点色":"起点色";
+        Color picked;
+        if(StudioColorPicker.Pick(this,b,title,b.BackColor,themeAccent,out picked))b.BackColor=picked;
+    }
     void ReloadPresets(string selected){available=Presets.All();preset.Items.Clear();foreach(var key in available.Keys)preset.Items.Add(key);preset.SelectedItem=selected;}
     public Editor(string output,bool gradientMode){
         result=output;Text="MoleculeStudio · 画笔工作区";var screen=Screen.FromPoint(Cursor.Position).WorkingArea;Width=Math.Min(1240,screen.Width);Height=Math.Min(830,screen.Height);MinimumSize=new Size(Math.Min(760,screen.Width),Math.Min(540,screen.Height));StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
@@ -234,7 +662,7 @@ class Editor:Form {
         pageSettings=true;SuspendLayout();previewTimer.Stop();Text="页面画笔参数";ShowIcon=false;
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
         AutoScaleMode=AutoScaleMode.None;Font=new Font("Microsoft YaHei UI",9f);
-        var accent=BrushAccent(file);var ink=Color.FromArgb(32,43,61);
+        var accent=BrushAccent(file);themeAccent=accent;var ink=Color.FromArgb(32,43,61);
         BackColor=Color.FromArgb(239,242,247);ForeColor=ink;
         var save=options.Controls.OfType<Button>().Single();
         Controls.Clear();MinimumSize=Size.Empty;

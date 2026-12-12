@@ -2,6 +2,7 @@
 #include "keymap_data.hpp"
 #define STUDIO_EDITOR_HOTKEYS_HPP
 #include "alkyne_sprout.hpp"
+#include "explicit_carbon_reveal.hpp"
 #include "engine/sprout_layout.hpp"
 // A terminal carbonyl has two trigonal choices. growthAngle is the forward
 // continuation of the existing chain (opposite its bond back to the parent).
@@ -19,6 +20,24 @@ void App::editorHotkey(int index){
     s.input.refreshHotspot(&s);
     const auto spot=shortcutSpot();
     const auto& binding=keymap::hotkeys[index];
+    if(explicit_carbon_reveal::isLowercaseCarbonBinding(binding)&&mods()==0&&
+       pointerOverCanvas&&!down&&!pan&&!textEditor.active&&
+       s.input.focus()==interaction::InputFocus::Canvas&&!s.input.holdingHotspot()){
+        const auto* activeC=shortcuts.match('C',0,2);
+        const auto captured=s.input.hotspot();
+        if(activeC&&activeC->command=="@defaultHotkey"&&activeC->arg==index&&
+           captured.valid()&&!captured.tolerant&&captured.kind==interaction::HotspotKind::Atom&&
+           explicit_carbon_reveal::canReveal(s.doc,captured.object.id)){
+            if(lockedTargets({captured.object},false)){lockedMoveFeedback();return;}
+            editAtCapture(captured.object,[&]{
+                rapidSprout.clear();
+                auto result=s.submit(explicit_carbon_reveal::command(captured.object.id),"显示碳原子");
+                error(result);
+                if(result.ok())status="已显示碳原子标签 · 可撤销";
+            });
+            return;
+        }
+    }
     if(spot.kind==interaction::HotspotKind::Atom&&std::string(binding.command)=="SPROUT"&&std::string(binding.value)=="1"){
         // A live mouse hotspot owns consecutive branches. Keyboard navigation
         // and a remembered hotspot in empty space continue at the new tip.

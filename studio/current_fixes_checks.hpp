@@ -330,14 +330,14 @@ void App::currentFixesCheck(const std::string& dir){
     // Check the actual Win32 layout at a narrow but ordinary desktop width.
     RECT originalWindow;GetWindowRect(h,&originalWindow);const int originalTab=ribbonTab;
     SetWindowPos(h,nullptr,0,0,int(900*scale),int(800*scale),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
-    auto checkCompact=[&](int tab){ribbonTab=tab;layout();if(visibleGroups().empty()||visibleGroups().front().r.Y!=80.f)throw std::runtime_error("responsive ribbon has no first row");for(const auto& group:visibleGroups())if(group.r.X>=0&&group.r.Y>80.f)throw std::runtime_error("responsive ribbon wraps at 900 logical pixels");};
+    auto checkCompact=[&](int tab){ribbonTab=tab;layout();if(visibleGroups().empty()||visibleGroups().front().r.Y!=kGroupsTop)throw std::runtime_error("responsive ribbon has no first row");for(const auto& group:visibleGroups())if(group.r.X>=0&&group.r.Y>kGroupsTop)throw std::runtime_error("responsive ribbon wraps at 900 logical pixels");};
     checkCompact(0);if(!homeAutoCompact)throw std::runtime_error("home ribbon not compact at 900 logical pixels");
     float tabEnd=0;for(size_t i=0;i<ribbonTabs.size();++i)if(i!=3)tabEnd=std::max(tabEnd,ribbonTabs[i].r.GetRight());
     for(const auto& b:quick)if(b.r.X>=0&&b.id!="fileMenu"&&b.r.X<tabEnd+8.f)throw std::runtime_error("quick control overlaps a tab");
     int previousVisible=0;bool savedCompact=ribbonCompact;ribbonCompact=false;
     for(int logicalWidth:{900,1100,1300,1500}){
         SetWindowPos(h,nullptr,0,0,int(logicalWidth*scale),int(800*scale),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);ribbonTab=0;layout();int shown=0;
-        for(const auto& group:groups){if(group.r.X<0||group.r.Y!=80.f)throw std::runtime_error("home group hidden or wrapped");for(const auto& button:group.items)if(button.r.X>=0){++shown;if(button.r.GetBottom()>group.r.GetBottom()-19)throw std::runtime_error("home icon overlaps group caption");}for(const auto& button:chemistryQuick)if(button.r.X>=0&&button.r.IntersectsWith(group.r))throw std::runtime_error("home tool overlaps quick action");}
+        for(const auto& group:groups){if(group.r.X<0||group.r.Y!=kGroupsTop)throw std::runtime_error("home group hidden or wrapped");for(const auto& button:group.items)if(button.r.X>=0){++shown;if(button.r.GetBottom()>group.r.GetBottom()-19)throw std::runtime_error("home icon overlaps group caption");}for(const auto& button:chemistryQuick)if(button.r.X>=0&&button.r.IntersectsWith(group.r))throw std::runtime_error("home tool overlaps quick action");}
         if(shown<=18||shown<previousVisible)throw std::runtime_error("home does not progressively expand");previousVisible=shown;
         screenshot(dir+"/ribbon-home-"+std::to_string(logicalWidth)+".png");
     }
@@ -349,7 +349,7 @@ void App::currentFixesCheck(const std::string& dir){
         SetWindowPos(h,nullptr,0,0,int(logicalWidth*scale),int(800*scale),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);ribbonTab=tab;ribbonCompact=false;layout();
         if(tab==5&&logicalWidth>=900&&ribbonIconsOnly)throw std::runtime_error("template captions hidden while one row fits");
         for(const auto& group:visibleGroups()){
-            if(group.r.Y!=80.f||group.r.GetRight()>width/scale)throw std::runtime_error("icon ribbon wraps or clips");
+            if(group.r.Y!=kGroupsTop||group.r.GetRight()>width/scale)throw std::runtime_error("icon ribbon wraps or clips");
             for(const auto& button:group.items)if(button.r.X>=0){if(button.r.GetRight()>group.r.GetRight()||button.r.GetBottom()>group.r.GetBottom()-19)throw std::runtime_error("icon button outside group");if(logicalWidth==900&&tab!=6&&ribbonIconsOnly&&(button.r.Width>24||button.r.Height>22))throw std::runtime_error("narrow button retains caption width");}
             if(logicalWidth==900)for(const auto& button:group.items)if(button.r.X<0)throw std::runtime_error("900px icon layout hides a tool");
             if(tab==6&&group.name=="生成产物"){if(group.items.size()!=3||group.r.Width>142)throw std::runtime_error("generation buttons not one column");for(size_t j=0;j<3;++j){auto r=group.items[j].r;if(r.X!=group.items[0].r.X||r.Height>22||(j&&r.Y<=group.items[j-1].r.Y))throw std::runtime_error("generation buttons not stacked rectangles");}}

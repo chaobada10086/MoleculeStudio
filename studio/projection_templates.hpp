@@ -3,6 +3,7 @@
 #include <memory>
 #include <cmath>
 #include "engine/projection_molecule.hpp"
+#include "haworth_style.hpp"
 
 // The three projections share native atoms and bonds. Their view metadata
 // changes layout and Newman decoration without replacing molecular identity.
@@ -71,6 +72,23 @@ inline std::shared_ptr<Session> sugar(const Document& style,int index,bool mirro
     if(item.ketose){auto ketone=b.atom(Vec2(0,first-1.5*L));b.bond(top,ketone);b.tip(ketone,Vec2(L*.85,first-1.5*L),"O",2);top=ketone;}
     for(int i=0;i<n;++i){auto c=b.core(Vec2(0,first+i*L*1.5),0);b.bond(top,c);top=c;bool right=(item.hydroxyl[i]=='R')!=mirror;b.tip(c,Vec2(-L,first+i*L*1.5),right?"H":"OH");b.tip(c,Vec2(L,first+i*L*1.5),right?"OH":"H");}
     b.tip(top,Vec2(0,last+L),"CH2OH");return b.done();
+}
+inline std::shared_ptr<Session> haworthScaffold(const Document& style,bool furanose){
+    MoleculeBuilder b(style);
+    const auto ring=haworth_style::ringPoints(furanose);
+    const size_t oxygen=4;
+    std::vector<ObjectId> atoms;
+    for(size_t i=0;i<ring.size();++i)atoms.push_back(b.atom(ring[i]*b.L,i==oxygen?"O":""));
+    for(size_t i=0;i<atoms.size();++i)b.bond(atoms[i],atoms[(i+1)%atoms.size()]);
+    haworth_style::boldForegroundRingBonds(b.s->doc,atoms);
+    // Explicit H endpoints give a chemically valid scaffold with editable
+    // attachment sites. The OH and CH2OH examples are separate templates.
+    for(size_t i=0;i<atoms.size();++i){
+        if(i==oxygen)continue;
+        const double direction=i==1||i==5?-1.:1.;
+        b.tip(atoms[i],(ring[i]+Vec2(0,direction*.62))*b.L,"H");
+    }
+    return b.done();
 }
 inline std::shared_ptr<Session> make(const Document& style,int kind,int variant){
     MoleculeBuilder b(style);double L=b.L;

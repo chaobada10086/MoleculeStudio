@@ -725,7 +725,7 @@ class OnlineInstaller {
  }
  static void CoreHealth(string root){
   string exe=Path.Combine(root,"chemistry_python/python.exe");if(!File.Exists(exe))throw new IOException("缺少化学解释器");
-  var si=new ProcessStartInfo(exe,"-B -c \"from rdkit.Chem import AllChem,rdDistGeom;import torch,scipy,pandas;import sys;sys.path.append('chemistry_runtime/nmr-ml-site');from csp5 import predict_mols\""){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
+  var si=new ProcessStartInfo(exe,"-B chemistry_open.py --check-core-runtime"){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardError=true};
   using(var p=Process.Start(si)){string error="";p.ErrorDataReceived+=(s,e)=>{if(e.Data!=null)error+=e.Data+"\n";};p.BeginErrorReadLine();if(!p.WaitForExit(120000)){p.Kill();throw new IOException("运行时自检超时");}p.WaitForExit();if(p.ExitCode!=0)throw new IOException("运行时自检失败，可能被系统策略拦截：\n"+error);}
  }
  static void AIHealth(string root,Package package){

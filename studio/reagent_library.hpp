@@ -38,18 +38,37 @@ static TemplateLibraryModel commonReagentModel(bool inorganic,std::vector<int>* 
         const auto& entry=reagentEntries()[i];if(entry.inorganic!=inorganic)continue;
         if(std::string(entry.category).compare(0,std::string("生化").size(),"生化")==0)continue;
         const int local=int(indices.size());indices.push_back(int(i));
-        model.parents.emplace_back(entry.title,entry.alias,entry.alias,entry.category,local,1);
+        model.parents.emplace_back(entry.title,entry.alias,entry.alias,entry.category,local,1,structure_store::reagentKey(entry.file));
         model.variants.emplace_back(local,"结构式",entry.alias);
         if(std::find(model.categories.begin(),model.categories.end(),entry.category)==model.categories.end())model.categories.push_back(entry.category);
     }
     model.load=[indices](int index){return readReagentTemplate(indices.at(size_t(index)));};
     if(sourceIndices)*sourceIndices=indices;return model;
 }
+static TemplateLibraryModel allReagentsModel(std::vector<int>* sourceIndices=nullptr,std::vector<bool>* inorganicFlags=nullptr){
+    TemplateLibraryModel model;model.title="常见试剂";
+    model.noun="试剂";model.cue="搜索中文名、化学式或缩写";model.windowClass=L"MoleculeStudioReagentLibrary";
+    model.cardHeight=187;model.thumbnailHeight=127;
+    std::vector<int> indices;std::vector<bool> flags;
+    for(size_t i=0;i<reagentEntries().size();++i){
+        const auto& entry=reagentEntries()[i];
+        if(std::string(entry.category).compare(0,std::string("生化").size(),"生化")==0)continue;
+        const int local=int(indices.size());indices.push_back(int(i));flags.push_back(entry.inorganic);
+        model.parents.emplace_back(entry.title,entry.alias,entry.alias,entry.category,local,1,structure_store::reagentKey(entry.file));
+        model.variants.emplace_back(local,"结构式",entry.alias);
+        if(std::find(model.categories.begin(),model.categories.end(),entry.category)==model.categories.end())model.categories.push_back(entry.category);
+    }
+    model.load=[indices](int index){return readReagentTemplate(indices.at(size_t(index)));};
+    if(sourceIndices)*sourceIndices=indices;
+    if(inorganicFlags)*inorganicFlags=flags;
+    return model;
+}
 void App::reagentMenu(bool inorganic){
     if(textEditor.active&&!finishText(true))return;
     if(bioPlacing)cancelBioPlacement();
-    std::vector<int> indices;auto model=commonReagentModel(inorganic,&indices);
-    RingLibraryPicker picker;picker.model=std::move(model);
+    std::vector<int> indices;std::vector<bool> flags;
+    auto model=allReagentsModel(&indices,&flags);
+    RingLibraryPicker picker;picker.model=std::move(model);picker.reagentInorganic=std::move(flags);
     shareTemplateSearch(picker,inorganic?2:3);
     const int chosen=picker.show(h,0,{});
     if(chosen<0)return;
@@ -62,7 +81,7 @@ void App::reagentMenu(bool inorganic){
 }
 void App::placeReagent(Vec2 center){
     auto source=bioSource;bioSource.reset();bioPlacing=reagentPlacing=false;if(!source)return;
-    scaleBioTemplate(*source,s.doc.defaultBondLength());
+    fitInsertedStructure(*source,s.doc);
     const auto bounds=source->scene.bounds();const auto delta=center-(bounds.min+bounds.max)*.5;
     auto made=std::make_shared<std::vector<ObjectRef>>();
     error(s.submit(Command("插入常见试剂",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,

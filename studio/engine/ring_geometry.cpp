@@ -78,7 +78,15 @@ bonds::BondRenderData RingGeometry::build(const BondRecord& b,const std::set<Obj
                 axes.side=side>0?bonds::DoubleSide::Right:bonds::DoubleSide::Left;
         }
     }
-    auto data=bonds::buildBondGeometry(a,z,axes,opts);
+    // The tapered sides of a Haworth drawing are perspective marks, not
+    // stereochemical bonds. Keep them separate from the bond record.
+    auto perspective=ext.findValue("pst.attr.MoleculeStudioHaworthSide");
+    const bool plainHaworth=ext.findValue("pst.attr.MoleculeStudioHaworthPlain")&&b.order==BondOrder::Single;
+    if(plainHaworth){axes.display=BondDisplay::Normal;axes.stereo=BondStereo::None;}
+    const bool tapered=!plainHaworth&&perspective&&b.order==BondOrder::Single&&b.display==BondDisplay::Normal&&b.stereo==BondStereo::None;
+    if(tapered)axes.display=BondDisplay::Wedge;
+    const bool reverse=tapered&&*perspective=="end";
+    auto data=bonds::buildBondGeometry(reverse?z:a,reverse?a:z,axes,opts);
     for(auto& shape:data.shapes)if(shape.strokeWidth<=0)shape.strokeWidth=opts.lineWidth;
     if(plainDouble&&axisLength>1e-6){
         Vec2 u=axis*(1/axisLength),n(-u.y,u.x);

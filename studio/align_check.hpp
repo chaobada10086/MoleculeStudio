@@ -14,6 +14,7 @@
 // This check drives the REAL ribbon path - App::execute with the same Button
 // values makeTools() builds - so it covers dispatch, the transaction and the
 // metrics adapter, not just alignObjects.
+#include "geometry_transform_tests.hpp"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -86,7 +87,9 @@ inline int alignTextCheck(App& app,const std::string& dir){
     for(auto id:{first,second,third}){auto f=s.doc.texts().get(id)->format;f.align=uint8_t(id%3);s.doc.setTextFormat(id,f);s.doc.extensions(ObjectRef(ObjectKind::Text,id)).set("studio.text.width",std::to_string(70+id*25));}
     TextRun multiline;multiline.utf8="Long first line\nSecond line\nEnd";s.doc.setTextRuns(second,{multiline});s.refresh();
     for(int mode=0;mode<6;++mode){s.selected=s.all();app.execute(Button("","对齐","","@align",mode));Ink boxes;measure(&boxes);auto edge=[&](const Box& b){return mode==0?b.min.x:mode==1?(b.min.x+b.max.x)*.5:mode==2?b.max.x:mode==3?b.min.y:mode==4?(b.min.y+b.max.y)*.5:b.max.y;};boxed=boxed&&same(edge(boxes.a),edge(boxes.b))&&same(edge(boxes.b),edge(boxes.c));}
-    const bool ok=widths&&leftEdges&&rightEdges&&rightMoved&&centred&&captioned&&boxed;
+    bool geometrySuite=true;
+    try{studio_geom_tests::runAll();}catch(...){geometrySuite=false;}
+    const bool ok=widths&&leftEdges&&rightEdges&&rightMoved&&centred&&captioned&&boxed&&geometrySuite;
 
     const std::string path=dir+"/align-check.json";
     std::ofstream out(path.c_str());
@@ -97,6 +100,7 @@ inline int alignTextCheck(App& app,const std::string& dir){
        <<"  \"right_edges_after_right\": ["<<right.a.max.x<<", "<<right.b.max.x<<", "<<right.c.max.x<<"],\n"
        <<"  \"centres\": ["<<ca<<", "<<cb<<", "<<cc<<"],\n"
        <<"  \"right_align_moved_anchor\": "<<(rightMoved?"true":"false")<<",\n"
+       <<"  \"geometry_transform_suite\": "<<(geometrySuite?"true":"false")<<",\n"
        <<"  \"status\": \""<<app.s.status<<"\"\n"
        <<"}\n";
     out.close();

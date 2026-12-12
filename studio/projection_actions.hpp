@@ -1,5 +1,6 @@
 #pragma once
 #include "projection_templates.hpp"
+#include "haworth_picker.hpp"
 void App::armProjection(int kind,int variant){
     if(textEditor.active&&!finishText(true))return;
     try{
@@ -10,6 +11,7 @@ void App::armProjection(int kind,int variant){
     }catch(const std::exception& e){status=e.what();invalidate();}
 }
 void App::projectionMenu(int kind){
+    RibbonPopupGuard popupGuard(this);
     HMENU menu=CreatePopupMenu();
     if(kind==0){for(int i=1;i<=4;++i){auto title=std::to_wstring(i)+L" 个交叉中心";studio_i18n::appendMenu(menu,MF_STRING,i,title.c_str());}studio_i18n::appendMenu(menu,MF_SEPARATOR,0,nullptr);studio_i18n::appendMenu(menu,MF_STRING,5,L"自定义中心数…");}
     else{studio_i18n::appendMenu(menu,MF_STRING,1,L"交叉式");studio_i18n::appendMenu(menu,MF_STRING,2,L"重叠式");}
@@ -19,10 +21,51 @@ void App::projectionMenu(int kind){
 }
 
 void App::sugarProjectionMenu(){
+    RibbonPopupGuard popupGuard(this);
     HMENU menu=CreatePopupMenu();for(int mirror=0;mirror<2;++mirror){HMENU sub=CreatePopupMenu();for(size_t i=0;i<stereo_projection::sugars().size();++i){auto title=W(std::string(mirror?"L-":"D-")+stereo_projection::sugars()[i].title);studio_i18n::appendMenu(sub,MF_STRING,1+i+mirror*100,title.c_str());}studio_i18n::appendMenu(menu,MF_POPUP,UINT_PTR(sub),mirror?L"L-糖":L"D-糖");}
     POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,h,nullptr);DestroyMenu(menu);if(!choice)return;
     if(textEditor.active&&!finishText(true))return;int index=(choice-1)%100;bool mirror=choice>100;
     try{auto source=stereo_projection::sugar(s.doc,index,mirror);if(bioPlacing)cancelBioPlacement();s.cancel();patternPlacing=ringPlacing=radicalPlacing=reagentPlacing=false;bioSource=source;customPlacement=true;bioPlacing=true;customPlacementName=std::string(mirror?"L-":"D-")+stereo_projection::sugars()[index].title+" · 费歇尔投影";status=customPlacementName+"：点击画布插入";SetFocus(canvas);updateCanvasCursor();invalidate();}catch(const std::exception& e){status=e.what();invalidate();}
+}
+void App::haworthProjectionMenu(){
+    if(textEditor.active&&!finishText(true))return;
+    RibbonPopupGuard popupGuard(this);
+    haworth_picker::Picker picker;
+    picker.entries=haworth_picker::buildEntries();
+    if(picker.entries.empty())return;
+    Document styleDoc=s.doc;
+    picker.loader=[styleDoc](const haworth_picker::Entry& entry)->std::shared_ptr<Session>{
+        if(entry.isScaffold)return stereo_projection::haworthScaffold(styleDoc,entry.furanose);
+        return readBioTemplate(entry.bioIndex);
+    };
+    POINT anchor={};GetCursorPos(&anchor);
+    for(const auto& gr:visibleGroups()){
+        for(const auto& b:gr.items){
+            if(b.id=="templates.haworth"&&b.r.X>=0.f&&b.r.Width>0.f){
+                POINT pt={int(std::lround(b.r.X*scale)),int(std::lround((b.r.GetBottom()+4.f)*scale))};
+                ClientToScreen(h,&pt);
+                anchor=pt;
+                break;
+            }
+        }
+    }
+    static int lastHaworthChoice=0;
+    const int picked=picker.show(h,anchor,lastHaworthChoice);
+    if(picked<0||size_t(picked)>=picker.entries.size())return;
+    lastHaworthChoice=picked;
+    const auto& entry=picker.entries[size_t(picked)];
+    try{
+        auto source=entry.isScaffold
+            ?stereo_projection::haworthScaffold(s.doc,entry.furanose)
+            :readBioTemplate(entry.bioIndex);
+        if(bioPlacing)cancelBioPlacement();
+        s.cancel();patternPlacing=ringPlacing=radicalPlacing=reagentPlacing=false;
+        bioSource=source;bioPlacing=true;customPlacement=entry.isScaffold;
+        if(entry.isScaffold)customPlacementName=entry.fullTitle;
+        else bioIndex=int(entry.bioIndex);
+        status=entry.fullTitle+"：点击画布放置，Esc 取消";
+        SetFocus(canvas);updateCanvasCursor();invalidate();
+    }catch(const std::exception& e){status=e.what();invalidate();}
 }
 // Projection terminals use the ordinary atom editor and molecular semantics.
 bool App::editProjectionEndpoint(Vec2 point,bool probe,Vec2* capture){

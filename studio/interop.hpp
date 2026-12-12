@@ -226,7 +226,7 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         for(auto& v:src.extensions(old).entries())if((v.key.compare(0,4,"pst.")!=0||v.key.find("pst.attr.MoleculeStudioCatalytic")==0||v.key.compare(0,30,"pst.attr.MoleculeStudioProject")==0||v.key=="pst.attr.AtomMap"||v.key=="pst.attr.MoleculeStudioRole"||v.key=="pst.attr.MoleculeStudioLonePairs"||
             v.key=="pst.attr.MoleculeStudioRadicalPosition"||v.key=="pst.attr.MoleculeStudioChargePosition"||
             v.key=="pst.attr.MoleculeStudioLiteralLabel"||v.key=="pst.attr.MoleculeStudioLonePairColor"||v.key=="pst.attr.MoleculeStudioLonePairPositions"||
-            v.key=="pst.attr.ShowPerspective"||v.key=="pst.attr.MoleculeStudioChargeCircle"||v.key=="pst.attr.BoldWidth"||v.key=="pst.attr.IgnoreWarnings"||v.key=="pst.attr.InterpretChemically"||v.key=="pst.attr.Visible"||v.key=="pst.attr.ElementList"||v.key=="pst.attr.MoleculeStudioCandidates"||v.key=="pst.attr.GenericNickname"||
+            v.key=="pst.attr.ShowPerspective"||v.key=="pst.attr.MoleculeStudioHaworthSide"||v.key=="pst.attr.MoleculeStudioHaworthPlain"||v.key=="pst.attr.MoleculeStudioChargeCircle"||v.key=="pst.attr.BoldWidth"||v.key=="pst.attr.IgnoreWarnings"||v.key=="pst.attr.InterpretChemically"||v.key=="pst.attr.Visible"||v.key=="pst.attr.ElementList"||v.key=="pst.attr.MoleculeStudioCandidates"||v.key=="pst.attr.GenericNickname"||
             v.key=="pst.attr.GenericList"||v.key=="pst.attr.SubstituentsUpTo"||v.key=="pst.attr.SubstituentsExactly"||
             v.key=="pst.attr.MoleculeStudioBranchTemplate"||v.key=="pst.attr.UnsaturatedBonds"||v.key=="pst.attr.RingBondCount")&&!namelink::isLinkKey(v.key)&&v.key!="studio.stereo.owner")dst.extensions(fresh).set(v.key,v.value);
         if(old.kind==ObjectKind::Atom)if(auto tag=src.extensions(old).findValue("pst.attr.MoleculeStudioComposedGroup")){
@@ -553,6 +553,13 @@ inline Error pastePayload(integration::Session& s,UINT fmt,std::string bytes,boo
         else if(action==PasteFormatAction::KeepTarget)s.status="已粘贴 · 保留当前文档格式（"+drawingFormatSummary(targetFormat)+"）";
         else s.status=image?"已粘贴图片 · 可移动、缩放和撤销":"已粘贴";
     }return e;
+}
+inline bool canPaste(){
+    return IsClipboardFormatAvailable(nativeFormat())||
+           IsClipboardFormatAvailable(RegisterClipboardFormatW(L"ChemDraw XML"))||
+           IsClipboardFormatAvailable(cdxbinary::format())||
+           IsClipboardFormatAvailable(CF_UNICODETEXT)||
+           clipboard_image::available();
 }
 inline Error paste(integration::Session& s,HWND owner){
     UINT fmt=0;std::string bytes;

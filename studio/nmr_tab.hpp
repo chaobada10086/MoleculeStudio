@@ -2,12 +2,37 @@
 void App::openNmrTab(const std::string& snapshot){
     if(!host){NmrDialog::show(h,"",nullptr,snapshot,nullptr,true);return;}
     const std::string sourceName=fileName;host->newTab();if(host->active<0)return;App* page=host->tabs[host->active];
-    page->nmrPage.reset(new NmrDialog());auto& dialog=*page->nmrPage;dialog.source=snapshot;dialog.owner=page->h;
+    page->nmrPage.reset(new NmrDialog());auto& dialog=*page->nmrPage;dialog.source=snapshot;dialog.owner=page->h;dialog.compoundName=sourceName;
     dialog.asyncPredictor=[snapshot](const std::string& action,std::string* result,const std::atomic<bool>* cancel){return chemservice::run(nullptr,snapshot,"text/xml","text/x-moleculestudio-nmr",action,result,cancel);};
+    dialog.openCorrelationTab=[page,snapshot,sourceName](const std::string& experiment,const std::string& solvent){
+        const double mhz=page->nmrPage?page->nmrPage->protonMHz:400.0;
+        page->openNmr2dTab(snapshot,experiment,solvent,sourceName);
+        if(page->host&&page->host->active>=0){
+            App* created=page->host->tabs[page->host->active];
+            if(created&&created->nmr2dPage)created->nmr2dPage->protonMHz=mhz;
+        }
+    };
     dialog.closePage=[page](){if(page->host)page->host->closeTab(page);};
     page->fileName="核磁预测 · "+(sourceName.empty()?"未命名结构":sourceName);page->nmrChild=dialog.createEmbedded(page->h);
     if(!page->nmrChild){page->nmrPage.reset();page->host->closeTab(page);throw std::runtime_error("无法创建核磁预测标签页");}
-    page->layout();page->invalidate();SetFocus(page->nmrChild);
+    page->invalidate();page->layout();SetFocus(page->nmrChild);
+}
+
+void App::openNmr2dTab(const std::string& snapshot,const std::string& experiment,const std::string& solvent,const std::string& sourceName){
+    const std::string resolvedName=sourceName.empty()?fileName:sourceName;
+    if(!host){Nmr2dDialog::show(h,snapshot,experiment,solvent,resolvedName);return;}
+    host->newTab();if(host->active<0)return;App* page=host->tabs[host->active];
+    page->nmr2dPage.reset(new Nmr2dDialog());auto& dialog=*page->nmr2dPage;
+    dialog.source=snapshot;dialog.experiment=experiment;dialog.solvent=solvent.empty()?"cdcl3":solvent;
+    dialog.owner=page->h;dialog.compoundName=resolvedName;
+    dialog.asyncPredictor=[snapshot](const std::string& action,std::string* result,const std::atomic<bool>* cancel){
+        return chemservice::run(nullptr,snapshot,"text/xml","text/x-moleculestudio-nmr2d",action,result,cancel);
+    };
+    dialog.closePage=[page](){if(page->host)page->host->closeTab(page);};
+    page->fileName=experiment+" · "+(resolvedName.empty()?"未命名结构":resolvedName);
+    page->nmrChild=dialog.createEmbedded(page->h);
+    if(!page->nmrChild){page->nmr2dPage.reset();page->host->closeTab(page);throw std::runtime_error("无法创建二维核磁标签页");}
+    page->invalidate();page->layout();SetFocus(page->nmrChild);
 }
 
 void App::openModelTab(){

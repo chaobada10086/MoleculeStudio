@@ -3,6 +3,7 @@
 namespace contextmenu {
 enum Scope { Selection, Blank, Electron, Valence, Table, TableEditor, Tlc, TlcEditor };
 constexpr UINT convertTableStyle=11;
+constexpr UINT selectionPaste=15;
 constexpr UINT structureToCas=188;
 struct Option { Scope scope; int command; const wchar_t* key; const wchar_t* category; const wchar_t* caption; bool initiallyVisible; };
 inline const std::vector<Option>& options(){
@@ -110,6 +111,7 @@ inline bool visible(const Option& row){
     return GetPrivateProfileIntW(L"Options",row.key,initial,path.c_str())!=0;
 }
 inline const Option* find(Scope scope,int command){
+    if(scope==Selection&&command==int(selectionPaste))return find(Blank,1);
     for(const auto& row:options())if(row.scope==scope&&row.command==command)return &row;
     return nullptr;
 }
@@ -143,7 +145,8 @@ inline const wchar_t* foldKey(const std::wstring& category){
     auto found=keys.find(category);return found==keys.end()?L"submenu.other":found->second;
 }
 inline bool folded(const std::wstring& category){
-    return GetPrivateProfileIntW(L"Options",foldKey(category),category==L"反应"||category==L"结构分析",
+    const bool defaultFolded=category==L"反应"||category==L"结构分析"||category==L"导出与标识符";
+    return GetPrivateProfileIntW(L"Options",foldKey(category),defaultFolded?1:0,
         apppaths::dataFile(L"recovery.ini").c_str())!=0;
 }
 inline ULONG_PTR separatorTag(){static const char marker=0;return reinterpret_cast<ULONG_PTR>(&marker);}
@@ -240,8 +243,7 @@ inline HMENU groupedMenu(Scope scope,HMENU menu){
     }
     return grouped;
 }
-inline int show(Scope scope,HMENU menu,UINT flags,int x,int y,int reserved,HWND owner,const RECT* bounds){
-    HMENU grouped=groupedMenu(scope,menu);
+inline int showNative(HMENU grouped,UINT flags,int x,int y,int reserved,HWND owner,const RECT* bounds){
     MenuText text;NONCLIENTMETRICSW metrics={};metrics.cbSize=sizeof(metrics);
     UINT dpi=GetDpiForWindow(owner);
     SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS,sizeof(metrics),&metrics,0,dpi);
@@ -251,6 +253,27 @@ inline int show(Scope scope,HMENU menu,UINT flags,int x,int y,int reserved,HWND 
     if(hook&&text.font)text.prepare(grouped);
     int choice=GetMenuItemCount(grouped)?TrackPopupMenu(grouped,flags,x,y,reserved,owner,bounds):0;
     if(hook)RemoveWindowSubclass(owner,separatorProc,separatorTag());
+    return choice;
+}
+}
+#include "canvas_context_popup.hpp"
+namespace contextmenu {
+inline int show(Scope scope,HMENU menu,UINT flags,int x,int y,int reserved,HWND owner,const RECT* bounds,const ShowContext* ctx=nullptr){
+    HMENU grouped=groupedMenu(scope,menu);
+    int choice=0;
+    if(GetMenuItemCount(grouped)>0){
+        HIGHCONTRASTW hc={sizeof(hc)};
+        const bool highContrast=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON);
+        if(highContrast&&!popupTestDriver()){
+            choice=showNative(grouped,flags,x,y,reserved,owner,bounds);
+        }else{
+            auto model=buildModel(scope,grouped,ctx);
+            if(!model.empty()){
+                ContextMenuPopup popup;
+                choice=popup.run(std::move(model),x,y,owner,ctx);
+            }
+        }
+    }
     DestroyMenu(grouped);return choice;
 }
 }

@@ -59,6 +59,22 @@ if(GetFileAttributesW(W(dir+"/tlc-check").c_str())!=INVALID_FILE_ATTRIBUTES){
     }
     #include "tlc_independent_checks.inc"
     #include "tlc_persistence_checks.inc"
+    {
+        auto gfx=makeExpandedTools(false);
+        std::string tlcIconId;
+        for(const auto& gr:gfx)for(const auto& item:gr.items)if(item.cmd=="chooseTLCPlateTool")tlcIconId=item.icon;
+        require(tlcIconId=="tlcPlate","TLC ribbon button uses dedicated tlcPlate icon");
+        auto renderIcon=[&](const std::string& id){
+            Bitmap bmp(32,32,PixelFormat32bppARGB);
+            Graphics g(&bmp);g.SetPageUnit(UnitPixel);g.Clear(Color(0,0,0,0));g.SetSmoothingMode(SmoothingModeAntiAlias);
+            icon(g,id,RectF(2.f,2.f,28.f,28.f),Color(255,20,30,40));
+            std::vector<uint32_t> px;px.reserve(32*32);int ink=0;
+            for(int y=0;y<32;++y)for(int x=0;x<32;++x){Color c;bmp.GetPixel(x,y,&c);px.push_back(c.GetValue());if(c.GetA()>40)++ink;}
+            require(ink>=20,"rendered icon has visible geometry");
+            return px;
+        };
+        require(renderIcon("tlcPlate")!=renderIcon("table"),"dedicated TLC icon is distinct from table icon");
+    }
     s.activateCommand("chooseSelectionTool_Marquee");s.selected.clear();s.fit();screenshot(dir+"/tlc-adjusted.png");s.dirty=false;studio_tlc::preferences()=savedPrefs;
     std::ofstream(dir+"/tlc-checks.json")<<"{\"white_drag_preview\":true,\"legacy_gray_background\":true,\"independent_spot_color\":true,\"adjustable_counts\":true,\"dialog_controls\":true,\"undo_redo\":true,\"native_and_cdxml_roundtrip\":true,\"click_add_spot\":true,\"double_click_no_extra_spot\":true,\"deferred_click_single_undo\":true,\"default_three_spots\":true}";
 }

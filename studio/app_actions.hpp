@@ -100,6 +100,10 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor,bool repeated){
             auto selection=s.selected;s.selected={spot.object};swallowHotkeyChar=true;editorHotkey(chargeKey->arg);s.selected=selection;invalidate();return true;
         }
     }
+    if(!editor&&key=='K'&&mask==kModControl&&s.selected.empty()&&workspaceEdit&&IsWindowVisible(workspaceEdit)){
+        focusWorkspaceSearch();
+        return true;
+    }
     auto r=shortcuts.match(key,mask,0);
     if(editor){if(r&&(r->command=="@nudge"||r->command=="@delete"||r->command=="@rotateStep"||r->command=="@fixedAngles"||r->command=="@fixedLength"))return false;}
     else {
@@ -187,8 +191,9 @@ HMENU App::createArrowMenu(){
     category(0);studio_i18n::appendMenu(menu,MF_POPUP,(UINT_PTR)sizes,L"箭头头部大小（非机理）");return menu;
 }
 void App::arrowMenu(){
+    RibbonPopupGuard popupGuard(this);
     HMENU menu=createArrowMenu();
-    POINT p;GetCursorPos(&p);if(ribbonTab==1)for(const auto& group:graphicsGroups)for(const auto& b:group.items)if(b.id=="graphics.arrowStyle"){p={int((b.r.X+2)*scale),int((b.r.Y+24)*scale)};ClientToScreen(h,&p);}
+    POINT p;GetCursorPos(&p);if(ribbonTab==1)for(const auto& group:graphicsGroups)for(const auto& b:group.items)if(b.id=="graphics.arrowStyle"){p={int((b.r.X+2)*scale),int((b.r.Y+22)*scale)};ClientToScreen(h,&p);}
     int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,p.x,p.y,0,h,0);DestroyMenu(menu);if(id>=2010&&id<2015){setArrowHeadTier(id-2010);return;}if(id<1000)return;auto preset=arrows::presetById(uint32_t(id-1000));if(!preset)return;
     chooseArrowPreset(preset->presetId);
 }

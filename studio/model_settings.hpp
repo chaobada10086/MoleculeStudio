@@ -265,7 +265,28 @@
             if(id==106||id==109){
                 int z=p->colorElement;
                 if(id==109)p->atomColors.erase(z);
-                else{static COLORREF custom[16]={};CHOOSECOLORW c={};c.lStructSize=sizeof(c);c.hwndOwner=h;c.lpCustColors=custom;c.rgbResult=p->modelColor(z);c.Flags=CC_FULLOPEN|CC_RGBINIT;if(!ChooseColorW(&c))return TRUE;p->atomColors[z]=c.rgbResult;}
+                else{
+                    studio_ui::ColorPickerOptions opts;
+                    opts.owner=h;
+                    opts.title=L"元素颜色";
+                    opts.initialColor=studio_ui::colorRefToRgba(p->modelColor(z));
+                    opts.showReset=true;
+                    opts.resetLabel=L"恢复默认颜色";
+                    HWND anchorCtrl=GetDlgItem(h,106);
+                    if(!anchorCtrl)anchorCtrl=GetDlgItem(h,108);
+                    if(anchorCtrl&&IsWindow(anchorCtrl)){
+                        GetWindowRect(anchorCtrl,&opts.anchorRect);
+                        opts.hasAnchorRect=true;
+                    }
+                    auto res=studio_ui::pickColor(opts);
+                    if(res.action==studio_ui::ColorPickerAction::ColorSelected){
+                        p->atomColors[z]=studio_ui::rgbaToColorRef(res.color);
+                    }else if(res.action==studio_ui::ColorPickerAction::Reset){
+                        p->atomColors.erase(z);
+                    }else{
+                        return TRUE;
+                    }
+                }
                 p->scheme=8;p->refreshColor();
             }
             p->selectPage(h,p->page);p->syncScene();UpdateWindow(p->hwnd);return TRUE;

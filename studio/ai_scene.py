@@ -442,7 +442,7 @@ class EditingTools:
             from chemistry_open import Chem
             root=ET.fromstring(node.text);atoms=list(root.iter('n'));raw={a.get('id'):tuple(map(float,a.get('p','0 0').split())) for a in atoms}
             box=[min(p[0] for p in raw.values()),min(p[1] for p in raw.values()),max(p[0] for p in raw.values()),max(p[1] for p in raw.values())]
-            factor=float(node.get('bond_length',self.context.get('bond_length',14.4)))/max(.1,float(root.get('BondLength',14.4)))
+            factor=float(self.context.get('bond_length',14.4))/max(.1,float(root.get('BondLength',14.4)))
             points={i:((p[0]-(box[0]+box[2])/2)*factor+float(node.get('x',0)),(p[1]-(box[1]+box[3])/2)*factor+float(node.get('y',0))) for i,p in raw.items()}
             for a in atoms:
                 x,y=points[a.get('id')];objects.append({**common,'ref':handle+'/atom:'+a.get('id'),'kind':'atom','charge':int(a.get('Charge','0')),'element':Chem.GetPeriodicTable().GetElementSymbol(int(a.get('Element','6'))),'x':x,'y':y,'x2':x,'y2':y})
