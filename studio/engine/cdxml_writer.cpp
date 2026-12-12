@@ -1,4 +1,5 @@
 #include "chemdraw_branch_clearance.hpp"
+#include "brush_path_appearance.hpp"
 #include "engine/projection_export.hpp"
 #include "engine/atom_runs.hpp"
 #include "annotation_io.hpp"
@@ -389,6 +390,12 @@ void emitAtom(Writer& writer, const core::AtomRecord& atom) {
     replayPreservedAttributes(out, document, ObjectRef(ObjectKind::Atom, atom.id));
 
     std::string label = document.atomLabel(atom.id);
+    const bool automaticCarbonLabel=studioatom::carbonHydrogenLabelEnabled(document,atom);
+    if(automaticCarbonLabel){
+        // Export a visible label while retaining its automatic source on reimport.
+        attribute(out,"MoleculeStudioCarbonHydrogenLabel",label.empty()?"yes":"C");
+        label=integration::molecular::displayedLabel(document,atom);
+    }
     // ChemDraw derives the valence of an unlabelled heteroatom on load and
     // can discard Charge (notably an isolated Br- with no <t>). Emit the
     // chemical label and its superscript charge together for labelled ions.
@@ -405,6 +412,7 @@ void emitAtom(Writer& writer, const core::AtomRecord& atom) {
     }
     std::string labelFont=document.defaultFont();if(auto f=document.documentExtensions().findValue("studio.style.LabelFontName"))labelFont=*f;
     double labelSize=10;if(auto v=document.documentExtensions().findValue("studio.style.LabelSize")){double n=std::atof(v->c_str());if(std::isfinite(n)&&n>0)labelSize=n;}
+    if(automaticCarbonLabel)runs=integration::molecular::labelRuns(document,atom,label,labelFont);
     std::string drawn;for(const auto& run:runs)drawn+=run.utf8;if(!runs.empty()&&drawn==integration::molecular::displayedLabel(document,atom))label=drawn;
     if(drawn!=label)runs.clear();
     if (label.empty() || (atom.element==6&&!atom.semantics.showLabel&&(atom.semantics.radical||atom.semantics.charge)&&document.incidentBonds(atom.id).size()>=2&&label=="C")) { out << "/>"; return; }
@@ -1511,6 +1519,8 @@ std::string applyStudioAppearance(Writer& writer,const std::string& source){
         }
         e->DeleteAttribute("MoleculeStudioGradient");
         if(auto end=bag.findValue("studio.gradient"))e->SetAttribute("MoleculeStudioGradient",end->c_str());
+        if(ref.kind==ObjectKind::Path&&bag.findValue("studio.brush.fillOnly"))
+            e->SetAttribute("MoleculeStudioBrushFillOnly","yes");
         if(ref.kind==ObjectKind::Path)if(auto ring=bag.findValue("studio.ring")){
             auto ids=ringarea::parse(*ring);std::vector<core::Vec2> points;
             auto path=writer.document.paths().alive(ref.id);
@@ -1814,8 +1824,18 @@ core::Error writeCdxml(const core::Document& document, std::ostream& output,
     std::vector<XMLElement*> curves,zObjects;
     std::function<void(XMLElement*)> collectInk=[&](XMLElement* e){
         if(e->Attribute("Z"))zObjects.push_back(e);
+        const bool fillOnly=brushpath::fillOnly(*e);
+        if(fillOnly&&!e->Attribute("MoleculeStudioBrushFillOnly")){
+            e->SetAttribute("MoleculeStudioBrushFillOnly","yes");
+            changed=true;
+        }
         if(e->Attribute("MoleculeStudioPath")&&(e->IntAttribute("CurveType")&128)&&e->Attribute("FillColor")&&
-           e->IntAttribute("color")!=e->IntAttribute("FillColor"))curves.push_back(e);
+           e->IntAttribute("color")!=e->IntAttribute("FillColor")){
+            if(fillOnly){
+                e->SetAttribute("color",e->IntAttribute("FillColor"));
+                changed=true;
+            }else curves.push_back(e);
+        }
         for(auto child=e->FirstChildElement();child;child=child->NextSiblingElement())collectInk(child);
     };collectInk(verified.RootElement());
     // Container normalization can move non-atom children up to the page.

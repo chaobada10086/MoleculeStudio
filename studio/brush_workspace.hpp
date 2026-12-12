@@ -1,4 +1,27 @@
 #pragma once
+namespace brushworkspace {
+inline bool isPainting(const std::wstring& path) {
+    const wchar_t* ext=L".msbrush";
+    const size_t length=wcslen(ext);
+    return path.size()>=length&&_wcsicmp(path.c_str()+path.size()-length,ext)==0;
+}
+
+inline bool open(HWND owner,const std::wstring& path) {
+    const auto exe=apppaths::assetFile(L"BrushWorkspace.exe");
+    wchar_t host[32768]={};
+    GetModuleFileNameW(nullptr,host,32768);
+    auto args=L"\""+exe+L"\" --open \""+path+L"\" \""+host+L"\"";
+    STARTUPINFOW startup={};startup.cb=sizeof(startup);
+    PROCESS_INFORMATION process={};
+    if(!CreateProcessW(exe.c_str(),&args[0],nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&process)){
+        studio_i18n::messageBox(owner,L"无法启动画笔工作区以打开 .msbrush 画稿。",L"打开画稿失败",MB_OK|MB_ICONERROR);
+        return false;
+    }
+    CloseHandle(process.hThread);CloseHandle(process.hProcess);
+    return true;
+}
+}
+
 // The brush workspace returns an embedded drawing without taking over the clipboard.
 inline void launchBrushWorkspace(HWND owner, integration::Session& session, bool gradient) {
     wchar_t temp[MAX_PATH], result[MAX_PATH];

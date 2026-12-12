@@ -21,6 +21,7 @@ inline int exportPainting(const wchar_t* source,const wchar_t* target){
             if(p.points.empty())return;auto e=out.NewElement("curve");parent->InsertEndChild(e);
             e->SetAttribute("id",++id);e->SetAttribute("Closed","yes");e->SetAttribute("CurveType",129);
             e->SetAttribute("LineWidth",.1);e->SetAttribute("FillType","Solid");e->SetAttribute("MoleculeStudioFill",p.fillRGBA);
+            e->SetAttribute("MoleculeStudioBrushFillOnly","yes");
             e->SetAttribute("color",color(p.fillRGBA));e->SetAttribute("FillColor",color(p.fillRGBA));if(end)e->SetAttribute("MoleculeStudioGradient",end);
             std::string vertices,controls;char buf[96];for(auto pt:p.points){snprintf(buf,sizeof(buf),"%.3f %.3f ",pt.x,pt.y);vertices+=buf;for(int j=0;j<3;j++)controls+=buf;}
             e->SetAttribute("MoleculeStudioPath",vertices.c_str());e->SetAttribute("CurvePoints",controls.c_str());

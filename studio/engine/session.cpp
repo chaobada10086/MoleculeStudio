@@ -51,6 +51,7 @@
 #include <stdexcept>
 #include "../element_color_settings.hpp"
 #include "../ring_area.hpp"
+#include "compressed_document.hpp"
 namespace r62 { namespace integration {
 static double traceNow(){return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();}
 static bool traceOn(){static const bool on=std::getenv("MOLECULE_STUDIO_PERF_TRACE")!=nullptr;return on;}
@@ -800,6 +801,7 @@ Error Session::buildScene(){
             q.style.fill.enabled=p.closed&&p.fillEnabled!=0;
             if(q.style.fill.enabled)q.style.fill=render::Paint(p.fillRGBA,true);
             const auto& bag=static_cast<const Document&>(doc).extensions(ref);
+            if(q.style.fill.enabled&&bag.findValue("studio.brush.fillOnly"))q.style.stroke.enabled=false;
             if(bag.findValue("studio.z"))q.z=5;
             if(auto ring=bag.findValue("studio.ring")){
                 if(!p.fillEnabled||!ringarea::polygon(doc,ringarea::parse(*ring),q.points))continue;
@@ -1769,6 +1771,7 @@ render::OverlayScene Session::overlay(bool showCapture){
 Error Session::readOpenDocument(const std::string& path,Document& scratch,bool& repaired){
     repaired=false;
     std::string bytes;Error e=persistence::readFileBytes(path,&bytes);if(!e.ok())return e;
+    e=compressed_document::decode(bytes);if(!e.ok())return e;
     if(bytes.compare(0,8,"VjCD0100")==0){std::string xml,why;if(!cdxbinary::toXml(bytes,xml,why))return Error(ErrorCode::InvalidArgument,"ChemDraw CDX 解码失败："+why);bytes=std::move(xml);}
     if(bytes.size()>=2&&(bytes[0]=='<'||bytes[0]==0||(unsigned char)bytes[0]>=0xfe||bytes.compare(0,3,"\xef\xbb\xbf")==0)){
         e=cdxmlencoding::normalize(bytes);if(!e.ok())return e;
@@ -1811,7 +1814,8 @@ Error Session::save(const std::string& path,bool cdxml){
     if(extension==".cdxml")cdxml=true;
     std::ostringstream out;std::string xml;Error e;if(cdxml){e=studioio::exportXml(doc,&xml);out<<xml;}else e=saveSafeNative(doc,out);
     if(!e.ok()){return e;} persistence::AtomicWriteOptions opts;opts.sourcePath=sourcePath;
-    e=persistence::writeFileAtomic(path,out.str(),opts);if(e.ok())dirty=false;return e;
+    auto bytes=out.str();if(!cdxml&&extension==".molstudio")compressed_document::encode(bytes);
+    e=persistence::writeFileAtomic(path,bytes,opts);if(e.ok())dirty=false;return e;
 }
 interaction::RouterOutcome Session::action(void* v,const interaction::ActionRequest& req){
     Session& s=*static_cast<Session*>(v);using A=interaction::HotkeyAction;Error err;

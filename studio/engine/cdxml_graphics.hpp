@@ -8,7 +8,18 @@
 namespace r62 { namespace integration { namespace cdgraphics {
 using namespace core;
 inline uint32_t color(const Document& d,const tinyxml2::XMLElement* e){
- auto v=d.documentExtensions().findValue("studio.palette."+std::string(e->Attribute("color")?e->Attribute("color"):"0"));return v?uint32_t(std::strtoull(v->c_str(),0,10)):0x000000ff;
+ const auto& extensions=d.documentExtensions();
+ const char* index=e->Attribute("color");if(!index)index="0";
+ if(auto palette=extensions.findValue("studio.palette.rgba")){
+  char* end=nullptr;
+  const auto slot=std::strtoul(index,&end,10);
+  if(end!=index&&!*end&&slot<palette->size()/4){
+   size_t at=slot*4;uint32_t rgba=0;
+   for(size_t i=0;i<4;++i)rgba=(rgba<<8)|static_cast<unsigned char>((*palette)[at+i]);
+   return rgba;
+  }
+ }
+ auto v=extensions.findValue("studio.palette."+std::string(index));return v?uint32_t(std::strtoull(v->c_str(),0,10)):0x000000ff;
 }
 inline Vec2 point(const tinyxml2::XMLElement* e,const char* key,Vec2 fallback=Vec2()){auto v=e->Attribute(key);if(!v)return fallback;std::istringstream s(v);Vec2 p;return s>>p.x>>p.y?p:fallback;}
 inline std::string attr(const tinyxml2::XMLElement* e,const char* k){auto p=e->Attribute(k);return p?p:"";}

@@ -3,6 +3,7 @@
 namespace contextmenu {
 enum Scope { Selection, Blank, Electron, Valence, Table, TableEditor, Tlc, TlcEditor };
 constexpr UINT convertTableStyle=11;
+constexpr UINT structureToCas=188;
 struct Option { Scope scope; int command; const wchar_t* key; const wchar_t* category; const wchar_t* caption; bool initiallyVisible; };
 inline const std::vector<Option>& options(){
     static const std::vector<Option> rows={
@@ -18,6 +19,7 @@ inline const std::vector<Option>& options(){
         {Selection,10,L"menu.collapse",L"结构编辑",L"收起官能团 / 化合物",true},
         {Selection,11,L"contextMass",L"性质与命名",L"分子式 / 分子量…",false},
         {Selection,185,L"contextSmiles",L"导出与标识符",L"结构转 SMILES",true},
+        {Selection,structureToCas,L"menu.structureToCas",L"导出与标识符",L"结构式转 CAS 号",true},
         {Selection,5,L"menu.nmr",L"性质与命名",L"预测核磁…",true},
         {Selection,6,L"menu.name",L"性质与命名",L"结构转命名",true},
         {Selection,13,L"menu.branch",L"结构编辑",L"换向",true},

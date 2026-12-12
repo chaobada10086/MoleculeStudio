@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Windows.Forms;
 using System.Xml.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace MoleculeBrush {
 public static class Presets {
@@ -94,6 +95,8 @@ class BrushSlider:TrackBar {
 }
 class Editor:Form {
     XDocument template;int brushIndex;
+    string sourcePath;
+    bool loading;
     Painting painting=new Painting();Bitmap image;
     readonly Surface paper=new Surface();readonly FlowLayoutPanel options=new FlowLayoutPanel();
     readonly ComboBox preset=new ComboBox(),tip=new ComboBox(),grain=new ComboBox();readonly CheckBox gradient=new CheckBox(),follow=new CheckBox();
@@ -173,7 +176,8 @@ class Editor:Form {
         var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=38};Controls.Add(bar);hint.Dock=DockStyle.Bottom;hint.Height=26;Controls.Add(hint);
         bar.Controls.Add(ActionButton("画笔",()=>Mode(false)));bar.Controls.Add(ActionButton("套索渐变",()=>Mode(true)));
         bar.Controls.Add(ActionButton("撤销",Undo));bar.Controls.Add(ActionButton("重做",Redo));bar.Controls.Add(ActionButton("打开画稿",Open));
-        bar.Controls.Add(ActionButton("保存画稿",Save));bar.Controls.Add(ActionButton("导出 PNG",Export));bar.Controls.Add(ActionButton("插入当前文档",()=>{Engine.VectorDocument(result,painting);dirty=false;Close();}));
+        bar.Controls.Add(ActionButton("保存画稿",Save));bar.Controls.Add(ActionButton("导出 PNG",Export));
+        if(!string.IsNullOrEmpty(result))bar.Controls.Add(ActionButton("插入当前文档",()=>{Engine.VectorDocument(result,painting);dirty=false;Close();}));
         options.Controls.Add(sample);Row("画笔预设",preset);preset.SelectedIndexChanged+=(o,e)=>{if(!updatingPreset&&preset.SelectedItem!=null)Set(available[(string)preset.SelectedItem]);};
         options.Controls.Add(ActionButton("保存为命名预设",()=>{var name=preset.Text.Trim();if(Presets.All().ContainsKey(name)&&MessageBox.Show(this,"覆盖同名预设？",name,MessageBoxButtons.YesNo)!=DialogResult.Yes)return;var b=Get();Presets.Save(name,b);ReloadPresets(name);}));
         tip.DropDownStyle=ComboBoxStyle.DropDownList;tip.Items.AddRange(new[]{"圆头","扁平","方头"});Row("笔尖形状",tip);
@@ -203,7 +207,7 @@ class Editor:Form {
         paper.Paint+=Draw;paper.MouseDown+=Down;paper.MouseMove+=MovePen;paper.MouseUp+=(o,e)=>Safe(()=>Up(e));
         paper.MouseCaptureChanged+=(o,e)=>{if(drag&&!paper.Capture)Cancel();};
         previewTimer.Tick+=(o,e)=>{if(!needsPreview||!drag||lasso)return;needsPreview=false;Safe(()=>{ClearPreview();preview=(Bitmap)image.Clone();Engine.Apply(preview,Current());paper.Invalidate();});};previewTimer.Start();
-        KeyDown+=(o,e)=>{if(e.KeyCode==Keys.Escape){Cancel();e.Handled=true;}if(e.Control&&e.KeyCode==Keys.Z)Undo();if(e.Control&&e.KeyCode==Keys.Y)Redo();};
+        KeyDown+=(o,e)=>{if(loading)return;if(e.KeyCode==Keys.Escape){Cancel();e.Handled=true;}if(e.Control&&e.KeyCode==Keys.Z)Undo();if(e.Control&&e.KeyCode==Keys.Y)Redo();};
         FormClosing+=(o,e)=>{if(dirty&&MessageBox.Show(this,"离开前放弃尚未保存的画稿？","画笔",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
         FormClosed+=(o,e)=>{previewTimer.Dispose();ClearPreview();image.Dispose();};
     }
@@ -306,11 +310,33 @@ class Editor:Form {
         using(var pen=new Pen(Color.RoyalBlue,1.5f/ScaleFactor)){pen.DashStyle=DashStyle.Dash;var line=points.Select(p=>new PointF((float)p[0],(float)p[1])).ToArray();g.DrawLines(pen,line);if(axis){g.DrawLine(pen,line.Last(),line[0]);if(drag)g.DrawLine(pen,(float)from[0],(float)from[1],(float)to[0],(float)to[1]);}}}
     void Undo(){Cancel();if(painting.marks.Count==0)return;undone.Push(painting.marks.Last());painting.marks.RemoveAt(painting.marks.Count-1);var next=Engine.Render(painting);image.Dispose();image=next;dirty=true;paper.Invalidate();}
     void Redo(){Cancel();if(undone.Count==0)return;var mark=undone.Pop();Engine.Apply(image,mark);painting.marks.Add(mark);dirty=true;paper.Invalidate();}
-    void Save(){using(var d=new SaveFileDialog{Filter="可编辑 CDXML|*.cdxml|旧版画稿|*.msbrush",DefaultExt="cdxml"})if(d.ShowDialog(this)==DialogResult.OK){if(Engine.IsDocument(d.FileName)){Engine.VectorInDocument(d.FileName,painting,template,brushIndex);}else Store.Write(d.FileName,Engine.Json.Serialize(painting));dirty=false;}}
-    void Open(){using(var d=new OpenFileDialog{Filter="可编辑画稿|*.cdxml;*.msbrush"})if(d.ShowDialog(this)==DialogResult.OK){if(dirty&&MessageBox.Show(this,"放弃当前未保存的画稿？","画笔",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
-        XDocument doc=null;int index=0;Painting p;
-        if(Engine.IsDocument(d.FileName)){
-            doc=Engine.LoadXml(d.FileName);var objects=Engine.BrushObjects(doc);
+    void SetSource(string path){sourcePath=path;Text="MoleculeStudio · 画笔工作区 · "+Path.GetFileName(path);}
+    void Save(){
+        bool brush=string.Equals(Path.GetExtension(sourcePath),".msbrush",StringComparison.OrdinalIgnoreCase);
+        using(var d=new SaveFileDialog{Filter="可编辑 CDXML|*.cdxml|画稿 (*.msbrush)|*.msbrush",DefaultExt=brush?"msbrush":"cdxml",
+            FilterIndex=brush?2:1,FileName=Path.GetFileNameWithoutExtension(sourcePath)}){
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            if(Engine.IsDocument(d.FileName))Engine.VectorInDocument(d.FileName,painting,template,brushIndex);
+            else Store.Write(d.FileName,Engine.Json.Serialize(painting));
+            SetSource(d.FileName);dirty=false;
+        }
+    }
+    void Open(){
+        using(var d=new OpenFileDialog{Filter="可编辑画稿|*.cdxml;*.msbrush"}){
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            if(dirty&&MessageBox.Show(this,"放弃当前未保存的画稿？","画笔",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+            OpenPainting(d.FileName);
+        }
+    }
+    public async void OpenPainting(string path){
+        if(loading)return;
+        Cancel();loading=true;UseWaitCursor=true;
+        foreach(Control control in Controls)if(control!=hint)control.Enabled=false;
+        hint.Text="  正在打开画稿…";
+        try{
+        XDocument doc=null;XElement selected=null;int index=0;
+        if(Engine.IsDocument(path)){
+            doc=Engine.LoadXml(path);var objects=Engine.BrushObjects(doc);
             if(objects.Length==0)throw new InvalidDataException("这个 CDXML 没有逐笔数据。旧版画稿可从 .msbrush 打开后另存为 CDXML。");
             if(objects.Length>1)using(var dialog=new Form{Text="选择要编辑的画稿",Width=330,Height=140,StartPosition=FormStartPosition.CenterParent}){
                 var list=new ComboBox{Dock=DockStyle.Top,DropDownStyle=ComboBoxStyle.DropDownList};
@@ -318,16 +344,39 @@ class Editor:Form {
                 list.SelectedIndex=0;var ok=new Button{Text="打开",DialogResult=DialogResult.OK,Dock=DockStyle.Bottom};dialog.Controls.Add(list);dialog.Controls.Add(ok);dialog.AcceptButton=ok;
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return;index=list.SelectedIndex;
             }
-            p=Engine.ReadBrush(objects[index]);
-        }else p=Engine.Json.Deserialize<Painting>(File.ReadAllText(d.FileName));
-        var bmp=Engine.Render(p);template=doc;brushIndex=index;Cancel();image.Dispose();image=bmp;painting=p;undone.Clear();dirty=false;paper.Invalidate();}}
+            selected=objects[index];
+        }
+        var loaded=await Task.Run(()=>{
+            var p=selected!=null?Engine.ReadBrush(selected):Engine.Json.Deserialize<Painting>(File.ReadAllText(path));
+            if(p==null)throw new InvalidDataException("画稿内容为空。");
+            return Tuple.Create(p,Engine.Render(p));
+        });
+        if(IsDisposed){loaded.Item2.Dispose();return;}
+        image.Dispose();image=loaded.Item2;painting=loaded.Item1;
+        template=doc;brushIndex=index;undone.Clear();dirty=false;SetSource(path);
+        }catch(Exception ex){
+            if(!IsDisposed)MessageBox.Show(this,ex.Message,"打开画稿失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
+        }finally{
+            if(!IsDisposed){
+                loading=false;UseWaitCursor=false;
+                foreach(Control control in Controls)control.Enabled=true;
+                Mode(lasso);
+            }
+        }
+    }
     void Export(){using(var d=new SaveFileDialog{Filter="PNG 图片|*.png"})if(d.ShowDialog(this)==DialogResult.OK)image.Save(d.FileName,ImageFormat.Png);}
 }
 class Program {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread]static int Main(string[] args){
         try{
-
+            if(args.Length==0)return 2;
+            if(args[0]=="--open"&&args.Length>=2){
+                if(args.Length>2)Engine.VectorHost=args[2];
+                Application.EnableVisualStyles();
+                var editor=new Editor(null,false);editor.Shown+=(o,e)=>editor.OpenPainting(args[1]);
+                Application.Run(editor);return 0;
+            }
             if(args[0]=="--settings"){SetProcessDPIAware();Application.EnableVisualStyles();var panel=new Editor("",false);panel.ConfigurePageBrush(args[1]);Application.Run(panel);return 0;}
             if(args[0]=="--editor"){Application.EnableVisualStyles();Application.Run(new Editor(args[1],args.Length>2));return 0;}
             if(args[0]=="--presets"){File.WriteAllText(args[1],Engine.Json.Serialize(Presets.All()));return 0;}

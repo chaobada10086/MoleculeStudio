@@ -122,6 +122,8 @@ std::wstring W(const std::string& s){int n=MultiByteToWideChar(CP_UTF8,0,s.data(
 std::string U(const std::wstring& s){int n=WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),0,0,0,0);std::string u(n,' ');if(n)WideCharToMultiByte(CP_UTF8,0,s.data(),int(s.size()),&u[0],n,0,0);return u;}
 std::string fullText(const Document& d,ObjectId id){std::string result;for(auto& r:d.runs(id))result+=r.utf8;return result;}
 #include "open_progress.hpp"
+#include "compressed_document.hpp"
+#include "store_shortcut.hpp"
 float uiTextWidth(const std::string& source,float size){auto text=studio_i18n::tr(W(source));static std::map<std::pair<std::wstring,float>,float> cache;auto key=std::make_pair(text,size);auto it=cache.find(key);if(it!=cache.end())return it->second;Bitmap surface(1,1,PixelFormat32bppARGB);Graphics g(&surface);Font f(L"Microsoft YaHei UI",size,FontStyleRegular,UnitPixel);RectF bounds;StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap);g.MeasureString(text.c_str(),int(text.size()),&f,PointF(0,0),&format,&bounds);if(cache.size()>4096)cache.clear();return cache[key]=bounds.Width;}
 
 std::string displayFormula(const std::string& plain){auto in=W(plain);std::wstring out;bool isotope=false,charge=false;const wchar_t* supers=L"⁰¹²³⁴⁵⁶⁷⁸⁹";for(wchar_t ch:in){if(ch=='[')isotope=true;if(ch==']')isotope=false;if(ch=='(')charge=true;if(ch>='0'&&ch<='9'&&!charge)out+=isotope?supers[ch-'0']:wchar_t(0x2080+ch-'0');else out+=ch;}return U(out);}
@@ -726,7 +728,8 @@ if(rc){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(rc);rc=nullptr;}if(dc){R
     void graphicStyleCheck(const std::string& dir);
     void curveNodesCheck(const std::string& dir);
 void cdxmlColorCheck(const std::string& dir);
-    bool shortcut(UINT key,uint32_t mask,bool editor=false);
+    bool toggleHoveredCarbonLabel(const interaction::Hotspot& spot,bool repeated);
+    bool shortcut(UINT key,uint32_t mask,bool editor=false,bool repeated=false);
     void settingsMenu();void fileMenu();void arrowMenu();HMENU createArrowMenu();void tlcMenu();void tlcSettings(ObjectId id=kInvalidObjectId,uint32_t spot=0);bool tlcSpotMenu(Vec2 point,POINT screen);
     bool tlcClickPending=false;Vec2 tlcClickPoint;uint32_t tlcClickModifiers=0;uint64_t tlcClickDocument=0,tlcClickSerial=0;size_t tlcClickTool=0;
     void cancelTlcClick();void commitTlcClick();bool deleteTlcSpotAt(Vec2 point);
@@ -1607,7 +1610,7 @@ void cdxmlColorCheck(const std::string& dir);
             f.lpfnHook=saveFormatHook;
             f.Flags|=OFN_OVERWRITEPROMPT;
         }else{
-            f.lpstrFilter=L"结构文档\0*.molstudio;*.cdxml;*.rxn;*.r62doc;*.t01doc;*.mol;*.mdl;*.v3k;*.mol2;*.sdf;*.sd;*.pdb;*.ent;*.xyz;*.cif;*.mmcif;*.mcif;*.cml;*.gjf;*.com;*.tpl\0所有文件\0*.*\0";
+            f.lpstrFilter=L"结构文档与画稿\0*.molstudio;*.cdxml;*.msbrush;*.rxn;*.r62doc;*.t01doc;*.mol;*.mdl;*.v3k;*.mol2;*.sdf;*.sd;*.pdb;*.ent;*.xyz;*.cif;*.mmcif;*.mcif;*.cml;*.gjf;*.com;*.tpl\0所有文件\0*.*\0";
             f.Flags|=OFN_FILEMUSTEXIST;
         }
         s.cancel();
@@ -1659,6 +1662,7 @@ void cdxmlColorCheck(const std::string& dir);
             e=studioio::exportXml(s.doc,&bytes);
             if(e.ok()&&ext==".cdx"){std::string binary,why;if(!cdxbinary::fromXml(bytes,binary,why))e=Error(ErrorCode::ParseError,why);else bytes=std::move(binary);}
         }else{std::ostringstream out;e=integration::saveSafeNative(s.doc,out);bytes=out.str();}
+        if(e.ok()&&ext==".molstudio")compressed_document::encode(bytes);
         if(e.ok())e=persistence::writeFileAtomic(p,bytes);
         if(e.ok()){clearDraft();s.dirty=false;s.sourcePath=p;fileName=p.substr(p.find_last_of("/\\")+1);status="已保存";}
         return e;}
@@ -1969,6 +1973,7 @@ static void initializeReviewEditor(App& app,HWND parent);
 #include "arrow_bend_capture.hpp"
 #include "shared_template_search.hpp"
 #include "tlc_actions.hpp"
+#include "brush_workspace.hpp"
 #include "tabs_host.hpp"
 #include "nmr_tab.hpp"
 void App::showOcsr(){
@@ -2203,7 +2208,6 @@ void App::placeEquivalence(Vec2 point){
     }
     updateInfo();updateCanvasCursor();invalidate();
 }
-#include "brush_workspace.hpp"
 void App::execute(const Button& b){
     if(b.cmd=="@pageBrushOptions"){
         auto args=L"--settings \""+pagebrush::settingsFile()+L"\"";
@@ -2470,7 +2474,21 @@ void App::execute(const Button& b){
         if(result.ok()&&atom!=kInvalidObjectId){rapidSprout.clear();captureBondTip(atom);}
         else if(result.ok()&&spot.kind==interaction::HotspotKind::Bond)restoreBondCapture(spot.object.id);
     }else if(op=="all")s.selected=s.all();else if(op=="fit")s.fit();
-    else if(op=="open"){if(host){auto p=file(false);if(!p.empty())host->newTab(p);}else if(leave()){auto p=file(false);if(!p.empty()){auto e=file_open::open(h,s,p);error(e);if(e.ok()){fileName=p.substr(p.find_last_of("/\\")+1);textEditor.nextFamily=U(drawingSettings.captionFontName);textEditor.nextSize=drawingSettings.captionFontSize;}else studio_i18n::messageBox(h,W(e.message).c_str(),L"打开失败",MB_OK|MB_ICONINFORMATION);}}}
+    else if(op=="open"){
+        if(host){auto p=file(false);if(!p.empty())host->newTab(p);}
+        else if(leave()){
+            auto p=file(false);
+            if(brushworkspace::isPainting(W(p)))brushworkspace::open(h,W(p));
+            else if(!p.empty()){
+                auto e=file_open::open(h,s,p);error(e);
+                if(e.ok()){
+                    fileName=p.substr(p.find_last_of("/\\")+1);
+                    textEditor.nextFamily=U(drawingSettings.captionFontName);
+                    textEditor.nextSize=drawingSettings.captionFontSize;
+                }else studio_i18n::messageBox(h,W(e.message).c_str(),L"打开失败",MB_OK|MB_ICONINFORMATION);
+            }
+        }
+    }
     else if(op=="fileMenu")fileMenu();
     else if(op=="saveas")save(false,true);
     else if(op=="save")save();
@@ -2659,17 +2677,20 @@ void collapseStereoCaption(App& app,ObjectRef caption){
     app.invalidate();
 }
 
-void appendSelectionContextMenu(HMENU menu,bool structure,bool hasSelection,bool complete=true){
+void appendSelectionContextMenu(HMENU menu,bool structure,bool hasSelection,bool complete=true,bool casText=false){
     if(!hasSelection)return;
     studio_i18n::appendMenu(menu,MF_STRING,1,L"复制\tCtrl+C");studio_i18n::appendMenu(menu,MF_STRING,kContextCopyPngId,L"复制为 PNG");
     studio_i18n::appendMenu(menu,MF_STRING,2,L"剪切\tCtrl+X");studio_i18n::appendMenu(menu,MF_STRING,3,L"删除\tDelete");
     studio_i18n::appendMenu(menu,MF_SEPARATOR,0,0);
     if(structure)studio_i18n::appendMenu(menu,MF_STRING,4,L"整理结构");
     studio_i18n::appendMenu(menu,MF_STRING,7,L"文字整理");studio_i18n::appendMenu(menu,MF_STRING,12,L"撤销文字整理");
-    studio_i18n::appendMenu(menu,MF_STRING,9,L"展开官能团 / 化合物");
+    studio_i18n::appendMenu(menu,MF_STRING,9,casText?L"CAS 号转结构":L"展开官能团 / 化合物");
     if(structure)studio_i18n::appendMenu(menu,MF_STRING,10,L"收起官能团 / 化合物");
     studio_i18n::appendMenu(menu,MF_STRING,11,L"分子式 / 分子量…");
-    if(structure)studio_i18n::appendMenu(menu,MF_STRING,185,L"结构转 SMILES");
+    if(structure){
+        studio_i18n::appendMenu(menu,MF_STRING,185,L"结构转 SMILES");
+        studio_i18n::appendMenu(menu,MF_STRING,contextmenu::structureToCas,L"结构式转 CAS 号");
+    }
     if(structure){studio_i18n::appendMenu(menu,MF_STRING,5,L"预测核磁…");studio_i18n::appendMenu(menu,MF_STRING,6,L"结构转命名");studio_i18n::appendMenu(menu,MF_STRING,kContextBranchDirectionId,L"换向");}
     studio_i18n::appendMenu(menu,MF_STRING,201,L"导出选区为 SVG…");
     if(structure){
@@ -2711,7 +2732,9 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
                         ObjectId id;auto e=c.document.addPath(path,&id);
                         if(!e.ok())return CommandResult::fail(e.code,e.message);
                         ObjectRef ref(ObjectKind::Path,id);group.members.push_back(ref);
-                        if(end)c.document.extensions(ref).set("studio.gradient",std::to_string(end));
+                        auto& appearance=c.document.extensions(ref);
+                        appearance.set("studio.brush.fillOnly","yes");
+                        if(end)appearance.set("studio.gradient",std::to_string(end));
                     }
                     if(group.members.size()>1){ObjectId id;auto e=c.document.addGroup(group,&id);if(!e.ok())return CommandResult::fail(e.code,e.message);}
                     return CommandResult::success();
@@ -2965,6 +2988,8 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         if(stereoText.valid())s.selected={s.topLevelRef(stereoText)};
         const ObjectId staleName=a->staleNameAt(point);
         auto ellipseRef=s.pick(point);bool ellipseContext=a->catalyticEllipse(ellipseRef);if(ellipseContext)s.selected={ellipseRef};
+        const bool clickedCasText=ellipseRef.kind==ObjectKind::Text&&isCasText(fullText(s.doc,ellipseRef.id));
+        if(clickedCasText&&staleName==kInvalidObjectId)s.selected={ellipseRef};
         auto caption=a->repeatCaptionAt(point);
         auto repeatRef=s.topLevelRef(caption.valid()?caption:ellipseRef);
         const auto* repeatGroup=repeatRef.kind==ObjectKind::Group?s.doc.groups().alive(repeatRef.id):nullptr;
@@ -3014,7 +3039,9 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
                 studio_i18n::appendMenu(menu,MF_STRING,184,L"忽略本次结构变动");
                 studio_i18n::appendMenu(menu,MF_SEPARATOR,0,nullptr);
             }
-            appendSelectionContextMenu(menu,structure,!s.selected.empty(),false);
+            const bool casText=s.selected.size()==1&&s.selected.front().kind==ObjectKind::Text
+                &&isCasText(fullText(s.doc,s.selected.front().id));
+            appendSelectionContextMenu(menu,structure,!s.selected.empty(),false,casText);
             appendCollapseCaption(menu,stereoText);
             if(repeatCount!=kInvalidObjectId){studio_i18n::appendMenu(menu,MF_STRING,183,L"展开重复结构");studio_i18n::appendMenu(menu,MF_STRING,182,L"修改重复次数…");}
             if(structure)studio_i18n::appendMenu(menu,MF_STRING,181,L"3D 结构整理");
@@ -3036,6 +3063,7 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             if(choice==201)a->exportSelectionSvg();else if(choice==205)a->reactionFile(true);else if(choice==207)a->chargeTable();else if(choice==202||choice==203)a->chemistryAction(choice==202?"copyInChI":"copyInChIKey",0);
             else if(choice==kCollapseStereoCaption)collapseStereoCaption(*a,stereoText);
             else if(choice==185)a->execute(Button("ctxSmiles","结构转 SMILES","","@copySMILES"));
+            else if(choice==contextmenu::structureToCas)a->chemistryAction("structureToCas",0);
             else if(choice==187)a->chemistryAction("structureToName",0,staleName);
             else if(choice==184)a->ignoreNameChange(staleName);
             else if(choice==183){s.selected={repeatRef};a->collapseRepeat();}
@@ -3054,7 +3082,10 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             else if(choice==7)a->execute(Button("ctxTextTidy","文字整理","","@textTidy"));
             else if(choice==kContextBranchDirectionId)a->execute(Button("ctxBranchDirection","换向","","@branchDirection"));
             else if(choice==12)a->execute(Button("ctxUndoTextTidy","撤销文字整理","","@undoTextTidy"));
-            else if(choice==9)a->execute(Button("ctxExpandGroups","展开官能团","","@expandGroups"));
+            else if(choice==9){
+                if(casText)a->execute(Button("ctxExpandCas","CAS 号转结构","","@nameToStructure"));
+                else a->execute(Button("ctxExpandGroups","展开官能团","","@expandGroups"));
+            }
             else if(choice==10)a->execute(Button("ctxCollapseGroups","收起官能团","","@collapseGroups"));
             else if(choice==11)a->showMassCalculator();
             else if(choice==5)a->execute(Button("ctxNmr","预测核磁","","@nmr"));
@@ -3165,7 +3196,7 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         if(wp==VK_ESCAPE&&a->phenalenePlacing){a->cancelPhenalenePlacement();return 0;}
         if(wp==VK_ESCAPE&&a->wrapDragging){a->cancelTextWrap();return 0;}if(wp==VK_ESCAPE&&a->transformDragging){a->cancelSelectionTransform();return 0;}
         if(wp==VK_ESCAPE||(wp==VK_SPACE&&mods()==0&&!a->textEditor.active)){a->inspectionMarks.clear();a->cancelTlcClick();a->selectedElectronMarker={};a->radicalPlacing=false;a->cancelTableDrag();s.cancel();s.selected.clear();s.activateCommand("chooseSelectionTool_Marquee");a->down=a->pan=a->cloneDragging=a->selectionArrowEdit=a->textPlacing=false;a->cloneSource.reset();a->selectionCursorReset=true;if(GetCapture()==h)ReleaseCapture();a->updateCanvasCursor();a->invalidate();return 0;}
-        if(a->shortcut(UINT(wp),mods())){a->updateCanvasCursor();return 0;}
+        if(a->shortcut(UINT(wp),mods(),false,(lp&(1<<30))!=0)){a->updateCanvasCursor();return 0;}
         if(wp==VK_ESCAPE){s.cancel();s.activateCommand("chooseSelectionTool_Marquee");a->down=a->pan=a->cloneDragging=a->selectionArrowEdit=a->textPlacing=false;a->cloneSource.reset();a->selectionCursorReset=true;if(GetCapture()==h)ReleaseCapture();a->updateCanvasCursor();}
         else if((mods()&(kModControl|kModAlt))||(wp>=VK_F5&&wp<=VK_F10)){if(m==WM_SYSKEYDOWN&&wp==VK_F4)return DefWindowProcW(h,m,wp,lp);return 0;}
         else a->route(interaction::InputKind::KeyDown,0,uint32_t(wp),(lp&(1<<30))!=0);break;
@@ -3949,7 +3980,8 @@ void App::firstEditBench(const std::string& file,const std::string& outPath){
                 out<<"text_char"<<i<<"_ms="<<(now()-a)<<" frame_ms="<<lastFrameMs<<" pre_ms="<<lastPreMs<<" build_us="<<lastStats.buildMicros<<" sc_ms="<<lastSceneMs<<" dr_ms="<<lastDrawMs<<"\n";
             }
             screenshot(outPath+".text.png",false,false);
-            a=now();studio_i18n::sendMessage(canvas,WM_KEYDOWN,VK_ESCAPE,0);UpdateWindow(h);UpdateWindow(canvas);
+            // Discard the benchmark's input so its text cannot open a group-choice dialog.
+            a=now();finishText(false);UpdateWindow(h);UpdateWindow(canvas);
             out<<"text_close_ms="<<(now()-a)<<"\n";
         }
         out<<"done\n";return;
@@ -4239,7 +4271,26 @@ void App::selftest(){
 // events reach the preview through the TextEditHost interface, which is
 // injected at initialize() and cannot be forgotten; only the two callbacks
 // that are genuinely per-window (status bar, app shortcuts) live here.
+static LRESULT CALLBACK casTextContextProc(HWND window,UINT message,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR data){
+    auto& app=*reinterpret_cast<App*>(data);
+    if(message!=WM_CONTEXTMENU||!app.textEditor.active||app.textEditor.atom!=kInvalidObjectId
+        ||!isCasText(U(app.textEditor.value())))return DefSubclassProc(window,message,wp,lp);
+    POINT position={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+    if(position.x==-1&&position.y==-1)GetCursorPos(&position);
+    HMENU menu=CreatePopupMenu();
+    studio_i18n::appendMenu(menu,MF_STRING,9,L"CAS 号转结构");
+    studio_i18n::appendMenu(menu,MF_SEPARATOR,0,nullptr);
+    studio_i18n::appendMenu(menu,MF_STRING,1,L"复制");
+    studio_i18n::appendMenu(menu,MF_STRING,2,L"剪切");
+    studio_i18n::appendMenu(menu,MF_STRING,3,L"粘贴");
+    const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,position.x,position.y,0,window,nullptr);
+    DestroyMenu(menu);
+    if(choice==9)app.execute(Button("ctxExpandCas","CAS 号转结构","","@nameToStructure"));
+    else if(choice)SendMessageW(window,choice==1?WM_COPY:choice==2?WM_CUT:WM_PASTE,0,0);
+    return 0;
+}
 static void wireTextEditor(App& a){
+    SetWindowSubclass(a.textEditor.hwnd,casTextContextProc,1,reinterpret_cast<DWORD_PTR>(&a));
     a.textEditor.completed=[&a](const Error& e,bool accept,ObjectId atom){
         if(e.ok()&&accept&&atom!=kInvalidObjectId)a.restoreEditedTarget(ObjectRef(ObjectKind::Atom,atom));
         a.status=e.ok()?(accept?"文字已保存 · Ctrl+Z 可撤销":"已取消本次文字修改"):"未保存："+e.message;a.invalidate();};
@@ -4383,6 +4434,7 @@ static int runTabbedStudio(HINSTANCE inst,const std::vector<std::string>& initia
     };
     host.create();
     if(!host.hwnd)return 2;
+    store_shortcut::repairLegacyLinks();
     studioio::olePublisher()=[](const Document& subset,const std::string& native,const std::string& xml){return g_currentApp?g_currentApp->publishOleClipboard(subset,native,xml):false;};
     const bool illustrated=initialFile=="--illustrated-tutorial";
     const bool firstLaunch=initialFiles.empty()&&!illustrated&&!welcome::seen();
@@ -4402,6 +4454,7 @@ static int runTabbedStudio(HINSTANCE inst,const std::vector<std::string>& initia
         else for(const auto& file:initialFiles)host.newTab(file);
     }
     host.openRecoveredTabs(!initialFile.empty());
+    if(host.tabs.empty())host.newTab();
     if(host.active>=0&&host.active<int(host.tabs.size()))SetFocus(host.tabs[host.active]->canvas);
     MSG msg={};
     while(GetMessageW(&msg,0,0,0)>0){
@@ -4444,6 +4497,11 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
     HRESULT oleInit=OleInitialize(nullptr);
     int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);std::wstring first=argc>1?argv[1]:L"";
     if(first==L"--brush-vector"&&argc==4)return pagebrush::exportPainting(argv[2],argv[3]);
+    if(argc==2&&brushworkspace::isPainting(first)){
+        const bool opened=brushworkspace::open(nullptr,first);
+        LocalFree(argv);if(SUCCEEDED(oleInit))OleUninitialize();GdiplusShutdown(token);
+        return opened?0:2;
+    }
     if(first==L"--formula-check"){
         Session sample;ObjectId c1,c2,o,b;
         sample.doc.addAtom(Vec2(),6,&c1);sample.doc.addAtom(Vec2(30,0),6,&c2);sample.doc.addAtom(Vec2(60,0),8,&o);

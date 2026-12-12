@@ -128,8 +128,20 @@ inline bool sourcePosition(const Document& doc,ObjectId id,Vec2* p){
     auto value=doc.extensions(ObjectRef(ObjectKind::Atom,id)).findValue("studio.atom.source.xy");
     if(!value)return false;std::istringstream in(*value);return bool(in>>p->x>>p->y);
 }
+inline int carbonHydrogenLabelCount(const Document& doc,const AtomRecord& atom){
+    const auto& bonds=doc.incidentBonds(atom.id);
+    if(bonds.empty())return 0;
+    for(auto id:bonds){
+        const auto* bond=doc.bonds().alive(id);
+        if(!bond||(bond->semantics!=BondSemantics::Normal&&bond->semantics!=BondSemantics::Aromatic))return 0;
+    }
+    const auto derived=chemistry::refreshAtomDerived(doc,atom.id,{});
+    return derived.overCoordinated?0:std::max(0,derived.newHydrogenCount);
+}
 inline int labelHydrogenCount(const Document& doc,const AtomRecord& atom){
     const auto& sem=atom.semantics;
+    if(studioatom::carbonHydrogenLabelEnabled(doc,atom)&&!doc.incidentBonds(atom.id).empty())
+        return carbonHydrogenLabelCount(doc,atom);
     if(sem.implicitHydrogens>=0)return sem.implicitHydrogens;
     if(atom.element==6&&sem.nodeType==uint8_t(NodeType::Element)&&doc.incidentBonds(atom.id).empty()&&
        !doc.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("pst.attr.MoleculeStudioLiteralLabel"))
@@ -247,7 +259,8 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
     std::multimap<double,const AtomRecord*> visibleLabels;
     for(const auto& atom:doc.atoms().records())if(atom.isAlive()){
         const auto label=doc.atomLabel(atom.id);
-        if(atom.element!=6||degree[atom.id]==0||atom.semantics.showLabel||atom.semantics.isotope||(!label.empty()&&label!="C"))
+        if(atom.element!=6||degree[atom.id]==0||atom.semantics.showLabel||atom.semantics.isotope||
+           (!label.empty()&&label!="C")||studioatom::carbonHydrogenLabelEnabled(doc,atom))
             visibleLabels.emplace(atom.position.x,&atom);
     }
     const double tBonds=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -255,8 +268,7 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
         std::string label=displayedLabel(doc,a);
         // Connected skeletal carbons omit their label. A detached carbon
         // fragment needs its C/H label as well as its charge or radical marker.
-        if(a.element==6&&(doc.atomLabel(a.id).empty()||doc.atomLabel(a.id)=="C")&&!a.semantics.showLabel&&!a.semantics.isotope&&std::abs(int(a.semantics.charge))<=1&&
-           degree[a.id]!=0)continue;
+        if(!studioatom::showsLabel(doc,a,degree[a.id]))continue;
         bool hydrogenAlias=a.element==1&&(a.semantics.isotope==2||a.semantics.isotope==3)&&(label=="D"||label=="T");
         if(label.empty())continue;
         bool acyl=false;

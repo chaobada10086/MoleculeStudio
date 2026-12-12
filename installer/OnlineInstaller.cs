@@ -720,7 +720,7 @@ class OnlineInstaller {
    if(desktopShortcut==null||desktopShortcut.IsChecked!=true)return;
    if(State(root,packages[0])!=1)return;
    string desktop=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-   if(!File.Exists(ShortcutPath(root,desktop,false)))Shortcut(root,desktop,false);
+   Shortcut(root,desktop,false);
   }catch{}
  }
  static void CoreHealth(string root){
@@ -962,7 +962,13 @@ class OnlineInstaller {
     Shortcut(root,desktop,false);string link=ShortcutPath(root,desktop,false);if(!File.Exists(link))return 20;byte[] before=File.ReadAllBytes(link);Shortcut(root,desktop,false);if(!Convert.ToBase64String(before).Equals(Convert.ToBase64String(File.ReadAllBytes(link))))return 21;
     Shortcut(Path.Combine(t,"other"),desktop,true);if(!File.Exists(link))return 22;Shortcut(root,desktop,true);if(File.Exists(link))return 23;
     // Another installation owns the normal name: create a distinct shortcut, never overwrite it.
-    string other=Path.Combine(t,"other");Directory.CreateDirectory(other);File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(other,"MoleculeStudio.exe"));Shortcut(other,desktop,false);Shortcut(root,desktop,false);if(!File.Exists(ShortcutPath(root,desktop,true)))return 24;Shortcut(root,desktop,true);if(!File.Exists(link)||File.Exists(ShortcutPath(root,desktop,true)))return 25;Shortcut(other,desktop,true);return 0;
+    string other=Path.Combine(t,"other");Directory.CreateDirectory(other);File.Copy(Assembly.GetExecutingAssembly().Location,Path.Combine(other,"MoleculeStudio.exe"));Shortcut(other,desktop,false);Shortcut(root,desktop,false);if(!File.Exists(ShortcutPath(root,desktop,true)))return 24;Shortcut(root,desktop,true);if(!File.Exists(link)||File.Exists(ShortcutPath(root,desktop,true)))return 25;Shortcut(other,desktop,true);
+    dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+    dynamic legacy=shell.CreateShortcut(link);legacy.TargetPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+    legacy.Arguments=@"shell:AppsFolder\ChaobaDa.MoleculeStudio_fixture!MoleculeStudio";legacy.Save();
+    Shortcut(root,desktop,false);dynamic repaired=shell.CreateShortcut(link);
+    if(!String.Equals((string)repaired.TargetPath,Path.Combine(root,"MoleculeStudio.exe"),StringComparison.OrdinalIgnoreCase)||!String.IsNullOrEmpty((string)repaired.Arguments))return 26;
+    Shortcut(root,desktop,true);return 0;
    }
    if(args[0]=="--dependency-test"){
     TestPackages();

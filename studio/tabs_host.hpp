@@ -300,6 +300,7 @@ struct TabHost {
         selectTab(((active+delta)%n+n)%n);
     }
     void newTab(const std::string& path="",bool demo=false){
+        if(brushworkspace::isPainting(W(path))){brushworkspace::open(hwnd,W(path));return;}
         if(!factory)return;
         App* app=factory(hwnd,path,demo);
         if(!app)return;

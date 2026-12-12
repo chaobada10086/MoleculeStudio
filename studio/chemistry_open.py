@@ -9,6 +9,8 @@ import tempfile
 from functools import lru_cache
 import re
 import subprocess
+import sqlite3
+from contextlib import closing
 import sys
 import xml.etree.ElementTree as ET
 
@@ -2046,11 +2048,50 @@ def convert_molecule(mol, out_mime):
     raise ValueError('不支持的本地化学格式转换')
 
 
+def cas_rows(sql, value):
+    database = RUNTIME / 'cas_lookup.sqlite3'
+    if not database.is_file():
+        raise ValueError('本地 CAS 数据库未安装。')
+    try:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as connection:
+            return connection.execute(sql, (value,)).fetchall()
+    except sqlite3.Error as exc:
+        raise ValueError('无法读取本地 CAS 数据库。') from exc
+
+
+def cas_molecule(number):
+    digits = number.replace('-', '')
+    if sum(i * int(digit) for i, digit in enumerate(digits[-2::-1], 1)) % 10 != int(digits[-1]):
+        raise ValueError('CAS 号校验位不正确。')
+    rows = cas_rows('select distinct inchi from lookup where cas = ?', number)
+    if not rows:
+        raise ValueError(f'本地 CAS 数据库中未找到：{number}')
+    if len(rows) != 1:
+        raise ValueError(f'该 CAS 号对应多条结构记录：{number}')
+    mol = Chem.MolFromInchi(rows[0][0])
+    if mol is None or not mol.GetNumAtoms():
+        raise ValueError(f'无法绘制该 CAS 号对应的结构：{number}')
+    return mol
+
+
 def run(source, in_mime, out_mime, action):
     # A chemical name is not CDXML: resolve it before every XML path. This used
     # to be checked after the generic "convert" branch, so a name was parsed as
     # CDXML and returned "syntax error" instead of a structure.
-    if in_mime == 'chemical/x-name': return convert_molecule(name_or_smiles(source), out_mime)
+    if in_mime == 'chemical/x-name':
+        name = source.strip()
+        if re.fullmatch(r'[0-9]{2,7}-[0-9]{2}-[0-9]', name):
+            return convert_molecule(cas_molecule(name), out_mime)
+        return convert_molecule(name_or_smiles(source), out_mime)
+    if action == 'structure-to-cas':
+        mol = one_molecule(source, in_mime, allow_disconnected=True, max_atoms=2000)
+        key = Chem.MolToInchiKey(mol)
+        if not key:
+            raise ValueError('当前结构无法生成 InChIKey。')
+        rows = cas_rows('select distinct cas from lookup where inchikey = ? order by cas', key)
+        if not rows:
+            raise ValueError('本地 CAS 数据库中未找到所选结构。')
+        return ', '.join(cas for cas, in rows)
     if action.startswith('properties;'):
         from physical_properties import predict
         conditions = [float(value) for value in action.split(';')[1:]]
