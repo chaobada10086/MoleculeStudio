@@ -7,11 +7,18 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.10.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.10.0/MoleculeStudio-1.1.10.0-win64.zip)（约 953 MiB，含离线 CAS 数据库），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 绿色版 | 想直接运行，或带到离线电脑使用 | 下载 [1.1.11.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.11.0/MoleculeStudio-1.1.11.0-win64.zip)（约 954 MiB，含离线 CAS 数据库），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望选择安装目录、创建桌面快捷方式 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取同一份 ZIP，核对 SHA-256 后安装。 |
 | GitHub 旧版离线安装包 | 需要安装 1.1.9.0 | 运行 [1.1.9.0 离线安装包](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-1.1.9.0-Setup-x64.exe)。 |
 
-**从旧版升级**　打开已有的 1.1.0.0 在线下载器即可检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.10.0 更新说明](updates/v1.1.10.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.10.0)
+**从旧版升级**　打开已有的 1.1.0.0 在线下载器即可检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。[查看 1.1.11.0 更新说明](updates/v1.1.11.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.11.0)
+
+## 1.1.11.0 更新亮点
+
+- **多头流程图**。在箭头菜单点选分支数量，双击流程图可重新调整。拖动箭头尖端统一调整长度，按住 Shift 可单独调整一支。
+- **机理循环**。从画布选取结构，逐步编辑中间体、反应物和产物。选中箭头可添加子循环。
+- **重复结构**。单段也可加括号并修改数量。右键点击识别框内任意位置即可展开。
+- **绘图与显示**。新增皮肤预览和自定义配色，改进键端点捕捉、核磁标注和三维材质，修复部分 ChemDraw 多行文字重叠问题。
 
 ## 1.1.0.0 更新亮点
 
@@ -38,6 +45,7 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 想完成的任务 | 在软件中怎么做 |
 | --- | --- |
 | 重复使用常见基团 | 在键端输入缩写，例如 `tbu`。在“设置 → 基团补齐”中可搜索并启用所需条目。选中 OMe 等标签后点“官能团展开”，即可编辑其中的原子和键，也可将匹配的结构收起。 |
+| 从缩写复制标识符 | 右键单击独立的化合物缩写（如 HATU），选“结构转命名”，或在“导出与标识符”中选 CAS 号、SMILES、InChI 或 InChIKey。编辑缩写时也可以直接右键转换。成功后自动复制并提示，画布保留缩写。CAS 取决于本地数据库，系统命名需要可验证的结果。 |
 | 从文献图中提取分子 | 用“图片转结构”打开结构图，在审核窗口对照原图检查键级、电荷和立体键，再插入画布。图片识别在本机运行。要提取插图的可编辑轮廓时，打开曲线工具菜单并选择“矢量描图”。 |
 | 在名称与结构之间转换 | 用“命名转结构”输入英文名称，或选中画布上的名称文本。反向操作时，选中分子点“结构转命名”。之后修改了分子，可右键单击标红的旧名称，选择“重新命名”。 |
 | 整理结构并检查立体化学 | 选中分子或局部原子后使用“结构整理”。需要固定骨架时先锁定相应部分。使用“构型标注”查看立体标记，或点“三维显示”观察构象。 |
