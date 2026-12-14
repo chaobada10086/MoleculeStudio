@@ -1,6 +1,7 @@
 """Local contours and compact OpenCV stroke detectors for clean skeletal drawings."""
 import time
 from threading import Lock
+from contextvars import ContextVar
 
 _net_lock = Lock()
 from functools import lru_cache
@@ -8,6 +9,25 @@ import cv2
 import numpy as np
 from PIL import Image,ImageFont,ImageDraw
 from rdkit import Chem
+
+# Keep only the current immutable raster during one recognition. Alternate
+# scales and cleaned crops are distinct images. Never cache across requests.
+_raster = ContextVar("ocsr_raster", default=None)
+
+
+def _min_channel(im):
+    entry = _raster.get()
+    if entry and entry[0] is im:
+        return entry[1]
+    rgb = np.asarray(im if im.mode == "RGB" else im.convert("RGB"))
+    gray = cv2.extractChannel(rgb, 0)
+    for channel in (1, 2):
+        cv2.min(gray, cv2.extractChannel(rgb, channel), dst=gray)
+    gray.flags.writeable = False
+    if entry is not None:
+        _raster.set((im, gray))
+    return gray
+
 
 def glyph(a):
     y,x=np.nonzero(a)
@@ -547,7 +567,7 @@ def contour_graph(im):
         except (ValueError, RuntimeError, cv2.error):
             pass
     if max(im.size)<=340:
-        gray=np.min(np.asarray(im.convert("RGB")),axis=2)
+        gray=_min_channel(im)
         x,y,w,h=cv2.boundingRect((gray<215).astype("uint8"))
         if w and h:
             a=cv2.copyMakeBorder(gray[y:y+h,x:x+w],4,4,4,4,cv2.BORDER_CONSTANT,value=255)
@@ -574,7 +594,7 @@ def resolution_vote(im, base):
 
     record(base)
     # Tight framing keeps the line detector independent of page margins.
-    gray = np.min(np.asarray(im.convert("RGB")), axis=2)
+    gray = _min_channel(im)
     x,y,w,h = cv2.boundingRect((gray < 215).astype("uint8"))
     tile = cv2.copyMakeBorder(gray[y:y+h,x:x+w],5,5,5,5,cv2.BORDER_CONSTANT,value=255)
     for scale in (1.25, 1.5, 1.6, 2.0):
@@ -760,7 +780,7 @@ def recover_fine_orders(coords,symbols,edges,gray,L):
 
 
 def fine_graph(im, level=158):
-    gray=np.min(np.asarray(im.convert('RGB')),axis=2)
+    gray=_min_channel(im)
     x0,y0,w,h=cv2.boundingRect((gray<237).astype('uint8'))
     if w*h==0 or w*h>100000:return
     src=cv2.copyMakeBorder(255-gray[y0:y0+h,x0:x0+w],4,4,4,4,cv2.BORDER_CONSTANT)
@@ -845,7 +865,7 @@ def detect_glyphs(ink,height,minimum=.33):
     return found
 
 def prepare_ink(im):
-    a=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    a=255-_min_channel(im)
     x,y,w,h=cv2.boundingRect((a>16).astype('uint8'))
     if not w or not h:raise ValueError('未找到清晰笔画')
     src=cv2.copyMakeBorder(a[y:y+h,x:x+w],6,6,6,6,cv2.BORDER_CONSTANT)
@@ -944,7 +964,7 @@ def text_graph(features,level=180):
 def _graph(im, fine=None, typed=False):
     # Process at original scale. LSD sees the two edges of each stroke.
     if im.width*im.height>32000000:raise ValueError('选区超过 3200 万像素，请缩小选区')
-    gray=np.min(np.asarray(im.convert('RGB')),axis=2)
+    gray=_min_channel(im)
     mask=(gray<175).astype('uint8')
     raw=cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD).detect(gray)[0]
     if raw is None:raise ValueError('未找到清晰的键线')
@@ -1156,7 +1176,7 @@ def crossed_cage(im):
     """Trace plain single-bond cages with visible gaps where bonds pass behind others."""
     if max(im.size) > 950 or min(im.size) < 34:
         return
-    gray = np.min(np.asarray(im.convert('RGB')), axis=2)
+    gray = _min_channel(im)
     mask = (gray < 150).astype(np.uint8)
     x, y, w, h = cv2.boundingRect(mask)
     if min(w, h) < 30 or w*h > 380000:
@@ -1395,7 +1415,7 @@ def recover_visible_bridge(im, result):
             if j not in reachable:
                 continue
             if ink is None:
-                ink = 255-np.min(np.asarray(im.convert('RGB')),axis=2)
+                ink = 255-_min_channel(im)
             def profile(start,vec,positions,half):
                 v = vec/np.linalg.norm(vec)
                 xy = start+positions[:,None,None]*vec + np.linspace(-half,half,9)[None,:,None]*np.array([-v[1],v[0]])
@@ -1447,7 +1467,7 @@ def coordination_labels(im):
     """Read uncommon two-letter metals only at an optically supported bond junction."""
     if max(im.size)>1700 or im.width*im.height>1250000:
         return []
-    gray = np.min(np.asarray(im.convert('RGB')),axis=2)
+    gray = _min_channel(im)
     ink = (gray < 150).astype('uint8')
     count,_,stats,_ = cv2.connectedComponentsWithStats(ink)
     if count>380:
@@ -1557,7 +1577,7 @@ def printed_metal_halides(im, nodes, edges, length):
         if not .23*length < abs(hx-mx)<1.35*length:
             continue
         if ink is None:
-            ink = 255-np.min(np.asarray(im.convert('RGB')),axis=2)
+            ink = 255-_min_channel(im)
         x = max(0,int(min(mx,hx)-.68*length))
         y = max(0,int(hy-.52*length))
         roi = ink[y:int(hy+.52*length)+1,x:int(max(mx,hx)+.68*length)+1]
@@ -1593,17 +1613,45 @@ def printed_metal_halides(im, nodes, edges, length):
 
 
 def normalize_paper(image):
-    """White-balance a uniform tinted page while keeping ink coordinates unchanged."""
+    """Normalize uniform tinted, dim or dark paper while keeping ink coordinates unchanged."""
     rgb = image.convert('RGB') if image.mode != 'RGB' else image
     grid = np.asarray(rgb.resize((64, 64), Image.Resampling.NEAREST)).astype(np.int16)
     paper = np.rint(np.median(grid.reshape(-1, 3), axis=0)).astype(int)
-    if paper.min() < 65 or paper.max() < 170 or np.ptp(paper) < 20:
-        return image
     similar = np.abs(grid - paper).max(axis=2) <= 15
     margins = (similar[:12], similar[-12:], similar[:, :12], similar[:, -12:])
     if similar.mean() <= .52 or any(side.mean() <= .43 for side in margins):
         return image
-    lut = np.rint(np.minimum(255, 255 * np.arange(256) / paper[:, None])).astype(np.uint8)
+    # A nearly uniform dark canvas can turn a white bond into a gap.
+    # Check the contrast direction before stretching the stroke levels.
+    values = np.arange(256)
+    if paper.max() < 105:
+        rise = (grid - paper).max(axis=2)
+        peak = float(np.percentile(rise, 99.8))
+        if peak < 55 or (rise > 36).sum() < 3 * ((paper - grid).max(axis=2) > 36).sum():
+            return image
+        # The brightest channel also captures saturated labels on dark slides.
+        lut = np.clip((values - paper[:, None]) * (255 / peak), 0, 255)
+        light = rgb.point(np.rint(lut).astype(np.uint8).ravel().tolist())
+        channels = light.split()
+        from PIL import ImageChops
+        ink = ImageChops.lighter(ImageChops.lighter(*channels[:2]), channels[2])
+        return ImageChops.invert(ink).convert("RGB")
+    if np.ptp(paper) < 20:
+        fall = (paper - grid).max(axis=2)
+        peak = float(np.percentile(fall, 99.8))
+        # The coarse grid may miss hairlines on a large white page. Check
+        # the original before treating a sparse black drawing as faint.
+        if paper.min() >= 242 and peak < 150:
+            peak = max(p - low for p, (low, _) in zip(paper, rgb.getextrema()))
+        if peak < 45 or (paper.min() >= 242 and peak >= 150):
+            return image
+        if (fall > 32).sum() < 3 * ((grid - paper).max(axis=2) > 32).sum():
+            return image
+        lut = np.clip(255 - (paper[:, None] - values) * (255 / peak), 0, 255)
+        return rgb.point(np.rint(lut).astype(np.uint8).ravel().tolist())
+    if paper.min() < 65 or paper.max() < 170:
+        return image
+    lut = np.rint(np.minimum(255, 255 * values / paper[:, None])).astype(np.uint8)
     return rgb.point(lut.ravel().tolist())
 
 
@@ -2377,7 +2425,7 @@ def recognize_strokes(im):
                 if method!='base' and len(nodes)>75:
                     # The desktop adds exactly six white pixels before recognition.
                     # Several strokes cut by one edge are strong truncation evidence.
-                    mask=np.min(np.asarray(im.convert('RGB')),axis=2)<135
+                    mask=_min_channel(im)<135
                     if min(mask.shape)>12 and not mask[:6].any() and not mask[:,:6].any():
                         if any(np.count_nonzero(np.diff(np.r_[False,line,False]))>=4
                                for line in (mask[6],mask[-7],mask[:,6],mask[:,-7])):
@@ -2500,7 +2548,7 @@ def uncross_terminals(result,features):
 def isolate_drawing(im):
     """Remove detached lines of prose, table rules and record aromatic circles."""
     if im.width*im.height>32000000:raise ValueError("选区超过 3200 万像素")
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     mask=(ink>52).astype('uint8')
     h,w=mask.shape
     _,ids,stats,_=cv2.connectedComponentsWithStats(mask)
@@ -2635,6 +2683,7 @@ def single_drawing(im):
         recover_terminal_h_groups(prepared,result)
         outer_ring_links(prepared,result)
         chromatic_oxygen(prepared,result)
+        compressed_carbonyl(prepared, result)
         hashed_corner(prepared,result)
         reread_stacked_atom(prepared,result)
         colored_ion_marks(prepared,result)
@@ -2958,7 +3007,7 @@ def formula_labels(features):
 def strip_atom_numbers(im):
     """Suppress atom indices only after recognizing a repeated numbering system."""
     if min(im.size)<210:return im
-    gray=np.min(np.asarray(im.convert('RGB')),axis=2)
+    gray=_min_channel(im)
     n,ids,stats,_=cv2.connectedComponentsWithStats((gray<182).astype('uint8'))
     if n<46 or n>12000:return im
     x,y,w,h,v=stats.T
@@ -3009,7 +3058,7 @@ def suppress_wavy_stereo(im,res):
         if o==1:
             adjacent[i].append(j)
             adjacent[j].append(i)
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     pos=np.array([row[1:] for row in nodes])
     def wavy(a,c):
         d=pos[c]-pos[a]
@@ -3029,7 +3078,7 @@ def suppress_wavy_stereo(im,res):
             b.drawn.discard((i,j))
 
 def remove_rules(im):
-    ink=np.min(np.asarray(im.convert('RGB')),axis=2)<193
+    ink=_min_channel(im)<193
     if min(ink.shape)<126:return im
     # Rows or columns covered by foreground across almost the whole
     # selection are table borders. Remove only those continuous rules.
@@ -3084,7 +3133,7 @@ def sideways(im):
     # The orthogonal shape is not a normal standalone element symbol.
     # Require several agreeing components before rotating a selection.
     if max(im.size)>2400 or min(im.size)<80:return False
-    ink=(np.min(np.asarray(im.convert('RGB')),axis=2)<159).astype('uint8')
+    ink=(_min_channel(im)<159).astype('uint8')
     n,ids,stats,_=cv2.connectedComponentsWithStats(ink)
     votes=[0,0]
     for i,(x,y,w,h,v) in enumerate(stats[1:],1):
@@ -3238,7 +3287,7 @@ def restore_imines(im,result):
             sides=[(pos[k]-pos[i])@u/length**2 for k in adj[i] if k!=j]
             return all(abs(t)>.29 for t in sides) and (len(sides)==1 or sides[0]*sides[1]<0)
         if not valid(a,c) or not valid(c,a):continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         ts=np.linspace(-.24,.24,49)
         t=np.linspace(.39 if nodes[a][0]=='N' else .24,.61 if nodes[c][0]=='N' else .76,19)
         xy=(pos[a]+t[:,None,None]*d+ts[:,None]*u).astype('float32')
@@ -3332,7 +3381,7 @@ def recover_cage(im,result):
     length=float(np.median([np.linalg.norm(pos[i]-pos[j]) for i,j,_ in edges]))
     mag=40/max(length,1)
     if im.width*im.height*mag**2>1600000:return
-    gray=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    gray=255-_min_channel(im)
     src=cv2.resize(gray,None,fx=mag,fy=mag,interpolation=cv2.INTER_AREA if mag<1 else cv2.INTER_LINEAR)
     if not (src>20).any():return
     cut=max(24,np.percentile(src[src>20],89)*.32)
@@ -3439,7 +3488,7 @@ def disentangle_crossings(im,result):
                 if nodes[ix][0]!='C' or ix in adj[t] or sum(adj[ix].values())>=4 or len(adj[ix])<2:continue
                 delta=xy[t]-xy[ix]
                 if not .84*L<np.linalg.norm(delta)<1.23*L:continue
-                if gray is None:gray=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+                if gray is None:gray=255-_min_channel(im)
                 cross=np.array([-delta[1],delta[0]])
                 pts=(xy[ix]+np.linspace(.085,.915,57)[:,None,None]*delta+
                      np.linspace(-.059,.059,11)[:,None]*cross).astype('float32')
@@ -3544,7 +3593,7 @@ def missing_terminal_rail(im,result):
         p=np.array(nodes[i][1:]);d=np.subtract(nodes[j][1:],p)
         dist=np.linalg.norm(d)
         if not .56*L<dist<1.34*L:continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         off=np.linspace(-.215,.215,47)*L
         normal=np.array([-d[1],d[0]])/dist
         xy=(p+np.linspace(.16,.43,18)[:,None,None]*d+off[:,None]*normal).astype('float32')
@@ -3567,7 +3616,7 @@ def missing_terminal_rail(im,result):
 def detached_notes(im):
     """Isolate prose/number islands and annotated arrows away from the skeleton."""
     if max(im.size)>2200 or min(im.size)<73:return im
-    a=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    a=255-_min_channel(im)
     mask=(a>85).astype('uint8')
     count,ids,st,_=cv2.connectedComponentsWithStats(mask)
     if not 15<count<4900:return im
@@ -3888,7 +3937,7 @@ def repeat_graph(im,result):
 def printed_stars(im,result):
     nodes,b,L=result
     if not 9<=L<=27 or max(im.size)>640 or len(nodes)>70:return result
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     _,labels,stats,centers=cv2.connectedComponentsWithStats((ink>70).astype('uint8'))
     dots=[k for k,(x,y,w,h,a) in enumerate(stats) if k and min(w,h)>=2 and .65<=w/h<=1.45 and
           .14*L<max(w,h)<.29*L and a>=max(5,.52*w*h)]
@@ -4000,7 +4049,7 @@ def faint_graph(im,result):
     parts=len({root(i)for i in range(len(nodes))})
     sulfonate=any(r[0]=='S' for r in nodes) and sum(int(p[0]<0) for p in getattr(b,'props',{}).values())>=2
     if parts<4 and not sulfonate:return result
-    raw=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    raw=255-_min_channel(im)
     levels=raw[raw>32]
     if not len(levels) or np.median(levels)>135:return result
     pix=cv2.resize(raw.astype('float32'),None,fx=2,fy=2,interpolation=cv2.INTER_CUBIC)
@@ -4208,7 +4257,7 @@ def iodine_endpoints(im,result):
     if not terminals:return result
     pos=np.asarray([r[1:]for r in nodes])
     L=np.median([np.linalg.norm(pos[i]-pos[j])for i,j,o in e])
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     _,cc,parts,_=cv2.connectedComponentsWithStats((ink>65).astype('uint8'))
     h=type_size(ink)
     drop=set()
@@ -4269,7 +4318,7 @@ def extend_alkynes(im,result):
     if L<14 or not any(o==3 for i,j,o in b):return result
     pos=np.array([r[1:] for r in nodes])
     pred=np.bincount([k for a,c,_ in b for k in (a,c)],minlength=len(nodes))
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     for i,j,o in list(b):
         if o!=3:continue
         for a,c in ((i,j),(j,i)):
@@ -4304,7 +4353,7 @@ def recover_solid_to_letter(im,result):
         if i in existing or len(adj[i])not in (3,4) or any(order!=1 for _,order in adj[i]):continue
         p=np.array(nodes[i][1:]);d=np.array(nodes[j][1:])-p
         if not .81*L<np.linalg.norm(d)<1.28*L:continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         v=np.array([-d[1],d[0]])
         xy=(p+np.linspace(.145,.575,21)[:,None,None]*d+np.linspace(-.17,.17,35)[:,None]*v).astype('float32')
         signal=cv2.remap(ink,xy,None,cv2.INTER_LINEAR)
@@ -4317,7 +4366,7 @@ def recover_solid_to_letter(im,result):
         if np.ptp(mask@np.arange(35)/widths)>5:continue
         b.stereo[a,c]=(i,1);existing.add(i)
     if len(nodes)>75 or im.width*im.height>2600000 or not 25<=L<=150:return
-    if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    if ink is None:ink=255-_min_channel(im)
     coords=[np.asarray(r[1:])for r in nodes]
     sym=[r[0] for r in nodes]
     edges={tuple(sorted((i,j))):o for i,j,o in b}
@@ -4332,7 +4381,7 @@ def recover_solid_to_letter(im,result):
 def outside_captions(im):
     """Remove detached mixed-case captions and paragraphs outside a drawing."""
     if max(im.size)>1950 or min(im.size)<80:return im
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     h=type_size(ink)
     if not 7.5<=h<=43:return im
     mask=(ink>85).astype('uint8')
@@ -4379,7 +4428,7 @@ def long_carbonyl_path(im,result):
     if len(eligible)<2:return
     p=np.array([r[1:]for r in nodes])
     xy=np.rint(p).astype('int32')
-    ink=(np.min(np.asarray(im.convert('RGB')),axis=2)<153).astype('uint8')
+    ink=(_min_channel(im)<153).astype('uint8')
     for i,j,o in b:
         cv2.line(ink,tuple(xy[i]),tuple(xy[j]),0,max(3,round(.35*L)))
     for i,(s,*_)in enumerate(nodes):
@@ -4428,7 +4477,7 @@ def resolve_dense_links(im,res):
     ink=None
     def ribbon(i,j,r=.05):
         nonlocal ink
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         d=p[j]-p[i]
         v=np.array([-d[1],d[0]])*L/np.linalg.norm(d)
         xy=p[i]+np.linspace(0,1,51)[:,None,None]*d+np.linspace(-r,r,19)[:,None]*v
@@ -4535,7 +4584,7 @@ def separate_charged_ester(im,res):
         if nodes[k][0]!='C' or not any(nodes[v][0]=='O' and o==2 for v,o in adj[k].items()):continue
         if not 1.25*L<np.linalg.norm(p[i]-p[n])<1.95*L:continue
         if len(adj[n])==4 and min(np.linalg.norm(p[t]-p[i]) for t in terminals)>.73*L:continue
-        ink=(np.min(np.asarray(im.convert('RGB')),axis=2)<183).astype('uint8')
+        ink=(_min_channel(im)<183).astype('uint8')
         _,mask,stats,_=cv2.connectedComponentsWithStats(ink)
         sign=False;tips=[]
         for a,(x,y,w,h,area) in enumerate(stats[1:],1):
@@ -4628,7 +4677,7 @@ def restore_long_rails(im,result):
         alive &= (sign*(vec[end]*direction[:,None,:]).sum(axis=2)).max(axis=1)<.84
     if not alive.any():return
     a,c=ii[alive],jj[alive]
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     limit=max(30,np.percentile(ink[ink>22],85)*.39) if (ink>22).any() else 72
     n=direction[alive][:,::-1]*[-1,1]
     half=(pos[a]+pos[c])*.5
@@ -4872,7 +4921,7 @@ def close_conjugated_loop(im,result):
     ink=None
     def raster(i,j,L):
         nonlocal ink
-        if ink is None:ink=255-np.min(np.array(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         d=p[j]-p[i];v=np.array([-d[1],d[0]])*L/np.linalg.norm(d)
         coords=(p[i]+np.linspace(.08,.92,57)[:,None,None]*d+
             np.linspace(-.22,.22,45)[:,None]*v)
@@ -5048,19 +5097,73 @@ def label_strips(ink,cap,rows):
     return sorted(spans)
 
 
+def _missed_label_scale(im, nodes, L):
+    """Look for small printed shapes currently interpreted as bare carbons."""
+    if max(im.size) > 340 or not 9 <= L <= 37:
+        return None
+    if L <= 16:
+        return 3.4
+    carbons = np.array([row[1:] for row in nodes if row[0] == "C"])
+    if not len(carbons):
+        return None
+    mask = (_min_channel(im) < 168).astype("uint8")
+    _, _, boxes, centers = cv2.connectedComponentsWithStats(mask)
+    for (_, _, w, h, area), center in zip(boxes[1:], centers[1:]):
+        if not (0.17 * L < h < 0.54 * L and 0.36 * h < w < 1.34 * h
+                and 0.2 * w * h < area < 0.91 * w * h):
+            continue
+        if np.linalg.norm(carbons - center, axis=1).min() < 0.19 * L:
+            return 2.5
+    return None
+
+
+def _label_upgrade(old, new, scale):
+    """Only accept new labels at existing sites, preserving the old skeleton."""
+    nodes, edges, L = old
+    pts, other, _ = new
+    if len(pts) != len(nodes) or len(edges) != len(other):
+        return False
+    if any(getattr(b, "printed_groups", ()) or getattr(b, "printed_carbons", ()) for b in (edges, other)):
+        return False
+    xy = np.array([p[1:] for p in nodes])
+    mapped = (np.array([p[1:] for p in pts]) + 0.5) / scale - 0.5
+    dist = np.linalg.norm(mapped[:, None] - xy, axis=2)
+    match = dist.argmin(axis=1)
+    if len(set(match)) != len(nodes) or dist.min(axis=1).max() > 0.36 * L:
+        return False
+    if {tuple(sorted((match[i], match[j]))) for i, j, _ in other} != {tuple(sorted((i, j))) for i, j, _ in edges}:
+        return False
+    improved = False
+    for k, i in enumerate(match):
+        if pts[k][0] == nodes[i][0]:
+            continue
+        if nodes[i][0] != "C" or pts[k][0] not in ("O", "N", "S", "F", "Cl", "Br"):
+            return False
+        improved = True
+    return improved
+
+
 def verified_enlargement(im,candidates,chosen):
     """Use a second resolution only on ambiguous low-resolution structures."""
     if max(im.size)>750 or im.width*im.height>277000:return chosen
+    label_scale = None
     if chosen:
         _,st,(nodes,e,L)=chosen
         if L>37 or st[-1]>62:return chosen
         if st[1]>1 and ('+' in st[0] or '*' in st[0]):return chosen
         questionable=st[1]>1 or st[2] or st[3] or e.review
         votes=sum(a[1][0]==st[0] for a in candidates)
-        if not questionable and (votes>=3 or len(candidates)<3):return chosen
+        if not questionable and (votes>=3 or len(candidates)<3):
+            if e.stereo or st[4] or "*" in st[0] or getattr(e, "props", {}):
+                return chosen
+            label_scale = _missed_label_scale(im, nodes, L)
+            if not label_scale:
+                return chosen
     from PIL import ImageFilter
-    larger=im.resize(tuple(round(x*1.65)for x in im.size),Image.Resampling.LANCZOS)
-    larger=larger.filter(ImageFilter.UnsharpMask(1.2,105,2))
+    scale = label_scale or 1.65
+    larger = im.resize(tuple(round(x * scale) for x in im.size), Image.Resampling.LANCZOS)
+    if not label_scale:
+        larger = larger.filter(ImageFilter.UnsharpMask(1.2,105,2))
     try:
         try:base=contour_graph(larger)
         except (ValueError,RuntimeError,cv2.error):base=None
@@ -5078,6 +5181,10 @@ def verified_enlargement(im,candidates,chosen):
         if stats[6]<st[6] and st[1]==1 and stats[5]==st[5]:return chosen
         if st[1]>1 and stats[6]<st[6]*.79:return chosen
         if not questionable and votes>1 and supporters<3:return chosen
+    if label_scale:
+        ratio = np.array(larger.size) / im.size
+        if b.stereo or stats[4] or not _label_upgrade(chosen[2], new[2], ratio):
+            return chosen
     fx=im.width/larger.width;fy=im.height/larger.height
     nd=[(s,(x+.5)*fx-.5,(y+.5)*fy-.5)for s,x,y in pts]
     b.review='小图放大后得到不同的结构，请核对缩写、键级和独立片段。'
@@ -5167,7 +5274,7 @@ def cage_projection(im,res):
                 # The visible vertices refine the affine fit. Every projected
                 # bond, including the partly occluded bridge, must have ink.
                 p[valid]=z[idx[valid]]
-                if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+                if ink is None:ink=255-_min_channel(im)
                 span=np.linspace(.08,.92,39)[:,None]
                 offs=np.linspace(-.103,.103,19)
                 u,v=np.array(edges).T
@@ -5297,7 +5404,7 @@ def check_wave_ends(im,res):
         a=np.linalg.norm(u);c=np.linalg.norm(v)
         if u@v>-.93*a*c or not .70*c<a<1.42*c:continue
         if min(a,c)<.63*L or max(a,c)>1.35*L:continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         vector=p[k]-p[j];normal=vector[::-1]*[-1.,1.]/np.linalg.norm(vector)
         off=np.linspace(-.20,.20,29)
         t=np.linspace(.02,.98,85)
@@ -5337,7 +5444,7 @@ def distinguish_terminal_hash(im,res):
         l=np.linalg.norm(v)
         if not .78*L<l<1.06*L or not .81<l/np.linalg.norm(u)<1.09:continue
         if not .21<u@v/(np.linalg.norm(u)*l)<.73:continue
-        a=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        a=255-_min_channel(im)
         p=pt+np.linspace(.45,1.22,39)[:,None,None]*v+np.linspace(-.26,.26,39)[:,None]*v[::-1]*[-1.,1.]
         patch=cv2.remap(a,p.astype('float32'),None,cv2.INTER_LINEAR)
         if patch[:,0:10].max()>52 or patch[:,29:].max()>52:continue
@@ -5428,7 +5535,7 @@ def conflicting_labels(im,res):
     ink=None;updates={};wedges={}
     def band(i,j,offset):
         nonlocal ink
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         v=p[j]-p[i]
         if not .61*L<np.linalg.norm(v)<1.51*L:return None
         norm=v[::-1]*[-1.,1.]
@@ -5538,7 +5645,7 @@ def long_ring_wedge(im,res):
         if i in wedged or len(adj[i]) not in (3,4) or max(adj[i].values())!=1:continue
         d=positions[j]-positions[i];length=np.linalg.norm(d)
         if not 1.28*L<length<2.13*L:continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         v=d[::-1]*[-1,1]*L/length
         t=np.linspace(.15,.855,39);off=np.linspace(-.21,.21,43)
         strip=positions[i]+t[:,None,None]*d+off[:,None]*v
@@ -5578,7 +5685,7 @@ def terminal_nitrile(im,result):
             elif e[b][2]==1 and .65*L<np.linalg.norm(v)<1.52*L:
                 parent.add(a)
         if len(parent)!=1 or len(spur)+2!=len(near[j]):continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         off=np.linspace(-.285,.285,65)
         coords=p+np.linspace(.18,.59,21)[:,None,None]*d+off[:,None]*np.array((-d[1],d[0]))
         grid=cv2.remap(ink,coords.astype('float32'),None,cv2.INTER_CUBIC).astype(float)
@@ -5711,7 +5818,7 @@ def dense_amide_links(im,res):
     ink=None
     def support(i,j,end=.90):
         nonlocal ink
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         p=pos[i];d=pos[j]-p;normal=d[::-1]*[-1.,1.]/np.linalg.norm(d)
         pts=p+np.linspace(.10,end,57)[:,None,None]*d+np.linspace(-.062,.062,11)[:,None]*L*normal
         return (cv2.remap(ink,pts.astype('float32'),None,cv2.INTER_LINEAR).max(axis=1)>71).mean()
@@ -5791,7 +5898,7 @@ def inspect_projected_strokes(im,res):
     for i,j,o in b:adj[i][j]=adj[j][i]=o
     L=float(np.median([np.linalg.norm(p[i]-p[j])for i,j,o in b]))
     if L<18:return
-    a=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    a=255-_min_channel(im)
     def stroke(i,j):
         d=p[j]-p[i];normal=d[::-1]*[-1,1]*L/np.linalg.norm(d)
         t=np.linspace(.17,.79,39)
@@ -5850,7 +5957,7 @@ def long_separate_strokes(im,res):
     for i,j,o in e:adj[i][j]=adj[j][i]=o
     L=float(np.median([np.linalg.norm(p[i]-p[j])for i,j,o in e]))
     if L<15:return
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     free=(ink>95).astype('uint8')
     for i,j,o in e:
         cv2.line(free,tuple(xy[i]),tuple(xy[j]),0,round(.37*L))
@@ -5946,7 +6053,7 @@ def shaded_chairs(im,res):
                         if not .66*L<min(sv)<=max(sv)<1.67*L or max(sv)>1.29*min(sv):continue
                         scale=sv.mean();P=transform@fit
                         if np.max(np.linalg.norm(P-xy,axis=1))>.115*scale:continue
-                        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+                        if ink is None:ink=255-_min_channel(im)
                         def widths(i,j):
                             ray=P[j]-P[i]
                             ofs=np.linspace(-.225,.225,55)
@@ -6028,7 +6135,7 @@ def split_ring_contacts(im,res):
         if any(len(adj[v])<2 for v in adj[i]if v!=j):continue
         d=p[j]-p[i];dist=np.linalg.norm(d)
         if not 1.075*L<dist<1.49*L:continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         axis=d/dist
         t=np.linspace(-.115,.72,110)
         xy=p[i]+L*(t[:,None,None]*axis+np.linspace(-.093,.093,21)[:,None]*axis[::-1]*[-1,1])
@@ -6065,7 +6172,7 @@ def duplicated_wedge_branches(im,res):
             v=p[k]-p[i]
             if not .80*length<np.linalg.norm(v)<1.50*length:continue
             if np.linalg.norm(p[k]-p[j])>.56*L or v@d<.966*length*np.linalg.norm(v):continue
-            if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+            if ink is None:ink=255-_min_channel(im)
             t=np.linspace(.23,.68,29)
             pos=p[i]+t[:,None,None]*d+np.linspace(-.31,.31,71)[:,None]*side*L
             active=cv2.remap(ink,pos.astype('float32'),None,cv2.INTER_LINEAR)>115
@@ -6130,7 +6237,7 @@ def projected_hatches(im,res):
               and len(adj[i])in(3,4)and all(e[k][2]==1 for k in adj[i].values())]
     if not possible:return
     p=np.array([z[1:]for z in n])
-    ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+    ink=255-_min_channel(im)
     _,cc,st,centers=cv2.connectedComponentsWithStats((ink>111).astype('uint8'))
     extent=np.maximum(st[:,2],st[:,3])
     bars=np.flatnonzero((extent<.37*L)&(st[:,4]>=2)&(st[:,4]<.032*L*L))
@@ -6266,7 +6373,7 @@ def long_amide_midpoint(im,res):
         u=(p[i]-p[j])/length
         v=d[::-1]*[-1.,1.]/length
         if not .28<u@d/length<.78 or abs(u@v)>.009:continue
-        if ink is None:ink=255-np.min(np.asarray(im.convert('RGB')),axis=2)
+        if ink is None:ink=255-_min_channel(im)
         xy=p[j]+np.linspace(.13,.77,73)[:,None,None]*d+np.linspace(-.096,.096,31)[:,None]*v*L
         t=cv2.remap(ink,xy.astype('float32'),None,cv2.INTER_LINEAR)
         if t.max(axis=1).min()<108 or np.any(t[:,[0,-1]]>50):continue
@@ -6378,7 +6485,7 @@ def outer_ring_links(im, res):
     L = float(np.median([np.linalg.norm(points[i] - points[j]) for i, j, o in e]))
     if not 18 < L < 125 or max(im.size) < 7.4 * L:
         return
-    pix = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    pix = 255 - _min_channel(im)
     free = (pix > 110).astype("uint8")
     for i, j, o in e:
         cv2.line(
@@ -6538,7 +6645,7 @@ def directed_conjugation(im, res):
     def rails(i, j, doubled):
         nonlocal ink
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         d = p[j] - p[i]
         length = np.linalg.norm(d)
         if not 0.69 * L < length < 1.80 * L:
@@ -6641,7 +6748,7 @@ def duplicate_long_ray(im, res):
             if abs((p[i] - p[j]) @ s) > 0.056 * L or not 0.25 < (p[i] - p[j]) @ t / dist < 0.81:
                 continue
             if ink is None:
-                ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
             xy = (
                 p[j]
                 + np.linspace(0.14, 0.87, 53)[:, None, None] * d
@@ -6700,7 +6807,7 @@ def valence_contact(im, res):
                 if not 0.48 < ray @ d / norm**2 < 0.89:
                     continue
                 if ink is None:
-                    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                    ink = 255 - _min_channel(im)
                 grid = (
                     a
                     + np.linspace(0.34, 0.99, 35)[:, None, None] * d
@@ -6771,7 +6878,7 @@ def faint_terminal_oxygen(im, res):
         + along[None, :, None, None] * d[:, None, None, :]
         + off[None, None, :, None] * u[:, None, None, :]
     )
-    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    ink = 255 - _min_channel(im)
     vals = cv2.remap(ink, xy.reshape(-1, 39, 2).astype("float32"), None, cv2.INTER_LINEAR).reshape(
         len(edges), 23, 39
     )
@@ -6868,7 +6975,7 @@ def complete_heteroring(im, res):
                 if not 0.69 * L < span < 1.28 * L:
                     continue
                 if ink is None:
-                    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                    ink = 255 - _min_channel(im)
                 off = np.linspace(-0.247, 0.247, 47)
                 points = (
                     p[u]
@@ -6928,7 +7035,7 @@ def oxygen_partner(im, res):
         if not 0.70 * L < distance < 1.42 * L:
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         side = d[::-1] * [-1.0, 1.0]
         off = np.linspace(-0.241, 0.241, 61)
         t = np.linspace(0.398, 0.59, 31) if sulfur else np.linspace(0.085, 0.62, 52)
@@ -6993,7 +7100,7 @@ def faint_hash_end(im, res):
     ]
     if not sites:
         return
-    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    ink = 255 - _min_channel(im)
     p = np.array([v[1:] for v in n])
     for level in (73, 123):
         _, cc, st, mid = cv2.connectedComponentsWithStats((ink > level).astype("uint8"))
@@ -7093,7 +7200,7 @@ def inspect_wedge_ends(im, res):
         if not 0.74 * L < r < 1.41 * L:
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         if wedge:
             # The angular bisector of the remaining two rays predicts the true
             # axis of an implicit methyl wedge only for an evenly spaced tripod.
@@ -7152,9 +7259,9 @@ def inspect_wedge_ends(im, res):
 
 
 def straight_ring_spans(im, res):
-    """Do not split an unbroken straight macrocycle bridge at its midpoint."""
+    """Remove false vertices on straight macrocycle and inter-ring spans."""
     n, e, L = res
-    if not 76 <= len(n) < 510 or L < 14:
+    if not 11 <= len(n) < 510 or L < 14:
         return
     adj = [{} for _ in n]
     for i, j, o in e:
@@ -7177,7 +7284,16 @@ def straight_ring_spans(im, res):
         if not 1.62 * L < d < 2.93 * L:
             continue
         v = u[::-1] * [-1.0, 1.0] / d
-        if abs((p[k] - p[i]) @ v) > 0.038 * L or not 0.36 < (p[k] - p[i]) @ u / d**2 < 0.65:
+        fraction = (p[k] - p[i]) @ u / d**2
+        # A direct link between two unsaturated ring junctions may have
+        # been split off-centre. Require a straight, unbranched ink trace.
+        ring_link = (all(sorted(adj[a].values()) == [1, 1, 2] for a in (i, j))
+                     and not any(k in pair for pair in e.stereo)
+                     and not any(row is atom for atom in getattr(e, "printed_carbons", ()))
+                     and abs((p[k] - p[i]) @ v) < 0.024 * L
+                     and 0.27 < fraction < 0.73)
+        macrocycle = len(n) >= 76 and 0.36 < fraction < 0.65 and abs((p[k] - p[i]) @ v) <= 0.038 * L
+        if not (ring_link or macrocycle):
             continue
         dist = {i: 0}
         todo = [i]
@@ -7186,10 +7302,25 @@ def straight_ring_spans(im, res):
                 if a != k and a not in dist:
                     dist[a] = dist[t] + 1
                     todo.append(a)
-        if dist.get(j, 0) < 9:
+        if j not in dist and ring_link:
+            # Verify that the other two neighbours of each endpoint
+            # close a five- or six-membered ring without this bridge.
+            def in_ring(a):
+                left, right = set(adj[a]) - {k}
+                front = {left}
+                seen = {left, a}
+                for steps in range(1, 5):
+                    front = {t for z in front for t in adj[z]} - seen
+                    if right in front:
+                        return steps >= 3
+                    seen.update(front)
+                return False
+            if not in_ring(i) or not in_ring(j):
+                continue
+        elif not macrocycle or dist.get(j, 0) < 9:
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         cross = np.linspace(-0.11, 0.11, 31)
         xy = p[i] + np.linspace(0.10, 0.90, 81)[:, None, None] * u + cross[:, None] * v * L
         pix = cv2.remap(ink, xy.astype("float32"), None, cv2.INTER_LINEAR)
@@ -7206,7 +7337,7 @@ def straight_ring_spans(im, res):
             continue
         e.append((min(i, j), max(i, j), 1))
         removed.add(k)
-        e.review = "大环直键中间没有可辨折点，请核对链长。"
+        e.review = "环间直键中间没有可辨折点，请核对链长。" if j not in dist else "大环直键中间没有可辨折点，请核对链长。"
     compact_nodes(n, e, removed)
 
 
@@ -7266,7 +7397,7 @@ def resolve_blurred_hexagons(im, res):
             if radii.min() < 0.83 * basic or radii.max() > 1.17 * basic:
                 continue
             if ink is None:
-                ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
             norm = d[:, ::-1] * [-1.0, 1.0] * basic / lengths[:, None]
             v = np.array(
                 [
@@ -7452,6 +7583,14 @@ def descreen_drawing(im):
 
 
 def graph(im):
+    token = _raster.set(())
+    try:
+        return _recognize_graph(im)
+    finally:
+        _raster.reset(token)
+
+
+def _recognize_graph(im):
     if im.width * im.height > 32000000:
         raise ValueError("选区超过 3200 万像素，请缩小选区")
     cage = crossed_cage(im)
@@ -7568,7 +7707,7 @@ def numbered_groups(im, res):
     net = index_net()
     if net is None:
         return
-    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    ink = 255 - _min_channel(im)
     h = type_size(ink)
     if not 0.18 * L < h < 0.92 * L:
         return
@@ -7605,7 +7744,7 @@ def tapered_single(im, res):
                 found.append((i, j))
     if not found:
         return
-    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    ink = 255 - _min_channel(im)
     cross = np.linspace(-0.24, 0.24, 49)
     hits = {}
     for base in range(0, len(found), 96):
@@ -7755,6 +7894,64 @@ def short_colored_exit(im, res):
             break
 
 
+def compressed_carbonyl(im, res):
+    """Recover a tight red O with two short rails at an amide junction."""
+    nodes, edges, L = res
+    if not 28 <= L <= 240 or not 12 <= len(nodes) <= 640:
+        return
+    adj = [{} for _ in nodes]
+    for i, j, order in edges:
+        adj[i][j] = adj[j][i] = order
+    pts = np.array([row[1:] for row in nodes])
+    for i, row in enumerate(adj):
+        if nodes[i][0] != "C" or sorted(row.values()) != [1, 1]:
+            continue
+        if i in getattr(edges, "props", {}) or any(i in pair for pair in edges.stereo):
+            continue
+        if sorted(nodes[j][0] for j in row) != ["C", "N"]:
+            continue
+        v = pts[list(row)] - pts[i]
+        lengths = np.linalg.norm(v, axis=1)
+        if not (0.51 * L < min(lengths) < 0.88 * L and max(lengths) < 1.18 * L):
+            continue
+        lo = np.floor(pts[i] - L).astype(int)
+        tile = im.crop((*lo, *(lo + round(2 * L))))
+        red = cv2.inRange(np.asarray(tile.convert("RGB")), (182, 0, 0), (255, 100, 100))
+        contours, tree = cv2.findContours(red, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        for k, contour in enumerate(contours):
+            hole = tree[0, k, 2]
+            if hole < 0:
+                continue
+            x, y, w, h = cv2.boundingRect(contour)
+            if not (0.23 * L < h < 0.55 * L and 0.65 * h < w < 1.1 * h):
+                continue
+            if not 0.24 < cv2.contourArea(contours[hole]) / (w * h) < 0.64:
+                continue
+            center = lo + [x + (w - 1) / 2, y + (h - 1) / 2]
+            axis = center - pts[i]
+            d = np.linalg.norm(axis)
+            if not 0.40 * L < d < 0.82 * L or np.linalg.norm(pts - center, axis=1).min() < 0.31 * L:
+                continue
+            axis /= d
+            if max(v @ axis / lengths) > 0.06:
+                continue
+            # Probe the red halves of both rails immediately before the O.
+            normal = axis[::-1] * [-1, 1]
+            offset = np.linspace(-0.18, 0.18, 37)
+            start = center - lo - axis * (0.5 * np.linalg.norm(axis * [w, h]))
+            grid = start - np.linspace(0.05, 0.13, 9)[:, None, None] * L * axis + offset[:, None] * L * normal
+            stripes = cv2.remap(red, grid.astype("float32"), None, cv2.INTER_LINEAR) > 110
+            paired = (stripes[:, 5:15].any(1) & stripes[:, 22:32].any(1)
+                      & ~stripes[:, 16:21].any(1) & ~stripes[:, [0, -1]].any(1))
+            if paired.sum() < 6:
+                continue
+            edges.append((i, len(nodes), 2))
+            nodes.append(("O", *center))
+            pts = np.vstack((pts, center))
+            edges.review = "短双键紧邻氧标记，请核对羰基。"
+            break
+
+
 def chromatic_oxygen(im, res):
     """Recover an oxygen partly obscured by black ink on a coloured diagram."""
     n, e, L = res
@@ -7841,7 +8038,7 @@ def separate_close_vertices(im, res):
         )
     if not merged:
         return
-    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    ink = 255 - _min_channel(im)
 
     def line(mid, j):
         delta = (p[j] - mid) / L
@@ -8215,7 +8412,7 @@ def secondary_imines(im, result):
         if not valid(a, c) or not valid(c, a):
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         ts = np.linspace(-0.24, 0.24, 49)
         t = np.linspace(
             0.39 if nodes[a][0] == "N" else 0.24, 0.61 if nodes[c][0] == "N" else 0.76, 19
@@ -8460,7 +8657,7 @@ def crossed_double_strokes(im, res):
         if not 0.85 * L < length < 1.23 * L:
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         normal = d[::-1] * [-1, 1]
         t = np.linspace(0.16, 0.84, 35)
         coord = p[i] + t[:, None, None] * d + off[:, None] * normal
@@ -8592,7 +8789,7 @@ def interrupted_ring_bonds(im, res):
             if j not in visited:
                 continue
             if ink is None:
-                ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
             normal = np.array([-axis[1], axis[0]])
             fraction = np.linspace(0.055, 0.945, 91)
             across = np.linspace(-0.07, 0.07, 17)
@@ -8901,7 +9098,7 @@ def wedge_to_printed_atom(im, res):
             if not 0.4 < delta @ u / size < 0.90 or abs(delta @ v) > 0.195 * length:
                 continue
             if ink is None:
-                ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
             t = np.linspace(0.11, 0.65, 69)
             off = np.linspace(-0.29, 0.29, 55)
             xy = pos[center] + t[:, None, None] * ray + off[:, None] * v * length
@@ -8972,7 +9169,7 @@ def detached_hatch_end(im, res):
         u = direction / length
         side = np.array([-u[1], u[0]])
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         x, y = np.maximum(0, np.floor(np.minimum(pos[a], pos[c]) - 0.39 * L)).astype(int)
         right, bottom = np.ceil(np.maximum(pos[a], pos[c]) + 0.39 * L).astype(int)
         patch = ink[y:bottom, x:right]
@@ -9096,7 +9293,7 @@ def overlaid_vertex(im, res):
         dist = np.linalg.norm(ray)
         off = np.array([-ray[1], ray[0]]) / dist
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         at = np.linspace(0.085, 0.915, 55)
         d = np.linspace(-0.095, 0.095, 25)
         coords = pos[a] + at[:, None, None] * ray + d[:, None] * off * L
@@ -9352,7 +9549,7 @@ def index_letter_strokes(im, res):
             if not getattr(edges, "props", {}).get(i, (0, 0))[1]:
                 continue
             if ink is None:
-                ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
                 h = type_size(ink)
             if (
                 h < 3.7
@@ -9444,7 +9641,7 @@ def extended_silicon_oxygen_bonds(im, res):
             if np.any((t > 0.21 * L) & (t < length - 0.21 * L) & (off < 0.22 * L)):
                 continue
             if ink is None:
-                ink = 255 - np.min(np.array(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
             count = max(34, min(140, round(length * 0.82)))
             along = np.linspace(
                 max(0.12, 0.42 * L / length), min(0.88, 1 - 0.40 * L / length), count
@@ -9532,7 +9729,7 @@ def separated_amide_labels(im, res, read_labels=None):
             if np.any((along > 0.18 * L) & (along < size - 0.18 * L) & (off < 0.22 * L)):
                 continue
             if ink is None:
-                ink = 255 - np.min(np.array(im.convert("RGB")), axis=2)
+                ink = 255 - _min_channel(im)
             t = np.linspace(0.08, 0.82, 67)
             delta = np.linspace(-0.138, 0.138, 35)
             q = pos[i] + t[:, None, None] * d + delta[:, None] * v * L
@@ -9623,7 +9820,7 @@ def stacked_nh_connections(im, res, read_labels=None):
             _, x0, y0, h, letters = read_labels() if read_labels is not None else ink_labels(im)
             if not 0.18 * L < h < 0.87 * L:
                 return
-            raw = 255 - np.min(np.array(im.convert("RGB")), axis=2)
+            raw = 255 - _min_channel(im)
             tags = [
                 (s, np.array([x + x0, y + y0]), w, z)
                 for s, x, y, w, z, q, c in letters
@@ -9745,7 +9942,7 @@ def split_hatch_targets(im, res):
         ):
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         coords = (
             p[tip]
             + np.linspace(0.04, 1.13, 160)[:, None, None] * a
@@ -9833,7 +10030,7 @@ def ring_nitrogen_rails(im, res):
         if not 0.73 * L < length < 1.32 * L:
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         side = d[::-1] * [-1, 1] / length
         off = np.linspace(-0.28, 0.28, 71)
         coords = p[c] + np.linspace(0.15, 0.41, 27)[:, None, None] * d + off[:, None] * side * L
@@ -9898,7 +10095,7 @@ def divergent_bond_strokes(im, res):
                 ):
                     continue
                 if ink is None:
-                    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+                    ink = 255 - _min_channel(im)
                 # At three distances both ridges should follow their own rays.
                 off = np.linspace(-0.58, 0.58, 145)
                 along = np.linspace(0.27, 0.67, 25)
@@ -9963,7 +10160,7 @@ def detached_drawing_marks(im, res):
     ]
     if not marks:
         return
-    ink = np.min(np.asarray(im.convert("RGB")), axis=2) < 181
+    ink = _min_channel(im) < 181
     _, labels, st, _ = cv2.connectedComponentsWithStats(ink.astype("uint8"))
     H, W = ink.shape
     drop = set()
@@ -10083,7 +10280,7 @@ def unassigned_numbered_end(im, res):
     ]
     if not ends:
         return
-    ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+    ink = 255 - _min_channel(im)
     _, _, st, cent = cv2.connectedComponentsWithStats((ink > 63).astype("uint8"))
     x, y, w, h, area = st[1:].T
     valid = (
@@ -10179,7 +10376,7 @@ def wavy_single_bonds(im, res, collect=False):
         if not 0.65 * L < length < 1.65 * L:
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert("RGB")), axis=2)
+            ink = 255 - _min_channel(im)
         t = np.linspace(0.14, 0.86, 73)
         off = np.linspace(-0.20, 0.20, 49)
         side = d[::-1] * [-1.0, 1.0] / length
@@ -10244,7 +10441,7 @@ def remove_label_bridge(im, nodes, bonds, length):
         if not .75 * length < np.linalg.norm(d) < 1.24 * length:
             continue
         if components is None:
-            ink = (np.min(np.asarray(im.convert('RGB')), axis=2) < 176).astype('uint8')
+            ink = (_min_channel(im) < 176).astype('uint8')
             _, components, stats, _ = cv2.connectedComponentsWithStats(ink)
         t = np.linspace(.12, .88, 61)
         off = np.linspace(-.14, .14, 19)
@@ -10285,7 +10482,7 @@ def uniform_bold_bonds(im, nodes, bonds, length):
         if len(neighbours) < 3 or nodes[i][0] != 'C' or not any(nodes[j][0] in ('N','O') for j in neighbours):
             continue
         if ink is None:
-            ink = 255 - np.min(np.asarray(im.convert('RGB')), axis=2)
+            ink = 255 - _min_channel(im)
         widths = {}
         for j in neighbours:
             d = pos[j]-pos[i]

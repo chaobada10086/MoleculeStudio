@@ -3,7 +3,7 @@
 void App::chromeCheck(const std::string& dir){
     auto require=[](bool value,const char* message){if(!value)throw std::runtime_error(message);};
     auto checkCaptureFeedback=[&](){
-        static_assert(studio_capture::radiusPx==14.&&studio_capture::startRadiusPx==9.&&studio_capture::freeRadiusPx==9.&&studio_capture::joinedRadiusPx==11.,"endpoint capture uses original device-space radii");
+        static_assert(studio_capture::radiusPx>14&&studio_capture::startRadiusPx>9&&studio_capture::freeRadiusPx>9&&studio_capture::joinedRadiusPx>11,"capture must exceed original device-space radii");
         s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.history.clear();s.selected.clear();
         s.input.bindDocument(s.doc.id());
         ObjectId c1=kInvalidObjectId,c2=kInvalidObjectId,oh=kInvalidObjectId,cc=kInvalidObjectId,co=kInvalidObjectId;
@@ -14,14 +14,14 @@ void App::chromeCheck(const std::string& dir){
         require(visualBoxes.count(oh)&&visualBoxes.at(oh).hasBody,"OH atom exposes visible glyph envelope");
         const Box ohLabel=arrows::mechanismLabelEnvelope(visualBoxes.at(oh));
         const Vec2 ohCenter=(ohLabel.min+ohLabel.max)*.5;
-        require(studio_capture::blue==0x3D52A0FFu,"calibrated muted blue-violet capture stroke");
-        require(studio_capture::fill==0xAEBDF04Cu&&(studio_capture::fill&0xFFu)<=0x60u,"moderate pale lavender-blue capture fill");
-        require(studio_capture::bondStroke==0x246A7EFFu&&studio_capture::bondStroke!=studio_capture::blue,"whole-bond capture uses distinct muted slate-teal stroke");
-        require(studio_capture::bondFill==0x9ED8E44Au&&(studio_capture::bondFill&0xFFu)<=0x60u,"whole-bond capture uses moderate pale mist-teal fill");
-        require(studio_capture::strokePx>=2.0&&studio_capture::strokePx<=2.5&&
-                studio_capture::bondStrokePx>=2.0&&studio_capture::bondStrokePx<=2.5&&
-                studio_capture::freeStrokePx>=1.9&&studio_capture::freeStrokePx<=2.5&&
-                studio_capture::joinedStrokePx>=2.0&&studio_capture::joinedStrokePx<=2.5,"crisp legible capture outline widths");
+        require(studio_capture::blue==0x003FCAFFu,"calibrated saturated blue capture stroke");
+        require(studio_capture::fill==0x095DEB50u&&(studio_capture::fill&0xFFu)<=0x60u,"moderate pale sky blue capture fill");
+        require(studio_capture::bondStroke==0xC74200FFu&&studio_capture::bondStroke!=studio_capture::blue,"whole-bond capture uses distinct orange stroke");
+        require(studio_capture::bondFill==0xFF741552u&&(studio_capture::bondFill&0xFFu)<=0x60u,"whole-bond capture uses moderate pale orange fill");
+        require(studio_capture::strokePx>=3.&&studio_capture::strokePx<=4.&&
+                studio_capture::bondStrokePx>=3.&&studio_capture::bondStrokePx<=4.&&
+                studio_capture::freeStrokePx>=3.&&studio_capture::freeStrokePx<=4.&&
+                studio_capture::joinedStrokePx>=3.&&studio_capture::joinedStrokePx<=4.,"crisp legible capture outline widths");
         auto polyBounds=[](const render::Primitive& p){
             Box b(Vec2(1,1),Vec2(-1,-1));
             for(auto pt:p.points){if(b.empty())b=Box(pt,pt);else b.add(pt);}
@@ -34,16 +34,16 @@ void App::chromeCheck(const std::string& dir){
             const auto ohMarker=s.captureMarker(ObjectRef(ObjectKind::Atom,oh));
             require(ohMarker.kind==render::PrimKind::Polygon&&ohMarker.points.size()>=24,"OH capture is a smooth rounded polygon");
             require(ohMarker.style.stroke.enabled&&ohMarker.style.stroke.rgba==studio_capture::blue,"OH capture uses shared stroke");
-            require(ohMarker.style.fill.enabled&&ohMarker.style.fill.rgba==studio_capture::fill,"OH capture uses pale lavender fill");
+            require(ohMarker.style.fill.enabled&&ohMarker.style.fill.rgba==0x145CE83Au,"OH capture uses pale sky blue fill");
             require(std::abs(ohMarker.style.strokeWidth/dpd-studio_capture::strokePx)<1e-4,"OH capture stroke width stays stable across zoom");
             const Box ohBox=polyBounds(ohMarker);
             require(ohBox.width()>ohBox.height(),"OH capture is a horizontal pill, not a square");
             require(length((ohBox.min+ohBox.max)*.5-ohCenter)<1e-4,"OH pill centers on glyph envelope");
-            require(ohBox.min.x<ohLabel.min.x-4.*dpd&&ohBox.max.x>ohLabel.max.x+4.*dpd&&
-                    ohBox.min.y<ohLabel.min.y-4.*dpd&&ohBox.max.y>ohLabel.max.y+4.*dpd,"OH pill provides generous even padding");
+            require(ohBox.min.x<ohLabel.min.x-12.*dpd&&ohBox.max.x>ohLabel.max.x+12.*dpd&&
+                    ohBox.min.y<ohLabel.min.y-9.5*dpd&&ohBox.max.y>ohLabel.max.y+9.5*dpd,"OH pill provides generous even padding");
             double cornerClear=1e100;
             for(auto pt:ohMarker.points)cornerClear=std::min(cornerClear,length(pt-ohBox.min));
-            require(cornerClear>ohBox.height()*.15,"OH pill has rounded capsule corners");
+            require(std::abs(cornerClear/dpd-9.*(std::sqrt(2.)-1.))<.01,"OH frame maintains fixed pixel corner radius");
             // Unlabeled carbon / endpoint circular capture
             const auto cMarker=s.captureMarker(ObjectRef(ObjectKind::Atom,c1));
             require(cMarker.points.size()==48,"unlabeled carbon capture is a 48-point circle");
@@ -51,18 +51,18 @@ void App::chromeCheck(const std::string& dir){
             require(std::abs(cMarker.style.strokeWidth/dpd-studio_capture::strokePx)<1e-4,"unlabeled carbon stroke stays stable across zoom");
             for(auto pt:cMarker.points)
                 require(std::abs(length(pt-Vec2(-26,0))/dpd-studio_capture::radiusPx)<1e-3,"unlabeled carbon radius stays constant in device pixels");
-            // Whole chemical bond capture: distinct slate-teal slim ribbon sleeve
+            // Whole chemical bond capture: distinct orange ribbon sleeve
             const auto bMarker=s.captureMarker(ObjectRef(ObjectKind::Bond,cc));
             require(bMarker.points.size()>=20,"bond capture is a rounded polygon");
-            require(bMarker.style.stroke.rgba==studio_capture::bondStroke&&bMarker.style.fill.rgba==studio_capture::bondFill,"bond capture uses distinct slate-teal palette");
+            require(bMarker.style.stroke.rgba==studio_capture::bondStroke&&bMarker.style.fill.rgba==studio_capture::bondFill,"bond capture uses distinct orange palette");
             require(std::abs(bMarker.style.strokeWidth/dpd-studio_capture::bondStrokePx)<1e-4,"bond capture stroke stays stable across zoom");
             const Box bBox=polyBounds(bMarker);
             require(bBox.width()>bBox.height()&&length((bBox.min+bBox.max)*.5-Vec2(-13,0))<1e-3,"bond capture aligns cleanly along bond");
             require(bBox.height()<2.*studio_capture::radiusPx*dpd,"single-bond sleeve is slimmer than endpoint circle");
             const Box ink(Vec2(0,-dpd),Vec2(26,dpd));
             const Box originalExtent=polyBounds(studio_capture::bondMarker(s.view(),Vec2(-26,0),Vec2(0,0),ink));
-            require(std::abs(originalExtent.width()-20.8)<1e-4&&std::abs(originalExtent.height()-12.*dpd)<1e-4,
-                    "whole-bond highlight preserves original visible width and height");
+            require(std::abs(originalExtent.width()-std::max(24.*dpd,26.+6.*dpd))<1e-4&&std::abs(originalExtent.height()-20.*dpd)<1e-4,
+                    "whole-bond highlight spans the visible stroke with screen-space padding");
         }
         // Drive actual Session::overlay(true) and capture visual snapshots via screenshot().
         auto snapView=s.view();snapView.center=Vec2(0,0);snapView.scale=2.;s.setView(snapView);
@@ -79,7 +79,7 @@ void App::chromeCheck(const std::string& dir){
             bool foundOhOverlay=false,foundOhInk=false;
             for(const auto& p:ov.scene().primitives()){
                 if(p.layer.value==900u&&p.z==100&&p.kind==render::PrimKind::Polygon&&p.style.stroke.enabled&&
-                   p.style.stroke.rgba==studio_capture::blue&&p.style.fill.enabled&&p.style.fill.rgba==studio_capture::fill){
+                   p.style.stroke.rgba==studio_capture::blue&&p.style.fill.enabled&&p.style.fill.rgba==0x145CE83Au){
                     const Box b=polyBounds(p);
                     if(b.width()>b.height()&&length((b.min+b.max)*.5-ohCenter)<1e-4)foundOhOverlay=true;
                 }

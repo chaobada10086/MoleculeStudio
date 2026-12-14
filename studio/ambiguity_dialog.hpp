@@ -187,7 +187,7 @@ inline INT_PTR CALLBACK proc(HWND h,UINT msg,WPARAM w,LPARAM l){
         auto dc=item.hDC;int footer=MulDiv(50,GetDpiForWindow(h),96);
         item.rcItem.bottom=std::max(1L,box.bottom-footer);
         d->preview.swap(d->pictures[i]);drawPreview(*d,item);d->preview.swap(d->pictures[i]);
-        RECT caption=box;caption.top=item.rcItem.bottom;FillRect(dc,&caption,(HBRUSH)GetStockObject(WHITE_BRUSH));
+        RECT caption=box;caption.top=item.rcItem.bottom;SetDCBrushColor(dc,studio_ui::nativeColor(studio_ui::dialogPalette().panel));FillRect(dc,&caption,(HBRUSH)GetStockObject(DC_BRUSH));SetTextColor(dc,studio_ui::nativeColor(studio_ui::dialogInk()));
         auto title=description(d->options[i]);if(d->attached&&standaloneChoice(d->options[i]))title+=L" · 独立分子";
         SelectObject(dc,(HFONT)SendMessageW(h,WM_GETFONT,0,0));SetBkMode(dc,TRANSPARENT);DrawTextW(dc,title.c_str(),-1,&caption,DT_CENTER|DT_WORDBREAK|DT_NOPREFIX);
         bool selected=SendDlgItemMessageW(h,1102,CB_GETCURSEL,0,0)==LRESULT(i);

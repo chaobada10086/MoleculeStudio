@@ -283,7 +283,7 @@ Error readTextRuns(ReaderContext& ctx, const XMLElement* element, double default
     }
 
     out->size = defaultSize;
-    bool hasRun = false;
+    bool hasRun = false, previousCR = false;
     for (const XMLElement* run = element->FirstChildElement(); run;
          run = run->NextSiblingElement()) {
         if (std::string(run->Name()) != "s")
@@ -365,7 +365,12 @@ Error readTextRuns(ReaderContext& ctx, const XMLElement* element, double default
         }
         Error valid = core::validateUtf8(value);
         if (!valid.ok()) return valid;
-        textRun.utf8 = value;
+        // XML character references can carry CR even after XML normalization.
+        // Keep a CR/LF pair split by a style change as one line break.
+        for(char c:value){
+            if(c!='\n'||!previousCR)textRun.utf8.push_back(c=='\r'?'\n':c);
+            previousCR=c=='\r';
+        }
         out->runs.push_back(textRun);
         if (ctx.report) ++ctx.report->textRuns;
         hasRun = true;

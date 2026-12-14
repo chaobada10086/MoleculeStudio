@@ -90,6 +90,24 @@ inline Error createCaption(r62::core::Document& document,const std::string& capt
     return Error();
 }
 }
+static const compounddata::Entry* compoundLabelEntry(const std::string& label){
+    auto first=label.find_first_not_of(" \t\r\n");
+    if(first==std::string::npos)return nullptr;
+    auto entry=compounddata::find(label.substr(first,label.find_last_not_of(" \t\r\n")-first+1));
+    return entry&&entry->identity&&*entry->identity?entry:nullptr;
+}
+
+// Bonded labels belong to the surrounding molecule, not a standalone reagent.
+static const compounddata::Entry* canvasCompound(const Document& doc,ObjectRef ref){
+    std::string label;
+    if(ref.kind==ObjectKind::Text&&doc.texts().alive(ref.id))label=fullText(doc,ref.id);
+    else if(ref.kind==ObjectKind::Atom&&doc.atoms().alive(ref.id)&&doc.incidentBonds(ref.id).empty()){
+        if(doc.extensions(ref).findValue("studio.nickname.fragment"))return nullptr;
+        label=doc.atomLabel(ref.id);
+    }else return nullptr;
+    return compoundLabelEntry(label);
+}
+
 std::vector<ObjectRef> App::chemicalScope(const std::vector<ObjectRef>* linked){std::set<ObjectId> atoms;auto refs=linked?std::set<ObjectRef>(linked->begin(),linked->end()):studioio::expanded(s.doc,s.selected);for(auto r:refs)if(r.kind==ObjectKind::Atom&&s.doc.atoms().alive(r.id))atoms.insert(r.id);else if(r.kind==ObjectKind::Bond){auto b=s.doc.bonds().alive(r.id);if(b){atoms.insert(b->beginAtom);atoms.insert(b->endAtom);}}if(!linked&&s.selected.empty())for(auto& a:s.doc.atoms().records())if(a.isAlive())atoms.insert(a.id);bool changed=true;while(changed){changed=false;for(auto& b:s.doc.bonds().records())if(b.isAlive()&&(atoms.count(b.beginAtom)||atoms.count(b.endAtom))){changed|=atoms.insert(b.beginAtom).second;changed|=atoms.insert(b.endAtom).second;}}std::vector<ObjectRef> out;for(auto a:atoms)out.push_back(ObjectRef(ObjectKind::Atom,a));for(auto& b:s.doc.bonds().records())if(b.isAlive()&&atoms.count(b.beginAtom)&&atoms.count(b.endAtom))out.push_back(ObjectRef(ObjectKind::Bond,b.id));return out;}
 inline bool isProjectionGroupName(const std::string& s){return s=="Fischer projection"||s=="Sawhorse projection"||s=="Newman projection";}
 bool App::prepareStereoLabels(std::string* output){
@@ -319,6 +337,8 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
     bool copying=op=="copyInChI"||op=="copyInChIKey"||op=="copySMILES"||op=="copyMol"||op=="copyMol3000"||op=="copyHELM";
     bool cleaning=op=="clean"||op=="clean3d"||op=="cleanReaction";
     if(!importing&&!copying&&!cleaning&&!structureToCas&&op!="structureToName"&&op!="expandNickname"&&op!="nmr1h"&&op!="nmr13c"&&op!="nmr")return false;
+    const auto* catalogEntry=renameTarget==kInvalidObjectId&&s.selected.size()==1&&
+        (copying||structureToCas||op=="structureToName")?canvasCompound(s.doc,s.selected.front()):nullptr;
     bool casFromDialog=false;
     std::string input,output,inMime="text/xml",outMime="text/xml",action="convert";std::vector<ObjectRef> refs;std::vector<ObjectId> originals;std::vector<int> fileIds;Box oldBounds(Vec2(1e100,1e100),Vec2(-1e100,-1e100));std::shared_ptr<Session> subset(new Session());
     const bool localClean=op=="clean";std::set<ObjectId> cleanMovable;
@@ -331,10 +351,16 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         if(!ChemistryDialog::show(h,false,&input))return true;
         casFromDialog=isCasText(input);
     }inMime="chemical/x-name";}else{if(!OpenClipboard(canvas)){status="无法打开剪贴板";return true;}auto mem=GetClipboardData(CF_UNICODETEXT);if(mem){auto p=(wchar_t*)GlobalLock(mem);if(p){input=U(p);GlobalUnlock(mem);}}CloseClipboard();inMime=op=="pasteInChI"?"chemical/x-inchi":op=="pasteSMILES"?"chemical/x-daylight-smiles":op=="pasteHELM"?"chemical/x-helm":"chemical/x-mdl-molfile";}if(input.empty()){status="剪贴板中没有可转换的文本";return true;}}
+    else if(catalogEntry){input=catalogEntry->identity;inMime="chemical/x-daylight-smiles";}
     else{std::vector<ObjectRef> linked;
         if(renameTarget!=kInvalidObjectId)linked=namelink::linkRefs(s.doc,renameTarget);
-        refs=chemicalScope(renameTarget==kInvalidObjectId?nullptr:&linked);if(refs.empty()){namingFailed("请先绘制或选中结构");return true;}std::vector<ObjectRef> subsetRefs;auto e=studioio::append(s.doc,subset->doc,refs,Vec2(),&subsetRefs);if(!e.ok()){namingFailed(e.message);return true;}for(auto r:refs)if(r.kind==ObjectKind::Atom){originals.push_back(r.id);oldBounds.add(s.doc.atoms().get(r.id)->position);}if(localClean){size_t index=0;for(auto ref:subsetRefs)if(ref.kind==ObjectKind::Atom)subset->doc.extensions(ref).set("pst.attr.MoleculeStudioCleanOriginal",std::to_string(originals.at(index++)));}if(cleaning)for(auto& a:subset->doc.atoms().records())if(a.isAlive()){auto& bag=subset->doc.extensions(ObjectRef(ObjectKind::Atom,a.id));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");}std::ostringstream xml;e=persistence::writeCdxml(subset->doc,xml);if(!e.ok()){namingFailed(e.message);return true;}input=xml.str();tinyxml2::XMLDocument doc;doc.Parse(input.c_str());auto page=doc.RootElement()->FirstChildElement("page");for(auto f=page->FirstChildElement("fragment");f;f=f->NextSiblingElement("fragment"))for(auto a=f->FirstChildElement("n");a;a=a->NextSiblingElement("n"))fileIds.push_back(a->IntAttribute("id"));
+        refs=chemicalScope(renameTarget==kInvalidObjectId?nullptr:&linked);if(refs.empty()){namingFailed("请先绘制或选中结构");return true;}std::vector<ObjectRef> subsetRefs;auto e=(cleaning||op=="expandNickname")?
+            studioio::append(s.doc,subset->doc,refs,Vec2(),&subsetRefs):
+            studioio::appendChemical(s.doc,subset->doc,refs,&subsetRefs);
+        if(!e.ok()){namingFailed(e.message);return true;}for(auto r:refs)if(r.kind==ObjectKind::Atom){originals.push_back(r.id);oldBounds.add(s.doc.atoms().get(r.id)->position);}if(localClean){size_t index=0;for(auto ref:subsetRefs)if(ref.kind==ObjectKind::Atom)subset->doc.extensions(ref).set("pst.attr.MoleculeStudioCleanOriginal",std::to_string(originals.at(index++)));}if(cleaning)for(auto& a:subset->doc.atoms().records())if(a.isAlive()){auto& bag=subset->doc.extensions(ObjectRef(ObjectKind::Atom,a.id));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");}std::ostringstream xml;e=persistence::writeCdxml(subset->doc,xml);if(!e.ok()){namingFailed(e.message);return true;}input=xml.str();tinyxml2::XMLDocument doc;doc.Parse(input.c_str());auto page=doc.RootElement()->FirstChildElement("page");for(auto f=page->FirstChildElement("fragment");f;f=f->NextSiblingElement("fragment"))for(auto a=f->FirstChildElement("n");a;a=a->NextSiblingElement("n"))fileIds.push_back(a->IntAttribute("id"));
         if(localClean){std::map<ObjectId,int> mapped;for(auto f=page->FirstChildElement("fragment");f;f=f->NextSiblingElement("fragment"))for(auto a=f->FirstChildElement("n");a;a=a->NextSiblingElement("n"))if(a->Attribute("MoleculeStudioCleanOriginal"))mapped[ObjectId(std::strtoul(a->Attribute("MoleculeStudioCleanOriginal"),nullptr,10))]=a->IntAttribute("id");fileIds.clear();for(auto id:originals){auto found=mapped.find(id);if(found==mapped.end()){status="整理结构无法建立完整原子对应，已保留原结构";return true;}fileIds.push_back(found->second);}}
+    }
+    if(!importing){
         if(op=="nmr1h"||op=="nmr13c"){outMime="text/x-moleculestudio-nmr";action=op;}else if(op=="structureToName")outMime="chemical/x-name";else if(structureToCas){outMime="text/plain";action="structure-to-cas";}else if(copying)outMime=op=="copyInChI"?"chemical/x-inchi":op=="copyInChIKey"?"chemical/x-inchikey":op=="copySMILES"?"chemical/x-daylight-smiles":op=="copyHELM"?"chemical/x-helm":op=="copyMol3000"?"chemical/x-mdl-molfile-v3000":"chemical/x-mdl-molfile";else if(cleaning)action=op=="clean3d"?"clean3d":"clean";else action="expand";
     }
     std::vector<ObjectRef> lockedCleanAtoms;
@@ -370,12 +396,29 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             },0);
             if(progress){ShowWindow(progress,SW_SHOWNOACTIVATE);RedrawWindow(progress,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);}
         }
-        bool generated=action=="clean"?chemservice::runCleanup(h,input,&output):chemservice::run((op=="structureToName"||structureToCas)?owner:h,input,inMime,outMime,action,&output);
+        HWND serviceOwner=(op=="structureToName"||structureToCas)?owner:h;
+        const bool reuseWorker=action=="convert"||action=="clean"||structureToCas;
+        bool generated=reuseWorker?chemservice::runDrawing(serviceOwner,input,inMime,outMime,action,&output)
+                                  :chemservice::run(serviceOwner,input,inMime,outMime,action,&output);
         if(progress)DestroyWindow(progress);
         if(op=="structureToName"&&generated&&output.find_first_not_of(" \t\r\n")==std::string::npos){generated=false;output="未生成有效的系统名称。";}
         if(!generated&&(op=="structureToName"||structureToCas)&&output!="已取消化学服务"){namingFailed(output.empty()?"未生成有效的系统名称。":output);return true;}
         if(!generated){if(output!="已取消化学服务")offerUnlock();status=output;invalidate(false);if((op=="nameToStructure"||op=="structureToName"||op=="nmr1h"||op=="nmr13c")&&output!="已取消化学服务")studio_i18n::messageBox(h,W(output).c_str(),L"化学计算未完成",MB_OK|MB_ICONINFORMATION);return true;}}
 
+    auto copyResult=[&](const std::string& successStatus){
+        auto text=W(output);
+        if(!OpenClipboard(canvas)){status="无法写入剪贴板";return;}
+        auto result=EmptyClipboard()?studioio::put(CF_UNICODETEXT,text.c_str(),(text.size()+1)*sizeof(wchar_t))
+                                    :Error(ErrorCode::IoError,"无法清空剪贴板");
+        bool closed=CloseClipboard()!=FALSE;
+        if(result.ok()&&closed){status=successStatus;showCopyNotice();}
+        else status=result.ok()?"无法完成剪贴板写入":result.message;
+    };
+    if(catalogEntry){
+        copyResult(copying?"已复制 "+op.substr(4):structureToCas?"已复制 CAS 号 "+output:"已复制系统名称 "+output);
+        invalidate(false);
+        return true;
+    }
     if(structureToCas){
         Box bounds=oldBounds;
         const std::set<ObjectRef> members(refs.begin(),refs.end());
@@ -390,18 +433,12 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         }),"结构式转 CAS 号");
         if(!added.ok()){namingFailed(added.message);return true;}
         s.selected={ObjectRef(ObjectKind::Text,*id)};
-        status=output;
+        copyResult(output);
         invalidate();
         return true;
     }
     if(copying){
-        auto text=W(output);
-        if(!OpenClipboard(canvas)){status="无法写入剪贴板";return true;}
-        auto result=EmptyClipboard()?studioio::put(CF_UNICODETEXT,text.c_str(),(text.size()+1)*sizeof(wchar_t))
-                                    :Error(ErrorCode::IoError,"无法清空剪贴板");
-        bool closed=CloseClipboard()!=FALSE;
-        if(result.ok()&&closed){status="已复制 "+op.substr(4);showCopyNotice();}
-        else status=result.ok()?"无法完成剪贴板写入":result.message;
+        copyResult("已复制 "+op.substr(4));
         return true;
     }
     if(op=="structureToName"){
@@ -413,7 +450,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
                 return CommandResult::success();
             }),"重新命名");
             if(!updated.ok()){namingFailed(updated.message);return true;}
-            s.selected={ObjectRef(ObjectKind::Text,renameTarget)};status=output;hideNameLinkTip();
+            s.selected={ObjectRef(ObjectKind::Text,renameTarget)};copyResult(output);hideNameLinkTip();
             invalidate();return true;
         }
         Box bounds=oldBounds;
@@ -430,7 +467,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);
         }),"系统命名");
         if(!updated.ok()){namingFailed(updated.message);return true;}
-        s.selected={ObjectRef(ObjectKind::Text,*id)};status=output;return true;
+        s.selected={ObjectRef(ObjectKind::Text,*id)};copyResult(output);return true;
     }
     auto generated=std::make_shared<Session>();auto e=persistence::readCdxml(output,generated->doc);if(!e.ok()){error(e);return true;}generated->refresh();
     if(localExpanded&&!studio::validation::overValentAtoms(generated->doc).empty()){status="展开结果含异常价态，已保留原结构";invalidate(false);return true;}
@@ -441,7 +478,10 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         cleanFragments.erase(std::remove_if(cleanFragments.begin(),cleanFragments.end(),[&](const std::pair<ObjectId,std::string>& f){return !cleanMovable.count(f.first);}),cleanFragments.end());
         cleanStereo.erase(std::remove_if(cleanStereo.begin(),cleanStereo.end(),[&](const CleanStereoUpdate& b){return !cleanMovable.count(b.a)&&!cleanMovable.count(b.b);}),cleanStereo.end());
     }
-    if(cleaning){if(originals.size()!=fileIds.size()){status="整理结果的原子映射不完整，已保留原结构";return true;}std::map<int,Vec2> returned;for(auto& a:generated->doc.atoms().records())if(a.isAlive()){returned[a.sourceId]=a.position;}if(returned.size()!=originals.size()){status="整理结果改变了原子数量，已保留原结构";return true;}double factor=op=="expandNickname"?1.:s.doc.defaultBondLength()/std::max(.1,generated->doc.defaultBondLength());std::vector<Vec2> positions;for(auto id:fileIds){auto it=returned.find(id);if(it==returned.end()){status="整理结果缺少原子映射，已保留原结构";return true;}positions.push_back(it->second);}positions=anchorCleanComponents(s.doc,originals,positions,factor,localClean?&cleanMovable:nullptr);error(s.submit(Command("整理结构",kInvalidateGeometry,[originals,positions,op,oldBounds,cleanStereo,cleanFragments,localClean,cleanMovable](CommandContext& c){for(size_t i=0;i<originals.size();i++){if(localClean&&!cleanMovable.count(originals[i]))continue;auto e=c.document.setAtomPosition(originals[i],positions[i]);if(!e.ok())return CommandResult::fail(e.code,e.message);auto& bag=c.document.extensions(ObjectRef(ObjectKind::Atom,originals[i]));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");}for(auto fragment:cleanFragments)c.document.extensions(ObjectRef(ObjectKind::Atom,fragment.first)).set("studio.nickname.fragment",fragment.second);for(auto bond:cleanStereo){auto e=c.document.setBondEndpoints(bond.id,bond.a,bond.b);if(e.ok())e=c.document.setBondDisplay(bond.id,bond.display);if(e.ok())e=c.document.setBondStereo(bond.id,bond.stereo);if(!e.ok())return CommandResult::fail(e.code,e.message);}if(op=="cleanReaction"){advanced::LayoutInput input;auto e=advanced::captureLayoutInput(c.document,&input);if(!e.ok())return CommandResult::fail(e.code,e.message);std::set<ObjectId> chosen(originals.begin(),originals.end());input.atoms.erase(std::remove_if(input.atoms.begin(),input.atoms.end(),[&](const advanced::LayoutAtom& a){return !chosen.count(a.id);}),input.atoms.end());input.bonds.erase(std::remove_if(input.bonds.begin(),input.bonds.end(),[&](const advanced::LayoutBond& b){return !chosen.count(b.a)||!chosen.count(b.b);}),input.bonds.end());advanced::ArrangeOptions options;options.origin=Vec2(oldBounds.min.x,(oldBounds.min.y+oldBounds.max.y)*.5);advanced::ArrangePlan plan;e=advanced::planArrange(input,options,&plan);if(!e.ok())return CommandResult::fail(e.code,e.message);auto arranged=advanced::applyArrangeCommand(plan,false).execute(c);if(!arranged.error.ok())return arranged;}auto spaced=studio::clean_spacing::separate(c.document,originals,localClean?&cleanMovable:nullptr);if(!spaced.ok())return CommandResult::fail(spaced.code,spaced.message);return CommandResult::success();}),"整理结构"));status=op=="clean3d"?"已按三维构象整理绘图":(localClean?(cleanMovable.size()<originals.size()?"已局部整理结构，未选中部分保持不动":"已整理结构，并优先保留原骨架朝向"):"已用 RDKit 整理结构，保留原子、键级、立体化学和标注");return true;}
+    if(cleaning){if(originals.size()!=fileIds.size()){status="整理结果的原子映射不完整，已保留原结构";return true;}std::map<int,Vec2> returned;for(auto& a:generated->doc.atoms().records())if(a.isAlive()){returned[a.sourceId]=a.position;}if(returned.size()!=originals.size()){status="整理结果改变了原子数量，已保留原结构";return true;}double factor=op=="expandNickname"?1.:s.doc.defaultBondLength()/std::max(.1,generated->doc.defaultBondLength());std::vector<Vec2> positions;for(auto id:fileIds){auto it=returned.find(id);if(it==returned.end()){status="整理结果缺少原子映射，已保留原结构";return true;}positions.push_back(it->second);}positions=anchorCleanComponents(s.doc,originals,positions,factor,localClean?&cleanMovable:nullptr);error(s.submit(Command("整理结构",kInvalidateGeometry,[originals,positions,op,oldBounds,cleanStereo,cleanFragments,localClean,cleanMovable](CommandContext& c){for(size_t i=0;i<originals.size();i++){if(localClean&&!cleanMovable.count(originals[i]))continue;auto e=c.document.setAtomPosition(originals[i],positions[i]);if(!e.ok())return CommandResult::fail(e.code,e.message);auto& bag=c.document.extensions(ObjectRef(ObjectKind::Atom,originals[i]));bag.erase("studio.atom.z");bag.erase("pst.attr.MoleculeStudioDisplayZ");bag.erase("pst.attr.xyz");}for(auto fragment:cleanFragments)c.document.extensions(ObjectRef(ObjectKind::Atom,fragment.first)).set("studio.nickname.fragment",fragment.second);for(auto bond:cleanStereo){auto e=c.document.setBondEndpoints(bond.id,bond.a,bond.b);if(e.ok())e=c.document.setBondDisplay(bond.id,bond.display);if(e.ok())e=c.document.setBondStereo(bond.id,bond.stereo);if(!e.ok())return CommandResult::fail(e.code,e.message);}if(op=="cleanReaction"){advanced::LayoutInput input;auto e=advanced::captureLayoutInput(c.document,&input);if(!e.ok())return CommandResult::fail(e.code,e.message);std::set<ObjectId> chosen(originals.begin(),originals.end());input.atoms.erase(std::remove_if(input.atoms.begin(),input.atoms.end(),[&](const advanced::LayoutAtom& a){return !chosen.count(a.id);}),input.atoms.end());input.bonds.erase(std::remove_if(input.bonds.begin(),input.bonds.end(),[&](const advanced::LayoutBond& b){return !chosen.count(b.a)||!chosen.count(b.b);}),input.bonds.end());advanced::ArrangeOptions options;options.origin=Vec2(oldBounds.min.x,(oldBounds.min.y+oldBounds.max.y)*.5);advanced::ArrangePlan plan;e=advanced::planArrange(input,options,&plan);if(!e.ok())return CommandResult::fail(e.code,e.message);auto arranged=advanced::applyArrangeCommand(plan,false).execute(c);if(!arranged.error.ok())return arranged;}auto spaced=studio::clean_spacing::separate(c.document,originals,localClean?&cleanMovable:nullptr);if(!spaced.ok())return CommandResult::fail(spaced.code,spaced.message);
+        auto labels=studio_repeat::reflow(c.document,localClean?cleanMovable:std::set<ObjectId>(originals.begin(),originals.end()));
+        if(!labels.ok())return CommandResult::fail(labels.code,labels.message);
+        return CommandResult::success();}),"整理结构"));status=op=="clean3d"?"已按三维构象整理绘图":(localClean?(cleanMovable.size()<originals.size()?"已局部整理结构，未选中部分保持不动":"已整理结构，并优先保留原骨架朝向"):"已用 RDKit 整理结构，保留原子、键级、立体化学和标注");return true;}
     // Parsed names and pasted formats enter as a single undoable insertion.
     double factor=op=="expandNickname"?1.:s.doc.defaultBondLength()/std::max(.1,generated->doc.defaultBondLength());Box bounds;for(auto& a:generated->doc.atoms().records())if(a.isAlive())bounds.add(a.position);Vec2 from=bounds.empty()?Vec2():(bounds.min+bounds.max)*.5,to=s.view().center;if(!s.selected.empty()){auto b=studioio::selectionBounds(s);if(!b.empty()){
         to=Vec2((b.min.x+b.max.x)*.5,b.max.y+55);
@@ -464,8 +504,8 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
 #endif
 
 #include "functional_groups.hpp"
+Error cleanExpandedGeometry(HWND owner,Document& doc,const std::vector<ObjectRef>& expanded,bool* changed,const std::set<ObjectId>& metalCenters={},bool repeatExpansion=false);
 #include "repeat_chain.hpp"
-Error cleanExpandedGeometry(HWND owner,Document& doc,const std::vector<ObjectRef>& expanded,bool* changed,const std::set<ObjectId>& metalCenters={});
 void App::collapseGroups(){
  if(catalyticFold(false))return;
  expandPending=false;if(textEditor.active&&!finishText(true))return;

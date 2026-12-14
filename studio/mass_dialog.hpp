@@ -143,10 +143,10 @@ struct MassCalculatorDialog {
             control(L"BUTTON",d->showAll?L"只显示常用四项":L"显示全部",506,568,80,132,28,WS_TABSTOP);
             d->list=control(WC_LISTVIEWW,L"",502,20,110,680,250,WS_BORDER|LVS_REPORT|LVS_SINGLESEL|LVS_SHOWSELALWAYS|WS_TABSTOP);
             SendMessageW(d->list,WM_SETFONT,(WPARAM)d->tableFont,TRUE);
-            studio_i18n::sendMessage(d->list,LVM_SETEXTENDEDLISTVIEWSTYLE,0,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_GRIDLINES);
+            studio_i18n::sendMessage(d->list,LVM_SETEXTENDEDLISTVIEWSTYLE,0,LVS_EX_FULLROWSELECT|LVS_EX_DOUBLEBUFFER|LVS_EX_LABELTIP);
             const wchar_t* cols[]={L"加合物",L"电荷",L"精确 m/z",L"模式"};
-            int widths[]={210,65,225,140};
-            for(int i=0;i<4;i++){LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH;c.pszText=(wchar_t*)cols[i];c.cx=px(widths[i]);studio_i18n::sendMessage(d->list,LVM_INSERTCOLUMNW,i,(LPARAM)&c);}
+            int widths[]={218,78,198,150};
+            for(int i=0;i<4;i++){LVCOLUMNW c={};c.mask=LVCF_TEXT|LVCF_WIDTH|LVCF_FMT;c.fmt=i==2?LVCFMT_RIGHT:i==1?LVCFMT_CENTER:LVCFMT_LEFT;c.pszText=(wchar_t*)cols[i];c.cx=px(widths[i]);studio_i18n::sendMessage(d->list,LVM_INSERTCOLUMNW,i,(LPARAM)&c);}
             control(L"STATIC",L"所选加合物精确 m/z",0,20,372,154,24);
             d->theoretical=control(L"EDIT",L"—",510,180,372,140,24,ES_READONLY|ES_AUTOHSCROLL|WS_TABSTOP,d->monoFont);
             d->copy=control(L"BUTTON",L"复制",504,338,369,62,30,WS_TABSTOP);

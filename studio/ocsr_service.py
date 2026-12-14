@@ -3155,6 +3155,13 @@ def dispatch(engine, request: ET.Element, cache: Path, records: Path) -> ET.Elem
     rid = request.get("id", "")
     if op == "ping":
         return xml_response(True, id=rid, service=SERVICE_VERSION, pong="1")
+    if op == "warm":
+        for module in ("PIL.Image", "numpy", "cv2", "pypdfium2"):
+            try:
+                __import__(module)
+            except Exception:
+                pass
+        return xml_response(True, id=rid)
     if op == "status":
         info = {"service": SERVICE_VERSION, "backend": "geometry", "device": "CPU",
                 "model_path": "", "models_available": [], "input_size": 0, "max_len": 0}

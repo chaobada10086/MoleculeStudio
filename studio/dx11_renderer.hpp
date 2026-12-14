@@ -143,7 +143,18 @@ public:
         if (!compile(vsSrc, "VSMain", "vs_5_0", &vsBlob, why) ||
             !compile(texVsSrc, "VSMain", "vs_5_0", &texVsBlob, why) ||
             !compile("struct VSOut { float4 pos : SV_Position; float4 color : COLOR; };"
-                     "float4 PSMain(VSOut i) : SV_Target { return i.color; }\n",
+                     "cbuffer Display:register(b0){float2 viewport;float2 offset;float zoom;float mode;float2 padding;};"
+                     "float4 PSMain(VSOut i) : SV_Target {"
+                     " if(mode<0.5)return i.color;"
+                     " float3 c=i.color.rgb;float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));"
+                     " float3 paper=float3(33,40,48)/255.0;"
+                     " float3 ink=float3(231,236,241)/255.0;"
+                     " float3 tint=(c-lo)/max(.001,hi-lo);"
+                     " float3 neon=.35+.57*tint;"
+                     " if(c.b>c.r && c.b>c.g)neon.g=max(neon.g,.66);"
+                     " if(c.g>c.b && c.g>c.r)neon.b=max(neon.b,.59);"
+                     " float3 grey=lerp(ink,paper,saturate(hi*1.12));"
+                     " return float4(lerp(grey,neon,smoothstep(.035,.19,hi-lo)),i.color.a); }\n",
                      "PSMain", "ps_5_0", &psBlob, why) ||
             !compile(texPsSrc, "PSMain", "ps_5_0", &texPsBlob, why)) {
             if (vsBlob) vsBlob->Release(); if (psBlob) psBlob->Release();
@@ -244,6 +255,11 @@ public:
     void setPanOverlay(const r62::render::Scene* scene,uint64_t token){
         if(panOverlayScene_!=scene||panOverlayToken_!=token||!scene)overlayPanValid_=false;
         panOverlayScene_=scene;panOverlayToken_=token;
+    }
+    // Display-only palette. Keep the mesh color attributes and the document intact.
+    void setCanvasPalette(bool mode){
+        if(mode==canvasPalette_)return;
+        canvasPalette_=mode;localFrameValid_=false;insertionRasterValid_=false;
     }
     void setSceneRevision(const r62::render::Scene* scene,uint64_t revision){
         if(revisionScene_!=scene||revision_!=revision){localFrameValid_=false;summaryValid_=false;revisionScene_=scene;revision_=revision;}
@@ -694,7 +710,8 @@ public:
                 UnionRect(&transfer,&previousMovingPixels_,&movingPixels);
         }
         context_->RSSetState(raster_);
-        const float clear[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+        const float papers[2][4]={{1,1,1,1},{33.f/255,40.f/255,48.f/255,1}};
+        const float* clear=papers[canvasPalette_];
         // Copying a full multisample surface costs more than drawing a tiny
         // document. Reserve the raster cache for geometry-heavy backgrounds.
         const bool cacheRaster=insertionPreview_&&contentBatch_.triangleCount()>200000&&rotationSource_!=&scene;
@@ -722,6 +739,7 @@ public:
         // already use the same pixel-centre convention as the D3D11 viewport.
         updateFrameConstants(float(w), float(h), 0.0f, 0.0f);
         context_->VSSetConstantBuffers(0, 1, &frameCb_);
+        context_->PSSetConstantBuffers(0, 1, &frameCb_);
         bindColorPipeline();
 
         if(!reuseRaster){
@@ -912,6 +930,7 @@ private:
     D3D_FEATURE_LEVEL featureLevel_;
     ID3D11VertexShader* vs_;
     ID3D11PixelShader* ps_;
+    int canvasPalette_=0;
     ID3D11VertexShader* texVs_;
     ID3D11PixelShader* texPs_;
     ID3D11InputLayout* layout_;
@@ -1086,7 +1105,7 @@ private:
         D3D11_MAPPED_SUBRESOURCE m = {};
         if (SUCCEEDED(context_->Map(frameCb_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
             float* v = static_cast<float*>(m.pData);
-            v[0] = w; v[1] = h; v[2] = ox; v[3] = oy; v[4] = zoom; v[5] = v[6] = v[7] = 0;
+            v[0] = w; v[1] = h; v[2] = ox; v[3] = oy; v[4] = zoom; v[5] = float(canvasPalette_); v[6] = v[7] = 0;
             context_->Unmap(frameCb_, 0);
         }
     }

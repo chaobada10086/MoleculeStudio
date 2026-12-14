@@ -690,8 +690,8 @@ core::Error layoutRichText(const std::vector<core::TextRun>& runs,
             double asc = (options.spacing == LineSpacing::Variable) ? line.maxAscent : uniformAscent;
             double desc = (options.spacing == LineSpacing::Variable) ? line.maxDescent : uniformDescent;
             if (options.spacing == LineSpacing::Fixed && options.fixedLineHeight > 0.0) {
-                const double total = options.fixedLineHeight;
                 const double natural = asc + desc;
+                const double total = std::max(natural, options.fixedLineHeight);
                 if (natural > 0.0) { asc = total * (asc / natural); desc = total - asc; }
                 else { asc = total; desc = 0.0; }
             } else {

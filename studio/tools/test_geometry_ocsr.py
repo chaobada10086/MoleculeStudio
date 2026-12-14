@@ -6,7 +6,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from rdkit import Chem
 from rdkit.Chem import rdCoordGen
 from rdkit.Chem.Draw import rdMolDraw2D
-from ocsr_service import dispatch,OcsrEngine
+from ocsr_service import dispatch
 
 def test_stroke_recovery():
     import numpy as np
@@ -1032,28 +1032,122 @@ def test_model_wedge_over_printed_wave():
 
 
 def test_verified_wavy_review_selection():
+    """The current projection endpoint uses the geometry worker directly."""
     import tempfile
     from unittest.mock import patch
-    import ocsr_service as service
-    from xml.etree import ElementTree as ET
+    from PIL import Image, ImageDraw
+    import ocsr_geometry as g
 
     with tempfile.TemporaryDirectory() as tmp:
-        folder=Path(tmp)
-        model=folder/"prediction.cdxml"
-        traced=folder/"traced.cdxml"
-        sketch='<CDXML BondLength="20"><page id="1"><fragment id="2"><n id="3" p="0 0"/><n id="4" p="20 0" Element="8"/><b id="5" B="3" E="4" Order="1"/></fragment></page></CDXML>'
-        model.write_text(sketch,encoding="utf8")
-        for verified, same in ((True,True),(False,True),(True,False)):
-            traced.write_text(sketch if same else sketch.replace('Element="8"', 'Element="7"'),encoding="utf8")
-            def recognize(engine,query,cache,records):
-                geometry=query.get("backend")=="geometry"
-                return ET.Element("response",ok="1",cdxml=str(traced if geometry else model),
-                                  insertable="0" if geometry else "1",source_supported="1",
-                                  verified_wave="1" if verified and geometry else "0",confidence=".9")
-            with patch.object(service,"dispatch",side_effect=recognize):
-                reply=service.recognize_projection(None,ET.Element("request"),folder,folder)
-            assert reply.get("cdxml")==str(traced if verified and same else model)
+        folder = Path(tmp)
+        path = folder / "wave.png"
+        image = Image.new("RGB", (220, 120), "white")
+        ImageDraw.Draw(image).line([(30, 80), (110, 32), (190, 80)], "black", 2)
+        image.save(path)
+        request = ET.Element("request", op="recognize", backend="projection",
+                             page_image=str(path), crop_w="220", crop_h="120")
+        for review, verified in ((g.WAVE_REVIEW, True), ("extra ambiguity", False)):
+            edges = g.Bonds([(0, 1, 1), (1, 2, 1)], {})
+            edges.review = review
+            graph = ([("C", 36, 86), ("C", 116, 38), ("C", 196, 86)], edges, 93.)
+            with patch.object(g, "graph_with_coordination", return_value=graph), \
+                 patch.object(g, "wavy_single_bonds", return_value=[(0, 1)]):
+                reply = dispatch(None, request, folder, folder / "records")
+            assert (reply.get("verified_wave") == "1") == verified
+            assert reply.get("insertable") == "0"
+            assert 'Display="Wavy"' in Path(reply.get("cdxml")).read_text(encoding="utf8")
 
+
+def test_raster_and_contrast():
+    import numpy as np
+    from PIL import Image, ImageDraw
+    import ocsr_geometry as g
+
+    for paper, stroke in [(35, 242), (166, 27), (237, 160), (255, 181)]:
+        image = Image.new("RGB", (210, 138), (paper,) * 3)
+        ImageDraw.Draw(image).line((25, 97, 166, 42), fill=(stroke,) * 3, width=3)
+        source = np.asarray(image).copy()
+        balanced = g.normalize_paper(image)
+        assert np.array_equal(np.asarray(balanced)[:, :, 0] < 128, source[:, :, 0] == stroke)
+        assert np.array_equal(source, np.asarray(image))
+    white = Image.new("RGB", (1400, 800), "white")
+    ImageDraw.Draw(white).line((22, 50, 1350, 50), fill="black")
+    assert g.normalize_paper(white) is white
+    for bg in ("black", "white", "gray"):
+        blank = Image.new("RGB", (70, 50), bg)
+        assert g.normalize_paper(blank) is blank
+    noisy = np.random.default_rng(41).integers(0, 256, (69, 105, 3), dtype=np.uint8)
+    im = Image.fromarray(noisy)
+    assert g.normalize_paper(im) is im
+    token = g._raster.set(())
+    try:
+        gray = g._min_channel(im)
+        assert np.array_equal(gray, noisy.min(axis=2))
+        assert g._min_channel(im) is gray and not gray.flags.writeable
+        assert g._min_channel(white).shape == (800, 1400)
+    finally:
+        g._raster.reset(token)
+    im.putpixel((0, 0), (5, 6, 7))
+    assert g._min_channel(im)[0, 0] == 5
+
+
+def test_small_label_checks():
+    from ocsr_geometry import Bonds, _label_upgrade
+    import numpy as np
+
+    old = [("C", 5, 10), ("C", 25, 10), ("N", 45, 10)]
+    edges = Bonds([(0, 1, 1), (1, 2, 1)], {})
+    scale = np.array([2.5, 2.5])
+    scaled = [(s, (x+.5)*2.5-.5, (y+.5)*2.5-.5) for s, x, y in old]
+    scaled[0] = ("O", *scaled[0][1:])
+    def check(pts, bonds):
+        return _label_upgrade((old, edges, 20), (pts, bonds, 50), scale)
+    assert check(scaled, edges)
+    assert not check(scaled, Bonds([(0, 1, 1), (0, 2, 1)], {}))
+    assert not check([scaled[0], scaled[0], scaled[2]], edges)
+    assert not check([*scaled[:2], ("C", *scaled[2][1:])], edges)
+
+
+def test_straight_ring_links():
+    from PIL import Image, ImageDraw
+    from ocsr_geometry import Bonds, straight_ring_spans
+    import math
+
+    for bend, gap in ((0, False), (15, False), (0, True)):
+        image = Image.new("RGB", (360, 180), "white")
+        draw = ImageDraw.Draw(image)
+        nodes, edges = [], Bonds([], {})
+        for start, x, sign in [(0, 80, 1), (6, 280, -1)]:
+            for k in range(6):
+                angle = math.pi*k/3
+                nodes.append(("C", x+sign*50*math.cos(angle), 90+50*math.sin(angle)))
+                edges.append((start+k, start+(k+1)%6, 2 if k%2 == 0 else 1))
+        nodes.append(("C", 162, 90+bend))
+        edges.extend([(0, 12, 1), (6, 12, 1)])
+        for i, j, _ in edges:
+            draw.line((nodes[i][1:], nodes[j][1:]), fill="black", width=2)
+        if gap:
+            draw.rectangle((160, 85, 170, 95), fill="white")
+        straight_ring_spans(image, (nodes, edges, 50))
+        assert ((0, 6, 1) in edges) == (not gap and not bend)
+
+
+def test_compressed_carbonyl():
+    from PIL import Image, ImageDraw
+    from ocsr_geometry import Bonds, compressed_carbonyl
+    for rails, oxygen in ((2, True), (1, True), (2, False)):
+        im = Image.new("RGB", (160, 160), "white")
+        draw = ImageDraw.Draw(im)
+        draw.line([(34, 30), (80, 62), (123, 55)], "black", 3)
+        for x in ([76, 84] if rails == 2 else [80]):
+            draw.line([(x, 62), (x, 73)], "red", 3)
+        if oxygen:
+            draw.ellipse((69, 76, 91, 101), outline="red", width=3)
+        nodes = [("C", 34, 30), ("C", 80, 62), ("N", 123, 55)]
+        nodes.extend(("C", 12*k, 150) for k in range(9))
+        edges = Bonds([(0, 1, 1), (1, 2, 1)], {})
+        compressed_carbonyl(im, (nodes, edges, 60.))
+        assert ((1, 12, 2) in edges) == (rails == 2 and oxygen)
 
 
 def test_directed_coordination_export():
@@ -1187,6 +1281,10 @@ def test_closed_margin_and_crossed_rails():
 
 
 def run(folder):
+    test_raster_and_contrast()
+    test_small_label_checks()
+    test_straight_ring_links()
+    test_compressed_carbonyl()
     test_closed_margin_and_crossed_rails()
     test_repeated_fragment_positions()
     test_directed_coordination_export()
@@ -1234,7 +1332,7 @@ def run(folder):
         file=folder/f'{i}.png';file.write_bytes(d.GetDrawingText())
         t=time.perf_counter()
         req=ET.Element('request',op='recognize',backend='geometry',page_image=str(file),crop_w=str(w),crop_h=str(h))
-        res=dispatch(OcsrEngine(folder/'no-models'),req,folder,folder/'records')
+        res=dispatch(None,req,folder,folder/'records')
         xml=Path(res.get('cdxml')).read_bytes();(folder/f'{i}.cdxml').write_bytes(xml)
         parsed=Chem.MolsFromCDXML(xml.decode())
         exact=len(parsed)==1 and Chem.MolToSmiles(parsed[0],isomericSmiles=False)==expected

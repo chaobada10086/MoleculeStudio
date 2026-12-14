@@ -107,14 +107,14 @@ struct RingLibraryPicker{
     static bool matches(int parent,const std::wstring& text){return ringLibraryModel().matches(parent,text);}
 
     // Palette: white & light gray surfaces with muted blue accent.
-    static Color colAccent(){return Color(255,64,98,190);}
-    static Color colAccentSoft(){return Color(255,237,243,252);}
-    static Color colAccentHover(){return Color(255,244,247,252);}
+    static Color colAccent(){return studio_ui::skinColors().accent;}
+    static Color colAccentSoft(){return studio_ui::skinColors().hover;}
+    static Color colAccentHover(){return studio_ui::mix(colSurface(),colAccent(),.14);}
     static Color colSurface(){return Color(255,255,255,255);}
     static Color colBgGray(){return Color(255,246,247,250);}
     static Color colPreviewBg(){return Color(255,250,251,253);}
     static Color colBorder(){return Color(255,224,228,236);}
-    static Color colBorderHover(){return Color(255,176,193,222);}
+    static Color colBorderHover(){return studio_ui::mix(colSurface(),colAccent(),.74);}
     static Color colDivider(){return Color(255,232,235,242);}
     static Color colInk(){return Color(255,28,38,54);}
     static Color colMuted(){return Color(255,95,108,128);}
@@ -197,9 +197,9 @@ struct RingLibraryPicker{
             }
             categoryRows.push_back({CategoryRow::Recent,"","最近使用",int(uniqueRecent.size()),false});
         }
-        categoryRows.push_back({CategoryRow::Favorites,"","收藏",favoriteCount(),false});
+        categoryRows.push_back({CategoryRow::Favorites,"",enableTabs?"全部收藏":"收藏",favoriteCount(),false});
         const int allRowIndex=int(categoryRows.size());
-        categoryRows.push_back({CategoryRow::All,"","全部",int(m.parents.size()),false});
+        categoryRows.push_back({CategoryRow::All,"",enableTabs?"本类全部":"全部",int(m.parents.size()),false});
         if(t.hasReagentScopes&&t.reagentInorganic.size()==m.parents.size()){
             int inorg=0,org=0;
             for(bool flag:t.reagentInorganic)if(flag)++inorg;else ++org;
@@ -615,10 +615,10 @@ struct RingLibraryPicker{
         g.DrawLine(&divider,0.f,headerH-0.5f,w,headerH-0.5f);
 
         if(enableTabs&&tabs.size()>1){
-            const bool favActive=isFavoritesSelected();
+            const bool favActive=query.empty()&&isFavoritesSelected();
             for(size_t i=0;i<tabs.size()&&i<tabRects.size();++i){
                 const auto& r=tabRects[i];
-                bool active=(!favActive&&int(i)==activeTab);
+                bool active=(query.empty()&&!favActive&&int(i)==activeTab);
                 bool hot=(int(i)==hoverTab);
                 if(active){
                     roundbox(g,r,6.f,colAccentSoft());
@@ -663,7 +663,7 @@ struct RingLibraryPicker{
         g.DrawLine(&glass,gx+7.8f,gy+7.8f,gx+12.f,gy+12.f);
         // Clear 'x' button when query is non-empty
         if(!query.empty()){
-            if(hoverClear)roundbox(g,RectF(searchClearRect.X+1.f,searchClearRect.Y+3.f,18.f,18.f),9.f,colBgGray());
+            if(hoverClear)studio_ui::pointerTile(g,RectF(searchClearRect.X+1.f,searchClearRect.Y+3.f,18.f,18.f),false,7);
             Pen xp(hoverClear?colInk():colMuted(),1.4f);
             float cx=searchClearRect.X+10.f,cy=searchClearRect.Y+12.f;
             g.DrawLine(&xp,cx-3.5f,cy-3.5f,cx+3.5f,cy+3.5f);
@@ -709,14 +709,14 @@ struct RingLibraryPicker{
                 bool isFav=!p.stableKey.empty()&&structure_store::isFavorite(p.stableKey);
 
                 roundbox(g,box,8.f,colSurface());
-                if(isSel){
+                if(isSel||isHot){
                     // Subtle muted-blue wash along caption strip + crisp selection border
                     RectF captionTint(box.X+1.f,box.GetBottom()-44.f,box.Width-2.f,43.f);
-                    roundbox(g,captionTint,7.f,colAccentSoft());
-                    SolidBrush capTop(colAccentSoft());
+                    roundbox(g,captionTint,7.f,isSel?studio_ui::skinColors().selected:colAccentSoft());
+                    SolidBrush capTop(isSel?studio_ui::skinColors().selected:colAccentSoft());
                     g.FillRectangle(&capTop,box.X+1.f,box.GetBottom()-44.f,box.Width-2.f,10.f);
                 }
-                strokeRoundBox(g,box,8.f,isSel?colAccent():(isHot?colBorderHover():colBorder()),isSel?2.f:(isHot?1.25f:1.f));
+                strokeRoundBox(g,box,8.f,isSel?colAccent():(isHot?colBorderHover():colBorder()),isSel?2.f:(isHot?1.6f:1.f));
 
                 int vi=isSel?selected:p.firstVariant;
                 RectF thumbRect(box.X+8.f,box.Y+10.f,box.Width-16.f,box.Height-58.f);
@@ -729,27 +729,27 @@ struct RingLibraryPicker{
                     roundbox(g,badge,4.f,colAccentSoft());
                     txt(g,t.label,badge,8.5f,colAccent(),false,true);
                 }else if(p.variantCount>1){
-                    std::string vc=std::to_string(p.variantCount);
-                    RectF badge(box.X+6.f,box.Y+6.f,18.f,16.f);
+                    std::string vc=std::to_string(p.variantCount)+(studio_i18n::current()<2?(studio_i18n::current()==0?" 种":" 種"):"×");
+                    RectF badge(box.X+6.f,box.Y+6.f,std::max(32.f,uiTextWidth(vc,10.f)+7.f),17.f);
                     roundbox(g,badge,4.f,isSel?colAccentSoft():colBgGray());
-                    rawTxt(g,vc,badge,8.5f,isSel?colAccent():colMuted(),true,true);
+                    rawTxt(g,vc,badge,10.f,isSel?colAccent():colMuted(),true,true);
                 }
 
                 // Top-right favorite star toggle button
                 if(!p.stableKey.empty()){
-                    if(isStarHot)roundbox(g,starRect,10.f,isFav?Color(255,254,243,199):colBgGray());
+                    if(isStarHot)roundbox(g,starRect,9.f,Color(255,255,239,190));
                     const Color starFill(255,245,180,12);
-                    const Color starStroke=isFav?Color(255,202,138,4):(isStarHot?colAccent():colSubtle());
+                    const Color starStroke=(isFav||isStarHot)?Color(255,169,107,3):colSubtle();
                     studio_ui_icons::drawStar(g,starRect.X+10.f,starRect.Y+10.f,6.2f,isFav,starFill,starStroke,1.25f);
                 }
 
                 auto drawTitle=t.isCustom?rawTxt:txt;
-                drawTitle(g,p.title,RectF(box.X+8.f,box.GetBottom()-42.f,box.Width-16.f,20.f),11.5f,isSel?colAccent():colInk(),true,true);
+                drawTitle(g,p.title,RectF(box.X+8.f,box.GetBottom()-42.f,box.Width-16.f,20.f),12.5f,isSel?colAccent():colInk(),true,true);
                 std::string detail=p.english;
                 if((detail.empty()||detail==p.title)&&vi>=0&&vi<int(m.variants.size())&&!m.variants[size_t(vi)].formula.empty())
                     detail=displayFormula(m.variants[size_t(vi)].formula);
                 if(!detail.empty())
-                    drawTitle(g,detail,RectF(box.X+8.f,box.GetBottom()-22.f,box.Width-16.f,16.f),9.f,colMuted(),false,true);
+                    drawTitle(g,detail,RectF(box.X+8.f,box.GetBottom()-22.f,box.Width-16.f,17.f),10.5f,colMuted(),false,true);
             }
         }
 
@@ -898,7 +898,11 @@ struct RingLibraryPicker{
         std::string hint=(w<760.f)
             ?("共 "+std::to_string(filtered.size())+" 项")
             :("共 "+std::to_string(filtered.size())+" 项 · 双击或 Enter 插入 · Esc 取消");
-        txt(g,hint,RectF(16.f,fy,textMaxW,footerH),10.5f,colMuted(),false,false);
+        if(enableTabs){
+            auto scope=(!query.empty()?"全库搜索":isFavoritesSelected()?"全部收藏":tabs[activeTab].label);
+            hint=U(studio_i18n::tr(W(scope)))+"   ·   "+hint;
+        }
+        txt(g,hint,RectF(16.f,fy,textMaxW,footerH),12.f,colMuted(),false,false);
     }
 
     void paint(Graphics& g){
@@ -959,16 +963,16 @@ struct RingLibraryPicker{
                 g.DrawLine(&sep,14.f,h-0.5f,w-14.f,h-0.5f);
             }
         }
-        drawLbl(g,row.label,RectF(textLeft,0.f,std::max(30.f,w-textLeft-38.f),h),11.5f,isSel?colAccent():colInk(),isSel,false);
+        drawLbl(g,row.label,RectF(textLeft,0.f,std::max(30.f,w-textLeft-44.f),h),12.5f,isSel?colAccent():colInk(),isSel,false);
         // Right-aligned real count
         std::wstring cnt=std::to_wstring(row.count);
-        Font cf(L"Microsoft YaHei UI",10.f,isSel?FontStyleBold:FontStyleRegular,UnitPixel);
-        SolidBrush cb(isSel?colAccent():colSubtle());
+        Font cf(L"Microsoft YaHei UI",11.5f,isSel?FontStyleBold:FontStyleRegular,UnitPixel);
+        SolidBrush cb(isSel?colAccent():colMuted());
         StringFormat fmt;
         fmt.SetLineAlignment(StringAlignmentCenter);
         fmt.SetAlignment(StringAlignmentFar);
         fmt.SetFormatFlags(StringFormatFlagsNoWrap);
-        g.DrawString(cnt.c_str(),int(cnt.size()),&cf,RectF(w-46.f,0.f,32.f,h),&fmt,&cb);
+        g.DrawString(cnt.c_str(),int(cnt.size()),&cf,RectF(w-53.f,0.f,40.f,h),&fmt,&cb);
     }
 
     void moveSelection(int delta){

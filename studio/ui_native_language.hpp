@@ -28,6 +28,7 @@ inline BOOL setWindowText(HWND h,LPCWSTR value){
 }
 inline BOOL setDlgItemText(HWND h,int id,LPCWSTR text){return setWindowText(GetDlgItem(h,id),text);}
 using ButtonStyler=void(*)(HWND);
+inline ButtonStyler& dialogStyler(){static ButtonStyler value=nullptr;return value;}
 inline ButtonStyler& buttonStyler(){static ButtonStyler value=nullptr;return value;}
 // Apply to this UI thread's owned, captioned dialogs only, on their first activation.
 inline LRESULT CALLBACK prepareDialog(int code,WPARAM w,LPARAM l){
@@ -46,6 +47,8 @@ inline LRESULT CALLBACK prepareDialog(int code,WPARAM w,LPARAM l){
                 int y=work.top+std::max(0L,(work.bottom-work.top-r.bottom+r.top)/2);
                 SetWindowPos(h,nullptr,x,y,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
             }
+            if(dialogStyler()&&GetWindowLongPtrW(h,GWLP_HINSTANCE)==LONG_PTR(GetModuleHandleW(nullptr)))
+                dialogStyler()(h);
             if(resource&&GetWindowLongPtrW(h,GWLP_HINSTANCE)==LONG_PTR(GetModuleHandleW(nullptr))){
                 studio_icons::attach(h);
                 EnumChildWindows(h,[](HWND child,LPARAM)->BOOL{

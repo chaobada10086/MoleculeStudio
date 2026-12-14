@@ -4,7 +4,7 @@ static const double graphicWidths[]={0,.25,.5,.6,.75,1,1.5,2,3,4};
 std::string graphicWidthText(double width){if(width<=0)return "自动（按样式）";std::ostringstream out;out<<width<<" 磅";return out.str();}
 void App::paintGraphicFormatControl(Graphics& g,const Button& button){
     auto r=button.r;bool width=button.id=="graphics.width";
-    if(hover==button.id)roundbox(g,r,4,studio_ui::skinColors().hover);
+    if(hover==button.id)studio_ui::pointerTile(g,r);
     txt(g,button.label,RectF(r.X+3,r.Y+1,r.Width-6,16),10.5f,muted,false,true);
     RectF value(r.X+3,r.Y+19,r.Width-6,25);roundbox(g,value,3,white);Pen border(line,1);g.DrawRectangle(&border,value);
     Pen chevron(teal,1.3f);float cx=value.GetRight()-9,cy=value.Y+10.5f;g.DrawLine(&chevron,cx-3,cy,cx,cy+3);g.DrawLine(&chevron,cx,cy+3,cx+3,cy);
@@ -59,7 +59,15 @@ bool App::drawTextSwatch(DRAWITEMSTRUCT* item){
     SolidBrush bg(studio_ui::skinColors().frame);
     g.FillRectangle(&bg,0,0,item->rcItem.right,item->rcItem.bottom);
     RectF area(0.f,0.f,float(item->rcItem.right),float(item->rcItem.bottom));
-    studio_ui::paintSwatchTile(g,area,textSwatch,false,false,(item->itemState&ODS_FOCUS)!=0,theme);
+    float u=GetDpiForWindow(colorBox)/96.f;
+    bool hot=studio_ui::pointerOver(colorBox)||(item->itemState&(ODS_FOCUS|ODS_SELECTED));
+    GraphicsPath outline;studio_ui::roundPath(outline,RectF(u,u,area.Width-2*u,area.Height-2*u),5*u);
+    SolidBrush surface(Color::White);g.FillPath(&surface,&outline);
+    Pen edge(hot?studio_ui::accent():studio_ui::skinColors().border,u);g.DrawPath(&edge,&outline);
+    txt(g,"A",RectF(0,0,area.Width,area.Height-5*u),13*u,studio_ui::ink(),true,true);
+    RectF strip(6*u,area.Height-7*u,area.Width-12*u,4*u);
+    studio_ui::round(g,strip,1.5f*u,studio_ui::rgbaToGdip(textSwatch));
+    if(studio_ui::colorLuminance(studio_ui::rgbaToGdip(textSwatch))>.76){Pen e(studio_ui::muted(),u*.6f);g.DrawRectangle(&e,strip);}
     return true;
 }
 void App::pickTextColor(){
@@ -151,9 +159,9 @@ bool App::drawGraphicStyleItem(DRAWITEMSTRUCT* item){
     int data=int(item->itemData);
     if(data<2000||data>=2010)return false;
     Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);g.TranslateTransform(float(item->rcItem.left),float(item->rcItem.top));g.ScaleTransform(scale,scale);
-    float w=(item->rcItem.right-item->rcItem.left)/scale,h=(item->rcItem.bottom-item->rcItem.top)/scale;SolidBrush bg(item->itemState&ODS_SELECTED?Color(255,225,239,232):white);g.FillRectangle(&bg,0.f,0.f,w,h);
+    float w=(item->rcItem.right-item->rcItem.left)/scale,h=(item->rcItem.bottom-item->rcItem.top)/scale;SolidBrush bg(item->itemState&ODS_SELECTED?studio_ui::skinColors().selected:white);g.FillRectangle(&bg,0.f,0.f,w,h);
     bool checked=std::abs(s.graphicsWidth-graphicWidths[data-2000])<1e-8;
     if(checked){Pen tick(teal,1.7f);g.DrawLine(&tick,7.f,h*.5f,11.f,h*.5f+4);g.DrawLine(&tick,11.f,h*.5f+4,17.f,h*.5f-4);}
-    double value=graphicWidths[data-2000];Pen stroke(ink,float(std::max(.65,value>0?value*2:1.2)));g.DrawLine(&stroke,28.f,h*.5f,94.f,h*.5f);std::ostringstream label;if(value>0)label<<value<<" 磅";else label<<"自动（按样式）";txt(g,label.str(),RectF(108,0,w-118,h),11);
+    double value=graphicWidths[data-2000];Pen stroke(ink,float(std::max(.65,value>0?value*2:1.2)));g.DrawLine(&stroke,28.f,h*.5f,94.f,h*.5f);std::ostringstream label;if(value>0)label<<value<<" 磅";else label<<"自动（按样式）";txt(g,label.str(),RectF(108,0,w-118,h),12,checked?studio_ui::skinColors().strong:ink,checked);
     return true;
 }

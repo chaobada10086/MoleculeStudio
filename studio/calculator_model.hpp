@@ -51,7 +51,9 @@ inline std::vector<Row> collect(Session& session,const std::vector<ObjectRef>& s
         if(row.bounds.empty())for(auto ref:row.refs)if(ref.kind==ObjectKind::Atom){auto p=doc.atoms().alive(ref.id)->position;if(row.bounds.empty())row.bounds=Box(p,p);else row.bounds.add(p);}
         if(haveArrow){auto direction=reaction.end-reaction.begin;if(reaction.head.atBegin&&!reaction.head.atEnd)direction=direction*-1;
             row.role=dot((row.bounds.min+row.bounds.max)*.5-(reaction.begin+reaction.end)*.5,direction)<0?0:2;}
-        row.preview=std::make_shared<Session>();studioio::append(doc,row.preview->doc,row.refs,Vec2(),nullptr);row.preview->refresh();
+        row.preview=std::make_shared<Session>();auto copied=studioio::appendChemical(doc,row.preview->doc,row.refs);
+        if(!copied.ok()){row.formula.valid=false;row.formula.note=copied.message;row.problem=copied.message;}
+        row.preview->refresh();
         for(const auto& t:doc.texts().records())if(t.isAlive()){
             const auto& bag=doc.extensions(ObjectRef(ObjectKind::Text,t.id));auto key=bag.findValue("studio.yield.refs");
             if(key&&*key==row.key()){double value=0;auto raw=bag.findValue("studio.yield.grams");if(raw&&number(W(*raw),value)&&row.formula.valid){row.grams=value;row.mol=value/row.formula.averageMass;row.valid=true;}

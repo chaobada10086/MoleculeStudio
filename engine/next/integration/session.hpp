@@ -103,6 +103,11 @@ public:
     void reportUnsupported(const std::string& x) override {status="Unsupported: "+x;}
     ObjectId nearestAtom(const Vec2&,double) const override;
     ObjectId nearestBond(const Vec2&,double) const override;
+    std::vector<spatial::Box> inkAlongGuide(const spatial::Box& b) const {
+        std::vector<spatial::Box> hits;
+        for(auto i:objectIndex.query(b))hits.push_back(objectIndex.indexedBounds(i));
+        return hits;
+    }
     std::vector<ObjectRef> objectsInBox(const Box&) const override;
     std::vector<ObjectRef> objectsInPolygon(const std::vector<Vec2>&) const override;
     void query(const Box&,std::vector<interaction::SnapCandidate>*,interaction::QueryStats*) override;

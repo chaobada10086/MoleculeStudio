@@ -176,6 +176,7 @@ std::wstring arrowLabel(const arrows::PresetSpec& preset){if(preset.presetId==49
 // the Graphics selector card mirrors the same preset id in its arg.
 void App::syncArrowSurfaces(){auto command=arrowCommand();for(auto* list:{&groups,&graphicsGroups})for(auto& group:*list)for(auto& b:group.items){if(b.id=="chooseArrowTool_Large_Solid")b.cmd=command;if(b.id=="graphics.arrowStyle")b.arg=int(arrowPreset);}}
 std::string App::arrowPresetName()const{auto preset=arrows::presetById(arrowPreset);return preset?U(arrowLabel(*preset)):std::string();}
+#include "branch_flow.hpp"
 HMENU App::createArrowMenu(){
     HMENU menu=CreatePopupMenu();HMENU groups[4]={CreatePopupMenu(),CreatePopupMenu(),CreatePopupMenu(),CreatePopupMenu()};
     auto add=[&](HMENU parent,uint32_t id){auto preset=arrows::presetById(id);if(preset&&preset->implemented)studio_i18n::appendMenu(parent,MF_OWNERDRAW,UINT_PTR(1000+id),(LPCWSTR)UINT_PTR(1000+id));};
@@ -188,13 +189,14 @@ HMENU App::createArrowMenu(){
     auto category=[&](int n){studio_i18n::appendMenu(menu,MF_POPUP|MF_OWNERDRAW,(UINT_PTR)groups[n],(LPCWSTR)UINT_PTR(900+n));};
     category(1);add(menu,58);category(2);category(3);
     HMENU sizes=CreatePopupMenu();for(int tier=0;tier<5;++tier){auto text=W(arrows::headTierName(tier));studio_i18n::appendMenu(sizes,MF_STRING|(s.arrowHeadTier==tier?MF_CHECKED:0),2010+tier,text.c_str());}
-    category(0);studio_i18n::appendMenu(menu,MF_POPUP,(UINT_PTR)sizes,L"箭头头部大小（非机理）");return menu;
+    category(0);studio_i18n::appendMenu(menu,MF_POPUP,(UINT_PTR)sizes,L"箭头头部大小（非机理）");
+    studio_i18n::appendMenu(menu,MF_STRING,2020,L"多头流程图…");return menu;
 }
 void App::arrowMenu(){
     RibbonPopupGuard popupGuard(this);
     HMENU menu=createArrowMenu();
     POINT p;GetCursorPos(&p);if(ribbonTab==1)for(const auto& group:graphicsGroups)for(const auto& b:group.items)if(b.id=="graphics.arrowStyle"){p={int((b.r.X+2)*scale),int((b.r.Y+22)*scale)};ClientToScreen(h,&p);}
-    int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,p.x,p.y,0,h,0);DestroyMenu(menu);if(id>=2010&&id<2015){setArrowHeadTier(id-2010);return;}if(id<1000)return;auto preset=arrows::presetById(uint32_t(id-1000));if(!preset)return;
+    int id=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,p.x,p.y,0,h,0);DestroyMenu(menu);if(id==2020){showFlowPicker();return;}if(id>=2010&&id<2015){setArrowHeadTier(id-2010);return;}if(id<1000)return;auto preset=arrows::presetById(uint32_t(id-1000));if(!preset)return;
     chooseArrowPreset(preset->presetId);
 }
 namespace {struct ArcBendClipboard{bool available=false,curvatureAvailable=false,curvatureMajor=false,centerAvailable=false,radiusAvailable=false,startAvailable=false;double ratio=0,curvature=0,radius=0,start=0;Vec2 center;};ArcBendClipboard& arcBendClipboard(){static ArcBendClipboard state;return state;}}

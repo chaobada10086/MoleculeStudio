@@ -701,6 +701,7 @@ void emitAnnotation(Writer& writer, const core::AnnotationRecord& annotation) {
                 if(alive){int file=ref.kind==ObjectKind::Atom?writer.atomFileId.at(ref.id):writer.objectId(ref,source);attribute(out,key,std::string(ref.kind==ObjectKind::Atom?"atom:":ref.kind==ObjectKind::Bond?"bond:":"arrow:")+std::to_string(file));}
             };
             auto catalytic=writer.document.extensions(ObjectRef(ObjectKind::Arrow,annotation.id)).findValue("studio.catalytic");
+            if(auto flow=writer.document.extensions(ObjectRef(ObjectKind::Arrow,annotation.id)).findValue("studio.flow.branch"))attribute(out,"MoleculeStudioFlow",*flow);
             if(catalytic)attribute(out,"MoleculeStudioCatalytic",*catalytic);
             if(auto path=writer.document.extensions(ObjectRef(ObjectKind::Arrow,annotation.id)).findValue("pst.attr.MoleculeStudioCatalyticPath"))attribute(out,"MoleculeStudioCatalyticPath",*path);
             if(p.mechanism||p.virtualBond||catalytic){electronRef("MoleculeStudioElectronSource",p.electronSource);electronRef("MoleculeStudioElectronTarget",p.electronTarget);}

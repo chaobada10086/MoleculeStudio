@@ -18,13 +18,14 @@
     }
     void colorGrid(DRAWITEMSTRUCT* d){
         using namespace Gdiplus;
-        Graphics g(d->hDC);g.Clear(Color(255,247,249,252));
+        Graphics g(d->hDC);g.Clear(studio_ui::dialogPalette().frame);g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.ScaleTransform(d->rcItem.right/756.f,d->rcItem.bottom/420.f);g.TranslateTransform(-22,-76);
         Table::detail(g,colorElement);
         for(int z=1;z<=118;++z){auto c=Table::cell(z);RectF r(23.f+42*c.x,77.f+42*c.y,39,39);
             auto v=modelColor(z);int a=GetRValue(v),b=GetGValue(v),f=GetBValue(v);
-            Table::box(g,r,Color(255,a,b,f));Pen border(z==colorElement?Color(255,0,152,146):Color(255,164,178,189),z==colorElement?4.f:1.f);
-            g.DrawRectangle(&border,r);Table::label(g,Table::symbol(z),r,19,a*.299+b*.587+f*.114>143?Color::Black:Color::White,true,false);}
+            r.Inflate(-1.f,-1.f);
+            modelSurface(g,r,8.f,Color(255,a,b,f),z==colorElement?studio_ui::dialogPalette().strong:studio_ui::dialogPalette().border,z==colorElement?4.f:1.f);
+            Table::label(g,Table::symbol(z),r,19,a*.299+b*.587+f*.114>143?Color::Black:Color::White,true,false);}
     }
     static void paperBond(modelray::Scene& scene,modelray::apivector a,modelray::apivector b,float unit,int i,int count){
         float x=a.y-b.y,y=b.x-a.x,n=std::hypot(x,y);
@@ -63,12 +64,12 @@
         return names[k];
     }
     static COLORREF backbone(int k){
-        static const COLORREF colors[]={RGB(110,110,115),RGB(157,224,132),RGB(76,207,220),RGB(178,140,222),
-            RGB(245,161,145),RGB(225,160,63),RGB(91,97,108),RGB(187,193,203)};
+        static const COLORREF colors[]={RGB(79,91,110),RGB(120,188,142),RGB(69,166,183),RGB(157,133,199),
+            RGB(225,147,137),RGB(205,151,66),RGB(67,78,96),RGB(169,181,197)};
         return colors[k];
     }
     static std::map<int,COLORREF> combination(int k){
-        return {{6,backbone(k)},{1,RGB(244,245,247)},{7,RGB(49,77,207)},{8,RGB(212,37,42)},
+        return {{6,backbone(k)},{1,RGB(244,245,247)},{7,RGB(61,101,209)},{8,RGB(213,65,70)},
             {16,RGB(246,215,35)},{15,RGB(215,103,27)},{9,RGB(104,207,178)},{17,RGB(40,154,61)},
             {35,RGB(146,58,37)},{53,RGB(109,57,151)}};
     }
@@ -99,12 +100,13 @@
     void schemeTile(DRAWITEMSTRUCT* d){
         if(d->itemID>8)return;
         int i=int(d->itemID);auto r=d->rcItem;auto dc=d->hDC;bool sel=d->itemState&ODS_SELECTED;
-        FillRect(dc,&r,GetSysColorBrush(sel?COLOR_HIGHLIGHT:COLOR_WINDOW));
+        SetDCBrushColor(dc,sel?studio_ui::nativeColor(studio_ui::dialogPalette().selected):studio_ui::nativeColor(studio_ui::dialogPalette().panel));
+        FillRect(dc,&r,(HBRUSH)GetStockObject(DC_BRUSH));
         int size=(r.bottom-r.top)*2/3,x=r.left+4,y=(r.top+r.bottom-size)/2;
         COLORREF c=i>0&&i<8?backbone(i):modelColor(6);
         if(!i){auto base=defaults(style);c=base.count(6)?base[6]:backbone(0);}
         RECT sw={x,y,x+size,y+size};HBRUSH b=CreateSolidBrush(c);FillRect(dc,&sw,b);DeleteObject(b);
-        r.left=x+size+5;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,GetSysColor(sel?COLOR_HIGHLIGHTTEXT:COLOR_WINDOWTEXT));
+        r.left=x+size+5;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,studio_ui::nativeColor(sel?studio_ui::dialogPalette().strong:studio_ui::dialogInk()));
         DrawTextW(dc,schemeName(i),-1,&r,DT_LEFT|DT_SINGLELINE|DT_VCENTER);
     }
     void applyLook(int i){
@@ -112,15 +114,24 @@
         if(i>=10&&i<18)paper(i);
         else{
             built=i;style=i==18?0:i;material=finish(i);glossy=true;
-            shadows=i!=18;occlusion=false;lightRight=i%2;atomColors.clear();
+            shadows=i==1||i==3||i==5||i==7;occlusion=false;lightRight=i==3||i==7;atomColors.clear();
         }
         atomColors.swap(colors);
         if(hydrogens!=presetH(i))toggleH();
     }
     static int finish(int i){static const int m[]={1,3,14,4,13,8,15,16,11,5,14,15,13,15,17,17,17,17,0};return m[i];}
     static const wchar_t* look(int i){static const wchar_t* names[]={L"亮面球棍",L"哑光填充",L"纤细线条",L"拉丝金属",L"白底插画",L"磨砂填充",L"粉笔大球",L"镜面铬棒",L"描边线框",L"柔光金属"};return i==18?L"经典白底":i>=10?presets()[i].name:names[i];}
+    static LRESULT CALLBACK pageKeys(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
+        if(m==WM_GETDLGCODE)return DefSubclassProc(h,m,w,l)|DLGC_WANTARROWS;
+        if(m==WM_KEYDOWN&&(w==VK_LEFT||w==VK_RIGHT)){
+            auto next=GetDlgItem(GetParent(h),130+(GetDlgCtrlID(h)-130+(w==VK_LEFT?3:1))%4);
+            SetFocus(next);SendMessageW(next,BM_CLICK,0,0);return 0;
+        }
+        if(m==WM_NCDESTROY)RemoveWindowSubclass(h,pageKeys,id);
+        return DefSubclassProc(h,m,w,l);
+    }
     void selectPage(HWND h,int i){
-        SendDlgItemMessageW(h,120,CB_SETCURSEL,scheme,0);page=i;TabCtrl_SetCurSel(GetDlgItem(h,100),i);
+        SendDlgItemMessageW(h,120,CB_SETCURSEL,scheme,0);page=i;
         auto show=[&](int id,bool on){ShowWindow(GetDlgItem(h,id),on?SW_SHOWNA:SW_HIDE);};
         for(int k=0;k<10;++k){SetDlgItemTextW(h,300+k,presets()[k].name);show(300+k,i==0);}
         for(int k=200;k<218;++k)show(k,i==1);
@@ -172,17 +183,17 @@
         bool model=idx>=17&&idx<46,full=model&&idx>=27;int i=full?idx-27:idx-17;
         auto& frame=thumbnails[idx];if(idx==46)idx=17;
         if(frame.dib.empty()){
-            modelray::Scene sample;sample.w=68;sample.h=68;sample.zoom=.48f;sample.material=idx;sample.bg=RGB(255,255,255);
+            modelray::Scene sample;sample.w=96;sample.h=96;sample.zoom=.48f;sample.material=idx;sample.bg=RGB(255,255,255);
             if(model){
                 auto spec=presets()[i==18?0:i];sample.material=full?finish(i):0;sample.bg=spec.bg;
-                sample.right=full&&i<10&&i%2;sample.shadow=full&&i<10;sample.ao=i>=10&&i<14&&i!=12;sample.zoom=.44f/(.55f+spec.radius);
+                sample.right=full&&(i==3||i==7);sample.shadow=full&&(i==1||i==3||i==5||i==7);sample.ao=i>=10&&i<14&&i!=12;sample.zoom=.44f/(.55f+spec.radius);
                 if(full){
                     auto colors=scheme?atomColors:defaults(i);
-                    if(!colors.count(6))colors[6]=RGB(110,110,115);
-                    if(!colors.count(7))colors[7]=RGB(38,55,255);
-                    if(!colors.count(8))colors[8]=RGB(255,24,24);
+                    if(!colors.count(6))colors[6]=backbone(0);
+                    if(!colors.count(7))colors[7]=RGB(62,105,218);
+                    if(!colors.count(8))colors[8]=RGB(222,64,68);
                     if(!colors.count(1))colors[1]=RGB(255,255,255);
-                    sample.w=160;sample.h=96;sample.samples=6;
+                    sample.w=176;sample.h=96;sample.samples=4;
                     sample.zoom=std::min(.55f,.46f/(.69f+spec.radius*.67f));
                     modelray::apivector center={-.07f,.23f,0};
                     sample.objects.push_back({center,{},spec.radius,colors[6],false});
@@ -200,40 +211,88 @@
                     sample.objects.push_back({{k*.48f,k*.31f,0},{},spec.radius,c,false});
                     if(spec.bond)sample.objects.push_back({{k*.48f,k*.31f,0},{0,0,0},spec.bond*.64f,c,true});
                 }
-            }else sample.objects.push_back({{0,0,0},{},.89f,RGB(40,115,207),false});
+            }else sample.objects.push_back({{0,0,0},{},.89f,RGB(79,126,192),false});
             frame=modelray::render(sample);
         }
         auto dc=item->hDC;RECT r=item->rcItem;bool active=model?(full?built==i:style==i):idx==material;
-        FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
-        int edge=std::max(1L,r.bottom/42);HBRUSH border=CreateSolidBrush(active?RGB(0,124,122):RGB(208,218,220));
-        for(int k=0;k<(active?2:1)*edge;++k){FrameRect(dc,&r,border);InflateRect(&r,-1,-1);}DeleteObject(border);
-        int size=std::min(int(r.right-r.left),int((r.bottom-r.top)*(full?.60:.70)));
-        BITMAPINFO info={};auto& hdr=info.bmiHeader;hdr.biSize=sizeof(hdr);hdr.biWidth=frame.w;hdr.biHeight=frame.h;hdr.biPlanes=1;hdr.biBitCount=24;
-        int width=std::min(int(r.right-r.left),size*frame.w/frame.h),height=width*frame.h/frame.w;
-        SetStretchBltMode(dc,HALFTONE);StretchDIBits(dc,(r.right+r.left-width)/2,r.top+(size-height)/2,width,height,0,0,frame.w,frame.h,frame.dib.data(),&info,DIB_RGB_COLORS,SRCCOPY);
-        r.top+=size;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,active?RGB(0,111,109):RGB(29,48,58));
-        DrawTextW(dc,model?(full?look(i):presets()[i].name):materialLabel(idx),-1,&r,DT_CENTER|DT_SINGLELINE|DT_VCENTER);
-        if(item->itemState&ODS_FOCUS)DrawFocusRect(dc,&item->rcItem);
+        using namespace Gdiplus;
+        const auto& skin=studio_ui::dialogPalette();
+        bool hot=studio_ui::pointerOver(item->hwndItem),focus=item->itemState&ODS_FOCUS;
+        float scale=GetDpiForWindow(item->hwndItem)/96.f;
+        Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);g.ScaleTransform(scale,scale);
+        RectF card(0,0,r.right/scale,r.bottom/scale);
+        SolidBrush bg(studio_ui::dialogPalette().frame);g.FillRectangle(&bg,card);
+        card.Inflate(-1.5f,-1.5f);
+        modelSurface(g,card,10,skin.panel,active?skin.accent:hot||focus?skin.strong:skin.border,active?2.f:hot||focus?1.5f:.8f);
+        float caption=std::min(24.f,card.Height*.34f);
+        RectF textBox(card.X+4,card.GetBottom()-caption-3,card.Width-8,caption);
+        if(active||hot)studio_ui::round(g,textBox,7,active?skin.selected:skin.hover);
+        RectF preview(card.X+5,card.Y+3,card.Width-10,std::max(1.f,textBox.Y-card.Y-4));
+        if(frame.dib.empty()||frame.w<=0||frame.h<=0)return;
+        float factor=std::min(preview.Width/frame.w,preview.Height/frame.h);
+        Bitmap image(frame.w,frame.h,-((frame.w*3+3)&~3),PixelFormat24bppRGB,
+                     (BYTE*)frame.dib.data()+(frame.h-1)*((frame.w*3+3)&~3));
+        g.SetInterpolationMode(InterpolationModeHighQualityBicubic);
+        g.DrawImage(&image,RectF(preview.X+(preview.Width-frame.w*factor)/2,preview.Y+(preview.Height-frame.h*factor)/2,
+                                 frame.w*factor,frame.h*factor));
+        studio_ui::label(g,model?(full?look(i):presets()[i].name):materialLabel(idx),textBox,
+                         11.5f,active?skin.strong:studio_ui::dialogInk(),active,true);
+        if(active){
+            float x=card.GetRight()-11,y=card.Y+11;
+            SolidBrush mark(skin.accent);g.FillEllipse(&mark,x-7,y-7,14.f,14.f);
+            Pen check(Color::White,1.6f);g.DrawLine(&check,x-3,y,x-1,y+2);g.DrawLine(&check,x-1,y+2,x+3,y-2);
+        }
     }
     static INT_PTR CALLBACK styles(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         auto p=(ModelPanel*)GetWindowLongPtrW(h,DWLP_USER);
         if(msg==WM_INITDIALOG){
             p=(ModelPanel*)lp;SetWindowLongPtrW(h,DWLP_USER,lp);
-            int index=0;for(auto label:{L"模型样式",L"材质与灯光",L"元素颜色",L"预设"}){
-                TCITEMW tab={};tab.mask=TCIF_TEXT;tab.pszText=const_cast<wchar_t*>(label);
-                SendDlgItemMessageW(h,100,TCM_INSERTITEMW,index++,(LPARAM)&tab);}
+            for(int id:{IDOK,106,109,112,113,114})studio_ui::styleNativeButton(GetDlgItem(h,id));
+            for(int base:{200,300,400})for(int n=0;n<(base==200?18:base==300?10:19);++n)studio_ui::trackButton(GetDlgItem(h,base+n));
+            for(int id=130;id<=133;++id){
+                HWND button=GetDlgItem(h,id);
+                studio_ui::trackButton(button);SetWindowSubclass(button,pageKeys,0x3d02,0);
+            }
+            for(int id:{103,104,105})modelField(h,id,Toggle);
+            modelField(h,111,Editable);
+            COMBOBOXINFO combo={};combo.cbSize=sizeof(combo);
+            if(GetComboBoxInfo(GetDlgItem(h,111),&combo)&&combo.hwndItem){
+                SendMessageW(combo.hwndItem,EM_SETMARGINS,EC_LEFTMARGIN,MAKELPARAM(MulDiv(7,GetDpiForWindow(h),96),0));
+                SendMessageW(combo.hwndItem,EM_SETCUEBANNER,FALSE,(LPARAM)studio_i18n::tr(L"输入或选择预设名称").c_str());
+            }
             SetWindowSubclass(GetDlgItem(h,108),colorsProc,1,(DWORD_PTR)p);
             SendDlgItemMessageW(h,111,CB_LIMITTEXT,64,0);
             for(int k=0;k<=8;++k)SendDlgItemMessageW(h,120,CB_ADDSTRING,0,(LPARAM)schemeName(k));
             for(int n:{-1,0})SendDlgItemMessageW(h,120,CB_SETITEMHEIGHT,n,MulDiv(21,GetDpiForWindow(h),96));
+            modelField(h,120,Swatch);
             p->refreshNames(h);p->selectPage(h,p->page);
             RECT pos,view;GetWindowRect(h,&pos);GetWindowRect(p->hwnd,&view);
             MONITORINFO mi={};mi.cbSize=sizeof(mi);GetMonitorInfoW(MonitorFromWindow(p->hwnd,MONITOR_DEFAULTTONEAREST),&mi);
             SetWindowPos(h,nullptr,std::max(mi.rcWork.left,view.left-(pos.right-pos.left)-10),std::max(mi.rcWork.top,std::min(view.top,mi.rcWork.bottom-pos.bottom+pos.top)),0,0,SWP_NOSIZE|SWP_NOZORDER);return TRUE;
         }
         if(!p)return FALSE;
-        if(msg==WM_NOTIFY&&wp==100&&((NMHDR*)lp)->code==TCN_SELCHANGE){
-            p->selectPage(h,TabCtrl_GetCurSel(GetDlgItem(h,100)));return TRUE;}
+        if(msg==WM_CTLCOLORDLG||msg==WM_CTLCOLORSTATIC||msg==WM_CTLCOLORBTN){
+            auto dc=(HDC)wp;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,studio_ui::nativeColor(studio_ui::dialogInk()));
+            SetDCBrushColor(dc,studio_ui::nativeColor(studio_ui::dialogPalette().frame));return (INT_PTR)GetStockObject(DC_BRUSH);
+        }
+        if(msg==WM_DRAWITEM&&wp>=130&&wp<=133){
+            using namespace Gdiplus;
+            auto d=(DRAWITEMSTRUCT*)lp;
+            Graphics g(d->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            float scale=GetDpiForWindow(h)/96.f;g.ScaleTransform(scale,scale);
+            RectF r(0,0,d->rcItem.right/scale,d->rcItem.bottom/scale);
+            bool active=p->page==int(wp)-130,hot=studio_ui::pointerOver(d->hwndItem);
+            const auto& skin=studio_ui::dialogPalette();
+            SolidBrush bg(studio_ui::dialogPalette().frame);g.FillRectangle(&bg,r);
+            r.Inflate(-1,-2);
+            Color fill=active?skin.accent:hot?skin.selected:skin.soft;
+            modelSurface(g,r,9,fill,(d->itemState&ODS_FOCUS)?skin.strong:fill);
+            wchar_t text[128]={};GetWindowTextW(d->hwndItem,text,128);
+            studio_ui::label(g,text,r,12.f,active?Color(Color::White):hot?skin.strong:studio_ui::dialogInk(),active,true,true);
+            return TRUE;
+        }
         if(msg==WM_DRAWITEM&&wp>=300&&wp<310){p->tile((DRAWITEMSTRUCT*)lp,int(wp)-300+17);return TRUE;}
         if(msg==WM_DRAWITEM&&wp==120){p->schemeTile((DRAWITEMSTRUCT*)lp);return TRUE;}
         if(msg==WM_DRAWITEM&&wp==108){p->colorGrid((DRAWITEMSTRUCT*)lp);return TRUE;}
@@ -243,6 +302,7 @@
         if(msg==WM_CLOSE){DestroyWindow(h);return TRUE;}
         if(msg==WM_COMMAND){
             int id=LOWORD(wp);
+            if(id>=130&&id<=133){p->selectPage(h,id-130);return TRUE;}
             if(id==120&&HIWORD(wp)==CBN_SELCHANGE){
                 int k=int(SendDlgItemMessageW(h,120,CB_GETCURSEL,0,0));
                 p->setScheme(k);p->selectPage(h,k==8?2:p->page);return TRUE;

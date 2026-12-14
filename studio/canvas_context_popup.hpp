@@ -481,7 +481,7 @@ struct ContextMenuPopup {
     static constexpr float kPadY = 6.f;
     static constexpr float kQuickH = 46.f;
     static constexpr float kQuickGap = 4.f;
-    static constexpr float kRowH = 28.f;
+    static constexpr float kRowH = 30.f;
     static constexpr float kSepH = 9.f;
     static constexpr float kFooterH = 28.f;
     static constexpr UINT_PTR kSubOpenTimer = 101;
@@ -571,8 +571,8 @@ struct ContextMenuPopup {
         if (p.entries) {
             for (const auto& e : *p.entries) {
                 if (e.isSeparator) continue;
-                float cw = measureTextW(e.caption, 12.f);
-                float sw = e.shortcut.empty() ? 0.f : (measureTextW(e.shortcut, 10.5f) + 22.f);
+                float cw = measureTextW(e.caption, 13.f);
+                float sw = e.shortcut.empty() ? 0.f : (measureTextW(e.shortcut, 11.5f) + 22.f);
                 float rightExtra = e.isSubmenu ? 24.f : 14.f;
                 maxW = std::max(maxW, 36.f + cw + sw + rightExtra + kPadX);
             }
@@ -739,6 +739,8 @@ struct ContextMenuPopup {
                     studio_ui::roundPath(rp, r, 6.f);
                     SolidBrush rb(e.destructive ? dangerHover : (isSubOpened ? skin.selected : skin.hover));
                     g.FillPath(&rb, &rp);
+                    Pen edge(e.destructive?studio_ui::mix(dangerHover,dangerInk,.48):studio_ui::mix(skin.hover,skin.accent,.55),1.f);
+                    g.DrawPath(&edge,&rp);
                 }
 
                 Color glyphColor = !e.enabled ? disabledColor
@@ -771,10 +773,10 @@ struct ContextMenuPopup {
                     g.DrawLines(&chp, pts, 3);
                     textRight -= 14.f;
                 } else if (!e.shortcut.empty()) {
-                    float sw = measureTextW(e.shortcut, 10.5f) + 6.f;
+                    float sw = measureTextW(e.shortcut, 11.5f) + 6.f;
                     RectF scRect(textRight - sw, r.Y, sw, r.Height);
-                    Font* scf = studio_ui::cachedFont(10.5f, false);
-                    SolidBrush scb(e.enabled ? mutedColor : disabledColor);
+                    Font* scf = studio_ui::cachedFont(11.5f, false);
+                    SolidBrush scb(e.enabled ? (hot?skin.strong:mutedColor) : disabledColor);
                     StringFormat scfmt;
                     scfmt.SetAlignment(StringAlignmentFar);
                     scfmt.SetLineAlignment(StringAlignmentCenter);
@@ -784,7 +786,7 @@ struct ContextMenuPopup {
                 }
 
                 RectF labelRect(r.X + 29.f, r.Y, std::max(10.f, textRight - (r.X + 29.f)), r.Height);
-                Font* lf = studio_ui::cachedFont(12.f, false);
+                Font* lf = studio_ui::cachedFont(13.f, false);
                 SolidBrush lb(textColor);
                 StringFormat lfmt;
                 lfmt.SetAlignment(StringAlignmentNear);

@@ -1,32 +1,83 @@
 #pragma once
 #include "engine/catalytic.hpp"
 #include "catalytic_dialog.hpp"
+#include "cycle_studio.hpp"
+bool App::editCycleNode(ObjectRef ref){
+    if(ref.kind==ObjectKind::Arrow){
+        auto tag=s.doc.extensions(ref).findValue(studio::catalytic::key());
+        if(!tag||*tag!="cycle")return false;
+        auto previous=s.selected;s.selected={ref};catalyticAction(0);
+        if(s.selected.size()==1&&s.selected.front()==ref)s.selected=previous;
+        return true;
+    }
+    if(ref.kind==ObjectKind::Bond){auto b=s.doc.bonds().alive(ref.id);if(!b)return false;ref=cycle_editor::atom(b->beginAtom);}
+    if(ref.kind!=ObjectKind::Atom||cycle_editor::Graph(s.doc).loop(ref.id).empty())return false;
+    auto previous=s.selected;s.selected={ref};catalyticAction(0);
+    if(s.selected.size()==1&&s.selected.front()==ref)s.selected=previous;
+    return true;
+}
 void App::catalyticAction(int action){
     using namespace studio::catalytic;if(textEditor.active&&!finishText(true))return;
     auto refs=studioio::expanded(s.doc,s.selected);std::vector<ObjectId> nodes;std::set<ObjectId> visited;std::vector<ObjectId> arrowsSelected;
     for(auto ref:refs)if(ref.kind==ObjectKind::Atom&&!visited.count(ref.id)){auto part=component(s.doc,ref.id);for(auto x:part)if(x.kind==ObjectKind::Atom)visited.insert(x.id);nodes.push_back(ref.id);}else if(ref.kind==ObjectKind::Arrow)arrowsSelected.push_back(ref.id);
     if(action==0||action==1){
-        if(!nodes.empty()&&(nodes.size()<3||nodes.size()>12)){status="请框选 3–12 个独立中间体；空白选区可创建循环骨架。";invalidate();return;}
-        CycleFields f;f.cycle=true;f.clockwise=action==0;f.title=L"催化循环与金属配体";f.labels={L"步骤数（空白新建）",L"水平半径（pt）",L"垂直半径（pt）"};f.values={std::to_string(nodes.empty()?4:nodes.size()),"130","110"};
-        graphics::ShapeParams inheritedFrame;bool inherited=catalyticShape!=kInvalidObjectId&&catalyticEllipse(ObjectRef(ObjectKind::Arrow,catalyticShape),&inheritedFrame);
-        if(inherited){f.values[1]=std::to_string(length(inheritedFrame.frame.axisU));f.values[2]=std::to_string(length(inheritedFrame.frame.axisV));f.fixedSize=true;f.rotation=std::atan2(inheritedFrame.frame.axisU.y,inheritedFrame.frame.axisU.x);}
-        if(!nodes.empty()){f.metal=CatalyticMetal::read(s.doc,nodes.front());for(auto id:nodes)f.nodeMetals.push_back(CatalyticMetal::read(s.doc,id));f.selectedSource=std::make_shared<Session>();for(auto id:nodes)studioio::append(s.doc,f.selectedSource->doc,component(s.doc,id),Vec2(),nullptr);}
-        if(!f.show(h))return;
-        double count,rx,ry;if(!DrawingSettings::parse(W(f.values[0]).c_str(),3,12,&count)||count!=std::floor(count)||!DrawingSettings::parse(W(f.values[1]).c_str(),1,2000,&rx)||!DrawingSettings::parse(W(f.values[2]).c_str(),1,2000,&ry))return;
-        auto configuredNodes=nodes;
-        Vec2 origin=s.view().center;if(!nodes.empty()){origin=Vec2();for(auto id:nodes)origin=origin+center(s.doc,id);origin=origin*(1./nodes.size());std::sort(nodes.begin(),nodes.end(),[&](ObjectId a,ObjectId b){auto angle=[&](ObjectId id){auto v=center(s.doc,id)-origin;double x=std::atan2(v.y,v.x)+1.570796326794897;if(x<0)x+=6.283185307179586;return x;};return angle(a)<angle(b);});}
-        // Keep the directed chemical order after users move nodes or reverse the layout.
-        if(!nodes.empty()){std::map<ObjectId,ObjectId> next;auto root=[&](ObjectId atom){for(auto id:nodes){auto part=component(s.doc,id);if(std::find(part.begin(),part.end(),ObjectRef(ObjectKind::Atom,atom))!=part.end())return id;}return kInvalidObjectId;};for(const auto& edge:s.doc.arrows().records())if(edge.isAlive()){auto mode=s.doc.extensions(ObjectRef(ObjectKind::Arrow,edge.id)).findValue(key());if(!mode||*mode!="cycle")continue;arrows::ArrowParams p;bool valid=false;arrows::readArrow(s.doc,edge.id,&p,&valid);if(valid){auto a=root(p.electronSource.id),b=root(p.electronTarget.id);if(a!=kInvalidObjectId&&b!=kInvalidObjectId)next[a]=b;}}if(next.size()==nodes.size()){std::vector<ObjectId> order;auto id=nodes.front();while(std::find(order.begin(),order.end(),id)==order.end()&&next.count(id)){order.push_back(id);id=next[id];}if(order.size()==nodes.size()&&id==order.front())nodes=order;}}
-        if(inherited)origin=inheritedFrame.frame.centre;
-        auto made=std::make_shared<std::vector<ObjectRef>>();auto metal=f.metal;auto configs=f.nodeMetals;auto edited=f.editedNodes;auto sourceShape=catalyticShape;double rotation=f.rotation;
-        auto e=s.submit(Command("催化循环排版",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,[nodes,origin,rx,ry,count,action,made,metal,configs,edited,configuredNodes,inherited,sourceShape,rotation](CommandContext& c)mutable{try{
-            if(nodes.empty())for(int i=0;i<int(count);++i)nodes.push_back((i<int(configs.size())?configs[i]:metal).apply(c.document,kInvalidObjectId,origin+Vec2(i*40,0)));
-            else for(int i:edited)if(i<int(configuredNodes.size()))configs[i].apply(c.document,configuredNodes[i],origin);
-            auto e=arrange(c.document,nodes,origin,rx,ry,action==0,made.get(),inherited,rotation);if(!e.ok())return CommandResult::fail(e.code,e.message);
-            if(inherited){e=c.document.removeObject(ObjectRef(ObjectKind::Arrow,sourceShape));if(!e.ok())return CommandResult::fail(e.code,e.message);}
-            for(auto id:nodes){auto part=component(c.document,id);made->insert(made->end(),part.begin(),part.end());}return CommandResult::success();
-            }catch(const std::exception& e){return CommandResult::fail(ErrorCode::InvalidArgument,e.what());}}),"催化循环排版");
-        if(e.ok()){s.selected=*made;s.activateCommand("chooseSelectionTool_Marquee");}status=e.ok()?"已生成平滑循环路径；配合物可右键收起或展开，整个操作可撤销。":e.message;
+        try{
+            cycle_editor::Editor editor(*this);auto& plan=editor.plan;
+            cycle_editor::Graph graph(s.doc);
+            std::vector<cycle_editor::Graph::Edge> loop;
+            if(nodes.empty()&&arrowsSelected.size()==1)for(auto& pair:graph.cycle)if(pair.second.id==arrowsSelected.front()){nodes.push_back(pair.first);editor.edgeSelected=true;}
+            for(auto id:nodes){
+                loop=graph.loop(id);
+                if(!loop.empty())break;
+            }
+            // Reopen the whole tree even when the double-click was in a child ring.
+            std::set<ObjectId> seen;
+            while(!loop.empty()&&seen.insert(loop.front().id).second){
+                ObjectId parent=kInvalidObjectId;
+                for(auto& branch:graph.branches)if(!branch.second.incoming)
+                    for(auto edge:loop)if(branch.second.to==edge.from)parent=branch.first;
+                if(parent==kInvalidObjectId)break;
+                auto upper=std::find_if(graph.cycle.begin(),graph.cycle.end(),[&](const std::pair<const ObjectId,cycle_editor::Graph::Edge>& e){return e.second.id==parent;});
+                if(upper==graph.cycle.end())break;
+                loop=graph.loop(upper->first);
+            }
+            if(!loop.empty()){
+                auto first=std::min_element(loop.begin(),loop.end(),[&](const cycle_editor::Graph::Edge& a,const cycle_editor::Graph::Edge& b){
+                    return center(s.doc,a.from).y<center(s.doc,b.from).y;
+                });
+                std::rotate(loop.begin(),first,loop.end());
+                plan.load(s.doc,graph,loop,0);
+                if(nodes.size()==1)editor.index=std::max(0,plan.focusNode(graph.roots.at(nodes[0])));
+            }else{
+                if(nodes.size()>12)throw std::runtime_error("请选择不超过 12 个独立结构。");
+                auto& ring=plan.rings[0];ring.cw=action==0;
+                plan.origin=s.view().center;
+                if(!nodes.empty()){
+                    plan.origin=Vec2();for(auto id:nodes)plan.origin=plan.origin+center(s.doc,id);
+                    plan.origin=plan.origin*(1./nodes.size());
+                    auto angle=[&](ObjectId id){auto v=center(s.doc,id)-plan.origin;double x=std::atan2(v.y,v.x)+1.570796326794897;return x<0?x+6.283185307179586:x;};
+                    std::sort(nodes.begin(),nodes.end(),[&](ObjectId a,ObjectId b){return angle(a)<angle(b);});
+                    ring.steps.resize(std::max(size_t(3),nodes.size()));
+                    for(size_t j=0;j<nodes.size();++j)ring.steps[j].core=cycle_editor::Item::capture(s.doc,nodes[j],true);
+                }
+            }
+            graphics::ShapeParams frame;
+            if(catalyticShape!=kInvalidObjectId&&catalyticEllipse(ObjectRef(ObjectKind::Arrow,catalyticShape),&frame)){
+                auto& ring=plan.rings[0];ring.fixed=true;ring.rx=length(frame.frame.axisU);ring.ry=length(frame.frame.axisV);
+                ring.rotation=std::atan2(frame.frame.axisU.y,frame.frame.axisU.x);
+                plan.origin=frame.frame.centre;plan.shape=catalyticShape;
+            }
+            if(!editor.show())return;
+            auto made=std::make_shared<std::vector<ObjectRef>>();
+            auto e=s.submit(Command("编辑机理循环",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,[plan,made](CommandContext& c){
+                try{
+                    made->clear();plan.clean(c.document);plan.layout(c.document,0,plan.origin,*made);
+                    return CommandResult::success();
+                }catch(const std::exception& e){return CommandResult::fail(ErrorCode::InvalidArgument,e.what());}
+            }),"编辑机理循环");
+            if(e.ok()){s.selected=*made;s.activateCommand("chooseSelectionTool_Marquee");}
+            status=e.ok()?"循环已应用。选择工具下双击中间体可继续编辑。":e.message;
+        }catch(const std::exception& e){status=e.what();}
     }else if(action==2||action==3){
         if(arrowsSelected.size()!=1||nodes.size()>1){status="请选择一根循环箭头，可同时选中一个独立试剂结构；只选箭头时会插入 R 占位基团。";invalidate();return;}
         auto edge=arrowsSelected[0];if(!s.doc.extensions(ObjectRef(ObjectKind::Arrow,edge)).findValue(key())){status="请选择由催化循环工具生成的箭头。";invalidate();return;}

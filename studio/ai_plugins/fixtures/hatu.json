@@ -1,0 +1,9 @@
+{
+  "matches": [{
+    "name": "HATU",
+    "cid": 6409673,
+    "source": "https://pubchem.ncbi.nlm.nih.gov/compound/6409673",
+    "smiles": "CN(C)C(=[N+](C)C)N1C2=C(N=CC=C2)[N+](=N1)[O-].F[P-](F)(F)(F)(F)F",
+    "iupac": "[dimethylamino-(3-oxidotriazolo[4,5-b]pyridin-3-ium-1-yl)methylidene]-dimethylazanium hexafluorophosphate"
+  }]
+}

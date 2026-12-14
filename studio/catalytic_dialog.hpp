@@ -25,7 +25,9 @@ struct CycleFields {
             MONITORINFO monitor={};monitor.cbSize=sizeof(monitor);GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&monitor);auto work=monitor.rcWork;double fit=std::min({double(GetDpiForWindow(h))/96.,double(work.right-work.left-40)/920.,double(work.bottom-work.top-40)/(d->cycle?650.:510.)});
             int width=int(920*fit),height=int((d->cycle?650:510)*fit);SetWindowPos(h,nullptr,work.left+(work.right-work.left-width)/2,work.top+(work.bottom-work.top-height)/2,width,height,SWP_NOZORDER);
             RECT cr;GetClientRect(h,&cr);d->scale=double(cr.right)/900.;d->font=CreateFontW(-d->px(14),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
-            auto add=[&](const wchar_t* c,const std::wstring& t,int id,int x,int y,int width,int height,DWORD style){auto v=CreateWindowExW(0,c,t.c_str(),WS_CHILD|WS_VISIBLE|style,d->px(x),d->px(y),d->px(width),d->px(height),h,(HMENU)(INT_PTR)id,0,0);SendMessageW(v,WM_SETFONT,(WPARAM)d->font,0);};
+            auto add=[&](const wchar_t* c,const std::wstring& t,int id,int x,int y,int width,int height,DWORD style){auto v=CreateWindowExW(0,c,t.c_str(),WS_CHILD|WS_VISIBLE|style,d->px(x),d->px(y),d->px(width),d->px(height),h,(HMENU)(INT_PTR)id,0,0);SendMessageW(v,WM_SETFONT,(WPARAM)d->font,0);
+                if(!lstrcmpiW(c,L"BUTTON"))studio_ui::styleNativeButton(v);
+                if(!lstrcmpiW(c,L"EDIT"))SendMessageW(v,EM_SETMARGINS,EC_LEFTMARGIN,MAKELPARAM(d->px(6),0));};
             for(size_t i=0;i<d->values.size();++i){add(L"STATIC",d->labels[i],0,20,30+int(i)*40,170,27,0);add(L"EDIT",W(d->values[i]),710+int(i),200,26+int(i)*40,200,28,WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL);}
             int y=d->cycle?170:35;const wchar_t* names[]={L"金属元素",L"氧化态",L"末端配体（英文逗号）"};std::string fields[]={d->metal.element,d->metal.oxidation,d->metal.ligands};for(int i=0;i<3;++i){add(L"STATIC",names[i],0,20,y+i*40,175,27,0);add(L"EDIT",W(fields[i]),730+i,200,y-4+i*40,200,28,WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL);}
             add(L"STATIC",L"价态数字格式",0,20,y+128,175,27,0);add(L"COMBOBOX",L"",740,200,y+124,200,180,CBS_DROPDOWNLIST|WS_TABSTOP|WS_VSCROLL);for(auto s:{L"罗马数字 II / III",L"阿拉伯数字 2 / 3"})SendDlgItemMessageW(h,740,CB_ADDSTRING,0,(LPARAM)s);SendDlgItemMessageW(h,740,CB_SETCURSEL,d->metal.numerals,0);
@@ -41,9 +43,20 @@ struct CycleFields {
             if(selected>=0&&best<studio::catalytic::extent(preview->source->doc,d->previewNodes[selected])+10){d->selectedNode=selected;d->metal=d->nodeMetals[selected];d->loadMetal();d->rebuild();InvalidateRect(h,nullptr,FALSE);}return TRUE;
         }
         if(m==WM_TIMER&&w==32){KillTimer(h,32);d->read();if(d->cycle&&d->selectedNode<int(d->nodeMetals.size())){d->nodeMetals[d->selectedNode]=d->metal;d->editedNodes.insert(d->selectedNode);}d->rebuild();InvalidateRect(h,nullptr,FALSE);return TRUE;}
-        if(m==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);Graphics g(dc);g.Clear(Color(255,247,249,248));g.SetSmoothingMode(SmoothingModeAntiAlias);auto rect=[&](int x,int y,int w,int height){return RectF(float(d->px(x)),float(d->px(y)),float(d->px(w)),float(d->px(height)));};
-            if(d->cycle){txt(g,"循环路径预览",rect(445,15,425,24),float(d->px(14)),ink,true);roundbox(g,rect(440,45,430,245),7,white);if(d->cyclePreview){d->cyclePreview->paint(g,rect(450,55,410,225));if(d->selectedNode<int(d->previewNodes.size())){auto p=d->cyclePreview->view.transform.toDevice(studio::catalytic::center(d->cyclePreview->source->doc,d->previewNodes[d->selectedNode]));Pen pen(Color(255,40,125,225),float(d->px(1)));g.DrawEllipse(&pen,float(d->px(450)+p.x-d->px(23)),float(d->px(55)+p.y-d->px(23)),float(d->px(46)),float(d->px(46)));}}txt(g,"单击配合物分别编辑 · 当前第 "+std::to_string(d->selectedNode+1)+" 个",rect(445,293,425,22),float(d->px(12)),muted);}
-            int y=d->cycle?325:20;txt(g,"配合物预览",rect(445,y,425,24),float(d->px(14)),ink,true);roundbox(g,rect(440,y+30,430,d->cycle?210:350),7,white);if(d->metalPreview)d->metalPreview->paint(g,rect(450,y+40,410,d->cycle?190:330));if(!d->issue.empty())txt(g,d->issue,rect(20,d->cycle?470:345,390,62),float(d->px(13)),Color(255,170,45,45));EndPaint(h,&ps);return TRUE;}
+        if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){
+            SetBkMode((HDC)w,TRANSPARENT);SetTextColor((HDC)w,studio_ui::nativeColor(studio_ui::dialogInk()));
+            return (INT_PTR)GetStockObject(WHITE_BRUSH);
+        }
+        if(m==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);Graphics g(dc);g.Clear(studio_ui::dialogPalette().frame);g.SetSmoothingMode(SmoothingModeAntiAlias);auto rect=[&](int x,int y,int w,int height){return RectF(float(d->px(x)),float(d->px(y)),float(d->px(w)),float(d->px(height)));};
+            auto section=[&](int top,int tall){
+                auto pane=rect(9,top,405,tall);
+                studio_ui::round(g,pane,float(d->px(9)),Color::White);
+                studio_ui::round(g,rect(10,top+14,3,26),float(d->px(1)),studio_ui::accent());
+            };
+            if(d->cycle)section(10,136);
+            section(d->cycle?155:16,302);
+            if(d->cycle){txt(g,"循环路径预览",rect(445,15,425,24),float(d->px(14)),studio_ui::dialogPalette().strong,true);roundbox(g,rect(440,45,430,245),7,white);if(d->cyclePreview){d->cyclePreview->paint(g,rect(450,55,410,225));if(d->selectedNode<int(d->previewNodes.size())){auto p=d->cyclePreview->view.transform.toDevice(studio::catalytic::center(d->cyclePreview->source->doc,d->previewNodes[d->selectedNode]));Pen pen(studio_ui::accent(),float(d->px(1.6)));g.DrawEllipse(&pen,float(d->px(450)+p.x-d->px(23)),float(d->px(55)+p.y-d->px(23)),float(d->px(46)),float(d->px(46)));}}txt(g,"单击配合物分别编辑 · 当前第 "+std::to_string(d->selectedNode+1)+" 个",rect(445,293,425,22),float(d->px(12)),muted);}
+            int y=d->cycle?325:20;txt(g,"配合物预览",rect(445,y,425,24),float(d->px(14)),studio_ui::dialogPalette().strong,true);roundbox(g,rect(440,y+30,430,d->cycle?210:350),7,white);if(d->metalPreview)d->metalPreview->paint(g,rect(450,y+40,410,d->cycle?190:330));if(!d->issue.empty())txt(g,d->issue,rect(20,d->cycle?470:345,390,62),float(d->px(13)),Color(255,170,45,45));EndPaint(h,&ps);return TRUE;}
         if(m==WM_DESTROY){KillTimer(h,32);if(d->font)DeleteObject(d->font);return TRUE;}return FALSE;
     }
     bool show(HWND owner){struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER;t.t.cx=390;t.t.cy=cycle?310:245;return DialogBoxIndirectParamW(GetModuleHandleW(0),&t.t,owner,proc,(LPARAM)this)==1;}

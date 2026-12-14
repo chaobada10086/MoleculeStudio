@@ -257,6 +257,169 @@ void App::currentFixesCheck(const std::string& dir){
         std::ofstream(dir+"/fill-passed.txt")<<"passed";
         s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
     }
+    if(GetFileAttributesW(W(dir+"/flow-check").c_str())!=INVALID_FILE_ATTRIBUTES){
+        auto check=[](bool b,std::string t){if(!b)throw std::runtime_error(t);};
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();
+        for(int n:{1,7,12}){
+            auto before=s.doc.digest();
+            branchFlow(n);
+            branch_flow::Model made;
+            check(selectedFlow(made)&&int(made.tips.size())==n,"grouped branch count "+status);
+            auto id=made.tips.back().id;auto saved=s.doc.digest();
+            check(branch_flow::tag(s.doc,id).size()>1,"branch tag");
+            arrows::ArrowParams p;bool valid=false;
+            check(arrows::readArrow(s.doc,id,&p,&valid).ok()&&valid&&arcContextTarget((p.begin+p.end)*.5)==id,"arrow context");
+            branchFlow(1,id);
+            branch_flow::Model added;
+            check(s.doc.digest()!=saved&&selectedFlow(added)&&added.tips.size()==size_t(n+1),"append "+status);
+            auto after=s.doc.digest();
+            branchFlow(-1,id);
+            branch_flow::Model fewer;
+            check(selectedFlow(fewer)&&fewer.tips.size()==size_t(n)&&!s.doc.arrows().alive(id),"remove specific tip "+status);
+            check(s.undo().ok()&&s.doc.digest()==after,"undo removal");
+            check(s.undo().ok()&&s.doc.digest()==saved,"undo append");
+            check(s.undo().ok()&&s.doc.digest()==before,"undo flow");
+        }
+        showFlowPicker();
+        auto picker=FindWindowW(L"MoleculeStudioBranchPicker",nullptr);
+        check(picker&&IsWindowVisible(picker),"picker visible");
+        auto cell=MAKELPARAM(int((12+26*6+8)*scale),int(48*scale));
+        SendMessageW(picker,WM_MOUSEMOVE,0,cell);
+        SendMessageW(picker,WM_LBUTTONUP,0,cell);
+        branch_flow::Model flow;
+        check(selectedFlow(flow)&&flow.tips.size()==7,"picker inserts seven");
+        auto id=flow.tips.back().id;
+        check(s.pick((flow.tips.back().p.begin+flow.tips.back().p.end)*.5)==s.selected.front(),"whole group pick");
+        s.fit();
+        auto dragHandle=[&](Vec2 pt,Vec2 delta,bool single){
+            auto pixel=s.view().toDevice(pt);
+            check(beginFlowDrag(pixel),"drag start");
+            updateFlowDrag(pixel+delta,single,true);
+            flow=branch_flow::Model();
+            check(selectedFlow(flow),"selection after drag");
+        };
+        auto original=flow.tips.front().p;
+        dragHandle(original.end,Vec2(0,38),false);
+        check(flow.tips.front().p.end.y>original.end.y&&std::abs(flow.tips.back().p.end.y-flow.tips.front().p.end.y)<1e-5,"all lengths");
+        dragHandle(flow.tips.front().p.end,Vec2(0,20),true);
+        check(flow.tips.front().p.end.y>flow.tips.back().p.end.y,"independent length");
+        auto span=length(flow.step);
+        dragHandle(flow.bar.p.end,Vec2(45,0),false);
+        check(length(flow.step)>span,"horizontal spacing");
+        auto startY=flow.stem.p.begin.y;
+        dragHandle(flow.stem.p.begin,Vec2(0,-25),false);
+        check(flow.stem.p.begin.y<startY,"stem length");
+        std::string flowXml;
+        check(studioio::exportXml(s.doc,&flowXml).ok()&&persistence::writeFileAtomic(dir+"/flow.cdxml",flowXml).ok(),"export flow");
+        Session reopened;auto openStatus=reopened.open(dir+"/flow.cdxml");
+        check(openStatus.ok(),"open flow "+openStatus.message);
+        bool editable=false;
+        for(auto& rec:reopened.doc.arrows().records())if(rec.isAlive()){
+            branch_flow::Model saved;
+            if(saved.read(reopened.doc,rec.id)&&saved.tips.size()==7&&saved.owner!=kInvalidObjectId)editable=true;
+        }
+        check(editable,"CDXML editable flow");
+        check(recovery::snapshot(s,W(dir+"/flow.molstudio")),"draft");
+        Session restored;check(restored.open(dir+"/flow.molstudio").ok()&&!branch_flow::tag(restored.doc,id).empty(),"native flow reload");
+        const std::string xml=R"(<CDXML><page id="1"><t id="2" p="50 50" LineHeight="1"><s size="12">First&#13;</s><s size="14" face="1">Second&#10;Third</s></t><t id="3" p="50 150" LineHeight="2" LineStarts="0 4"><s size="12">TestLine</s></t></page></CDXML>)";
+        std::string binary,reason;
+        check(cdxbinary::fromXml(xml,binary,reason),"CDX encode "+reason);
+        for(bool cdx:{false,true}){
+            auto file=dir+(cdx?"/multi.cdx":"/multi.cdxml");
+            check(persistence::writeFileAtomic(file,cdx?binary:xml).ok(),"write");
+            Session captions;auto e=captions.open(file);check(e.ok(),"caption open "+e.message);
+            int rows=0;
+            for(auto& t:captions.doc.texts().records())if(t.isAlive()){
+                auto value=captions.doc.plainText(t.id);
+                check(value=="First\nSecond\nThird"||value=="Test\nLine","line breaks "+value);
+                Box box;
+                for(auto& p:captions.scene.primitives())if(p.source==ObjectRef(ObjectKind::Text,t.id)&&!p.bounds.empty()){box.add(p.bounds.min);box.add(p.bounds.max);}
+                check(box.height()>(value=="Test\nLine"?14:25),"overlap "+std::to_string(box.height()));
+                ++rows;
+            }
+            check(rows==2,"caption count");
+        }
+        Session cross;
+        studioio::Page page;page.x=-100;page.y=-100;page.width=100;page.height=200;page.across=2;
+        page.store(cross.doc);
+        ObjectId carbon,tip,bond;
+        cross.doc.addAtom(Vec2(-4,-2),6,&carbon);cross.doc.addAtom(Vec2(20,10),6,&tip);
+        cross.doc.addBond(carbon,tip,&bond);cross.doc.setBondOrder(bond,BondOrder::Double);
+        cross.refresh();
+        auto overlay=cross.overlay(false);
+        int segments=0;
+        for(auto& p:overlay.scene().primitives())if(p.points.size()==2&&p.points[0].x==0&&p.points[1].x==0){
+            ++segments;check(p.points[1].y<0||p.points[0].y>0,"page line covers bond");
+        }
+        check(segments>=2,"split page guide");
+        s.dirty=true;
+        recoveryTick();lastEditAt=GetTickCount64()-2000;recoveryTick();
+        check(recoveryJob.valid(),"background snapshot started");
+        recoveryJob.wait();recoveryTick();
+        check(draftWritten&&savedRecoverySerial==s.serial,"background snapshot completed");
+        auto path=draft.path;clearDraft();
+        check(GetFileAttributesW(path.c_str())==INVALID_FILE_ATTRIBUTES,"draft cleanup");
+        std::ofstream(dir+"/flow-ok.txt")<<"passed";
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
+    if(GetFileAttributesW(W(dir+"/repeat-layout-check").c_str())!=INVALID_FILE_ATTRIBUTES){
+        auto require=[](bool ok,const std::string& msg){if(!ok)throw std::runtime_error(msg);};
+        s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());
+        auto& doc=s.doc;doc.setDefaultBondLength(24);
+        std::vector<ObjectId> chain;
+        for(int i=0;i<12;++i){
+            ObjectId id,edge;doc.addAtom(Vec2(80+i*20.78460969,180+(i%2)*12),6,&id);
+            if(i){
+                doc.addBond(chain.back(),id,&edge);
+                if(i==3||i==9)doc.setBondOrder(edge,BondOrder::Double);
+            }
+            chain.push_back(id);
+        }
+        auto keep=repeat_chain::collapse(doc,{chain[2],chain[3]});
+        auto expandId=repeat_chain::collapse(doc,{chain[7],chain[8],chain[9],chain[10]});
+        auto labels=doc.groups().alive(keep)->members;
+        auto number=labels.back().id;
+        doc.setTextPlain(number,"10");
+        doc.setTextPlain(doc.groups().alive(expandId)->members.back().id,"2");
+        doc.setAtomPosition(chain[11],doc.atoms().alive(chain[10])->position+Vec2(48,-24));
+        s.refresh();s.selected={{ObjectKind::Group,expandId}};
+        auto frame=selectionHandlePoints();
+        require(frame.size()>=8,"repeat selection frame");
+        auto hit=[&](Vec2 p){return repeatContextAt(p,s.pick(p));};
+        ObjectRef expected(ObjectKind::Group,expandId);
+        for(double x:{.02,.5,.98})for(double y:{.02,.5,.98}){
+            Vec2 p(frame[0].x+(frame[7].x-frame[0].x)*x,frame[0].y+(frame[7].y-frame[0].y)*y);
+            require(hit(p)==expected,"repeat frame context");
+        }
+        s.selected.clear();
+        require(hit((frame[0]+frame[7])*.5)==expected,"unselected repeat interior");
+        require(hit(doc.atoms().alive(chain[8])->position)==expected,"repeat atom context");
+        require(hit((doc.atoms().alive(chain[8])->position+doc.atoms().alive(chain[9])->position)*.5)==expected,"repeat bond context");
+        require(hit(doc.atoms().alive(chain[2])->position)==ObjectRef(ObjectKind::Group,keep),"other repeat");
+        require(!hit(Vec2(-500,-500)).valid(),"outside repeat frame");
+        s.selected={expected};
+        auto before=doc.digest();
+        collapseRepeat();
+        require(!doc.groups().alive(expandId)&&doc.groups().alive(keep)&&doc.stats().aliveAtoms==16,"expand one of two units: "+status);
+        auto checkBonds=[&](){
+            for(auto& b:doc.bonds().records())if(b.isAlive()){
+                double span=length(doc.atoms().alive(b.beginAtom)->position-doc.atoms().alive(b.endAtom)->position);
+                require(std::abs(span-24)<1.0,"irregular expanded bond: "+std::to_string(span)+" "+status);
+            }
+        };
+        checkBonds();
+        require(s.undo().ok()&&doc.digest()==before,"one undo restores both repeats");
+        s.selected={{ObjectKind::Group,expandId}};collapseRepeat();
+        for(auto ref:labels)if(ref.kind==ObjectKind::Text)doc.setTextPosition(ref.id,Vec2(500,760));
+        s.selected.clear();s.refresh();
+        execute(Button("ctxClean","整理结构","","@clean"));
+        require(doc.groups().alive(keep)&&doc.plainText(number)=="10","retain folded count");
+        for(auto ref:labels)if(ref.kind==ObjectKind::Text)
+            require(length(doc.texts().alive(ref.id)->position-doc.atoms().alive(chain[2])->position)<65,"manual cleanup leaves a stranded caption: "+status);
+        require(s.save(dir+"/repeat-clean.cdxml",true).ok(),"save cleaned repeat");
+        std::ofstream(dir+"/repeat-layout-ok.txt")<<"passed";
+        s.dirty=false;PostMessageW(h,WM_CLOSE,0,0);return;
+    }
     if(GetFileAttributesW(W(dir+"/skin-check").c_str())!=INVALID_FILE_ATTRIBUTES){
         auto require=[](bool valid,const char* message){if(!valid)throw std::runtime_error(message);};
         chooseArrowPreset(58);
@@ -284,27 +447,35 @@ void App::currentFixesCheck(const std::string& dir){
         auto& sw=settingsWindow;
         sw.skinPath=W(dir+"/skin.ini");
         sw.skinDraft=studio_ui::SkinSettings();
-        const int preset=StudioSettingsWindow::kSkinPreset, hex=StudioSettingsWindow::kSkinHex;
-        for(int pass=0;pass<2;++pass){
-            for(int id:{preset,hex,int(StudioSettingsWindow::kSkinChoose),int(StudioSettingsWindow::kSkinReset)})
-                require(sw.font&&(HFONT)SendDlgItemMessageW(sw.hwnd,id,WM_GETFONT,0,0)==sw.font,"skin controls use the settings DPI font");
-            if(pass==0)sw.updateFont();
+        sw.syncSkin();
+        for(int id:{StudioSettingsWindow::kThemeChoose,StudioSettingsWindow::kSkinChoose}){
+            auto field=GetDlgItem(sw.hwnd,id);
+            require(IsWindowVisible(field)&&sw.font&&(HFONT)SendMessageW(field,WM_GETFONT,0,0)==sw.font,"visible skin color button");
         }
-        SendDlgItemMessageW(sw.hwnd,preset,CB_SETCURSEL,0,0);
-        sw.showSkinColor();
-        require(IsWindowVisible(GetDlgItem(sw.hwnd,hex))&&SendDlgItemMessageW(sw.hwnd,preset,CB_GETCOUNT,0,0)==5,"skin page displays five editable presets");
-        auto select=[&](int index){
-            SendDlgItemMessageW(sw.hwnd,preset,CB_SETCURSEL,index,0);
-            SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(preset,CBN_SELCHANGE),(LPARAM)GetDlgItem(sw.hwnd,preset));
+        auto select=[&](int index){sw.skinDraft.selected=index;sw.changedSkin();};
+        SendMessageW(sw.hwnd,WM_VSCROLL,SB_BOTTOM,0);
+        RedrawWindow(sw.hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
+        auto clickStyle=[&](int tile){
+            RECT cell=sw.styleChoices[tile];
+            require(!IsRectEmpty(&cell),"skin tile laid out");
+            SendMessageW(sw.hwnd,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM((cell.left+cell.right)/2,(cell.top+cell.bottom)/2));
         };
-        sw.set(hex,L"#XYZ");
-        sw.skinDirty=true;
-        require(!sw.save(),"invalid HEX is rejected");
-        sw.set(hex,L"#395A99");
+        select(2);clickStyle(5);
+        require(sw.skinDraft.selected==9,"last style tile");
+        clickStyle(0);
+        require(sw.skinDraft.selected==2,"classic tile restores chosen color");
+        select(0);
+        SendMessageW(sw.hwnd,WM_VSCROLL,SB_TOP,0);
+        require(sw.scrollY==0,"skin scroll back to top");
+        sw.skinDraft.colors[0]=RGB(57,90,153);
+        sw.skinDraft.themes[0]=RGB(230,240,211);
         select(1);
-        sw.set(hex,L"#226B54");
+        sw.skinDraft.colors[1]=RGB(34,107,84);
+        sw.skinDraft.themes[1]=RGB(242,221,216);
+        sw.changedSkin();
         require(sw.save(),"save custom colors");
         auto reloaded=studio_ui::SkinSettings::load(sw.skinPath);
+        require(reloaded.themes==sw.skinDraft.themes&&studio_ui::nativeColor(studio_ui::skinColors().frame)==RGB(242,221,216),"independent theme colors persist");
         require(reloaded.selected==1&&reloaded.colors[0]==RGB(57,90,153)&&reloaded.colors[1]==RGB(34,107,84),"two preset overrides persist independently");
         require(teal.GetValue()==studio_ui::SkinColors(RGB(34,107,84)).accent.GetValue(),"saved accent reaches the main window");
         screenshot(dir+"/graphics-green.png");
@@ -312,8 +483,27 @@ void App::currentFixesCheck(const std::string& dir){
         SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(StudioSettingsWindow::kSkinReset,BN_CLICKED),0);
         require(sw.save(),"reset current preset");
         reloaded=studio_ui::SkinSettings::load(sw.skinPath);
-        require(reloaded.selected==0&&reloaded.colors[0]==studio_ui::skinPresets()[0].color&&reloaded.colors[1]==RGB(34,107,84),"reset affects only the current preset");
+        require(reloaded.themes[0]==CLR_INVALID&&reloaded.themes[1]==RGB(242,221,216)&&reloaded.selected==0&&reloaded.colors[0]==studio_ui::skinPresets()[0].color&&reloaded.colors[1]==RGB(34,107,84),"reset affects only the current preset");
         screenshot(dir+"/graphics-blue.png");
+        SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(StudioSettingsWindow::kSkinDefaults,BN_CLICKED),0);
+        require(sw.skinDraft.themes==studio_ui::SkinSettings().themes&&sw.skinDraft.colors==studio_ui::SkinSettings().colors&&sw.skinDirty,"reset all colors as a draft");
+        require(studio_ui::SkinSettings::load(sw.skinPath).colors[1]==RGB(34,107,84),"defaults wait for save");
+        require(sw.save()&&studio_ui::SkinSettings::load(sw.skinPath).colors==studio_ui::SkinSettings().colors,"default palette persisted");
+        if(GetFileAttributesW(W(dir+"/cad-check").c_str())!=INVALID_FILE_ATTRIBUTES){
+            auto original=studio_ui::currentSkin(),dark=original;
+            dark.selected=5;studio_ui::applySkin(dark);
+            sw.skinDraft=dark;sw.syncSkin();
+            ShowWindow(sw.hwnd,SW_SHOWNOACTIVATE);
+            auto capture=[&](const char* name){RedrawWindow(sw.hwnd,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);RECT r;GetWindowRect(sw.hwnd,&r);HDC dc=GetDC(sw.hwnd),mem=CreateCompatibleDC(dc);auto bmp=CreateCompatibleBitmap(dc,r.right-r.left,r.bottom-r.top);auto old=SelectObject(mem,bmp);PrintWindow(sw.hwnd,mem,2);SelectObject(mem,old);Bitmap image(bmp,nullptr);UINT n=0,bytes=0;GetImageEncodersSize(&n,&bytes);std::vector<BYTE> data(bytes);auto codecs=(ImageCodecInfo*)data.data();GetImageEncoders(n,bytes,codecs);for(UINT i=0;i<n;++i)if(wcscmp(codecs[i].MimeType,L"image/png")==0)image.Save(W(dir+"/"+name+".png").c_str(),&codecs[i].Clsid,0);DeleteObject(bmp);DeleteDC(mem);ReleaseDC(sw.hwnd,dc);};
+            for(int page:{0,1,2,3,4,5,7,8,9,10,11}){
+                sw.select(page);
+                if(page==9)capture("skin-colors");
+                capture(("cad-"+std::to_string(page)).c_str());
+            }
+            sw.select(5);
+            require(ListView_GetBkColor(GetDlgItem(sw.hwnd,961))==studio_ui::nativeColor(studio_ui::dialogPalette().panel),"CAD completion list color");
+            studio_ui::applySkin(original);
+        }
         std::ofstream(dir+"/skin-checks.json")<<"{\"arrow_preview\":true,\"compact_arrow_preview\":true,\"skin_overrides\":true,\"skin_reset\":true}";
         s.dirty=false;
         PostMessageW(h,WM_CLOSE,0,0);

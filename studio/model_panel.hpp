@@ -38,7 +38,7 @@ struct ModelPanel {
     }
     COLORREF modelColor(int z)const{
         auto custom=atomColors.find(z);if(custom!=atomColors.end())return custom->second;
-        switch(z){case 1:return RGB(255,255,255);case 6:return RGB(110,110,115);case 7:return RGB(38,55,255);case 8:return RGB(255,24,24);case 9:case 17:return RGB(45,212,46);case 16:return RGB(255,210,20);default:if(!elementpalette::settings().colors.count(z)){auto v=elementpalette::info(z).rgb;return RGB(v>>16,v>>8,v);}auto c=elementpalette::rgba(elementpalette::settings().color(z));return RGB(c.GetRed(),c.GetGreen(),c.GetBlue());}
+        switch(z){case 1:return RGB(244,247,251);case 6:return RGB(79,91,110);case 7:return RGB(62,105,218);case 8:return RGB(222,64,68);case 9:case 17:return RGB(52,166,96);case 16:return RGB(232,176,38);default:if(!elementpalette::settings().colors.count(z)){auto v=elementpalette::info(z).rgb;return RGB(v>>16,v>>8,v);}auto c=elementpalette::rgba(elementpalette::settings().color(z));return RGB(c.GetRed(),c.GetGreen(),c.GetBlue());}
     }
     std::map<ObjectId,Vec2> offsets;std::map<ObjectId,double> depth;
     modelray::Draft draft;
@@ -168,15 +168,17 @@ struct ModelPanel {
     }
     struct Preset{const wchar_t* name;float radius,bond;COLORREF bg;};
     static const Preset* presets(){
-        static const Preset list[]={{L"经典球棍",.25f,.12f,0xffffff},{L"空间填充",.83f,0,0xffffff},
-        {L"细线",.055f,.04f,0xffffff},{L"棒状",.16f,.29f,0xffffff},
-        {L"白底球棍",.23f,.09f,0xffffff},{L"紧密填充",.76f,0,0xffffff},
-        {L"细棒大球",.38f,.055f,0xffffff},{L"粗棒",.22f,.28f,0xffffff},
-        {L"线框",.09f,.045f,0xffffff},{L"柔光球棍",.31f,.11f,0xffffff},
-        {L"柔光球棍",.24f,.11f,0xffffff},{L"精细骨架",.115f,.155f,0xffffff},
-        {L"轮廓插画",.285f,.105f,0xffffff},{L"空间填充",.96f,0,0xffffff},
-        {L"深碳细键",.215f,.060f,0xffffff},{L"浅碳灰键",.195f,.098f,0xffffff},
-        {L"多重键",.218f,.073f,0xffffff},{L"灰阶球棍",.23f,.081f,0xffffff}};return list;
+        static const Preset list[]={
+            {L"经典球棍",.273f,.105f,0xffffff},{L"空间填充",.79f,0,0xffffff},
+            {L"细线",.060f,.048f,0xffffff},{L"棒状",.152f,.228f,0xffffff},
+            {L"白底球棍",.207f,.080f,0xffffff},{L"紧密填充",.91f,0,0xffffff},
+            {L"细棒大球",.346f,.065f,0xffffff},{L"粗棒",.205f,.31f,0xffffff},
+            {L"线框",.085f,.059f,0xffffff},{L"柔光球棍",.296f,.134f,0xffffff},
+            {L"柔光细键",.248f,.088f,0xffffff},{L"精细骨架",.128f,.148f,0xffffff},
+            {L"轮廓插画",.268f,.117f,0xffffff},{L"范德华表面",.94f,0,0xffffff},
+            {L"深碳细键",.229f,.066f,0xffffff},{L"浅碳灰键",.212f,.086f,0xffffff},
+            {L"多重键",.241f,.076f,0xffffff},{L"灰阶球棍",.254f,.094f,0xffffff}};
+        return list;
     }
     void syncScene(){
         RECT rect={};GetClientRect(hwnd,&rect);fast=false;

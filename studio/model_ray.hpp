@@ -22,24 +22,24 @@ inline Frame render(const Scene& s){
     static std::mutex lock;std::lock_guard<std::mutex> guard(lock);
     static const int initialized=rt_initialize(nullptr,nullptr);(void)initialized;
     static const Material materials[]={
-        {0, 0.65, 0, 1, 0.5, 40, 0, 0}, // Opaque
-        {0, 0.65, 0, 1, 1, 436.516, 0, 0}, // Glossy
-        {0, 0.56, 0, 1, 0.28, 117.49, 0, 0}, // HardPlastic
-        {0, 0.62, 0, 1, 0, 38.9045, 0, 0}, // Diffuse
-        {0.08, 0.39, 0, 1, 0.34, 2.81838, 0, 0}, // BrushedMetal
-        {0, 0.26, 0, 1, 0.55, 3.71535, 0, 0}, // MetallicPastel
-        {0.25, 0, 0, 1, 0.38, 9.12011, 0, 0}, // Steel
-        {0, 0.5, 0, 0.15, 0.65, 38.9045, 0, 0}, // Glass1
-        {0.52, 0.76, 0, 0.68, 0.22, 58.8844, 0, 0}, // Glass2
-        {0, 0.65, 0, 0.3, 0.5, 40, 0, 0}, // Transparent
-        {0, 0.7, 0, 0.8, 0.6, 7.94328, 0, 0}, // Translucent
-        {0, 0.66, 0, 1, 0, 177.828, 0.62, 0.94}, // Edgy
-        {0, 0.66, 0, 1, 0.96, 177.828, 0.76, 0.94}, // EdgyShiny
-        {0.52, 1, 0, 1, 0, 1, 4, 0.9}, // Goodsell
-        {0, 0.85, 0, 1, 0.2, 38.9045, 0, 0}, // AOShiny
-        {0, 0.85, 0, 1, 0, 38.9045, 0, 0}, // AOChalky
-        {0.04, 0.46, 0.20, 1, 0.48, 75, 0, 0}, // RTChrome
-        {0.31,0.43,0,1,0.20,72,0.35,0.96}, // Satin
+        {.23,.63,0,1,.23,32,0,0}, // Opaque
+        {.16,.68,0,1,.56,118,0,0}, // Glossy
+        {.2,.64,0,1,.34,75,0,0}, // HardPlastic
+        {.27,.65,0,1,.035,22,0,0}, // Diffuse
+        {.19,.48,.04,1,.36,14,0,0}, // BrushedMetal
+        {.22,.47,0,1,.37,9,0,0}, // MetallicPastel
+        {.21,.34,.09,1,.48,28,0,0}, // Steel
+        {.09,.44,0,.23,.53,94,0,0}, // Glass1
+        {.23,.53,0,.72,.17,26,0,0}, // Glass2
+        {.13,.56,0,.39,.29,54,0,0}, // Transparent
+        {.2,.62,0,.84,.31,18,0,0}, // Translucent
+        {.19,.63,0,1,.045,45,.53,.95}, // Edgy
+        {.16,.64,0,1,.45,89,.56,.96}, // EdgyShiny
+        {.42,.62,0,1,0,1,1.7,.94}, // Goodsell
+        {.18,.72,0,1,.24,47,0,0}, // AOShiny
+        {.25,.7,0,1,.045,21,0,0}, // AOChalky
+        {.16,.44,.16,1,.49,88,0,0}, // RTChrome
+        {.27,.54,0,1,.16,42,.23,.97}, // Satin
     };
     auto m=materials[s.material];auto sc=rt_newscene();
     rt_resolution(sc,s.w,s.h);rt_set_numthreads(sc,std::min(12u,std::max(1u,std::thread::hardware_concurrency())));
@@ -48,8 +48,9 @@ inline Frame render(const Scene& s){
     rt_camera_raydepth(sc,50);rt_aa_maxsamples(sc,s.samples);rt_trans_mode(sc,RT_TRANS_VMD);
     rt_shadermode(sc,s.shadow||s.ao?RT_SHADER_FULL:RT_SHADER_MEDIUM);rt_background(sc,rgb(s.bg));
     apitexture lamp={};lamp.col={1,1,1};lamp.opacity=1;
-    rt_directional_light(sc,rt_texture(sc,&lamp),{s.right?-1.f:1.f,-1,2});
-    rt_directional_light(sc,rt_texture(sc,&lamp),{-1,-2,.5f});
+    rt_directional_light(sc,rt_texture(sc,&lamp),{s.right?-1.25f:1.25f,-1.65f,2.45f});
+    lamp.col={.37f,.405f,.47f};
+    rt_directional_light(sc,rt_texture(sc,&lamp),{s.right?1.8f:-1.8f,-.35f,1.35f});
     if(s.ao){rt_rescale_lights(sc,.7f);rt_ambient_occlusion(sc,12,{.8f,.8f,.8f});}
     std::map<COLORREF,void*> textures;
     for(const auto& p:s.objects){
@@ -96,7 +97,7 @@ struct Draft {
                 int idx=y*width+x;if(z>=depth[idx])continue;
                 depth[idx]=z;
                 float light=(.85f*front-.4f*dy+(scene.right?.34f:-.34f)*dx)/r;
-                pixels[idx]=ink(item.color,.28f+.72f*std::max(0.f,std::min(1.f,light)));
+                pixels[idx]=ink(item.color,.31f+.69f*std::max(0.f,std::min(1.f,light)));
             }
         }
     }

@@ -19,6 +19,56 @@ void App::clipboardCheck(const std::string& dir){
     } backup(canvas);
     auto put=[&](UINT format,const void* data,size_t bytes){require(clipboard_image::openClipboard(canvas),"open test clipboard");EmptyClipboard();auto result=studioio::put(format,data,bytes);CloseClipboard();require(result.ok(),"publish test image");};
     auto reset=[&](){s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();};
+    if(std::getenv("MOLECULE_STUDIO_CONVERSION_CLIPBOARD_CHECK")){
+        reset();
+        ObjectId a,b,oxygen,bond;
+        s.doc.addAtom(Vec2(0,0),6,&a);
+        s.doc.addAtom(Vec2(26,15),6,&b);
+        s.doc.addAtom(Vec2(52,0),8,&oxygen);
+        s.doc.addBond(a,b,&bond);
+        s.doc.addBond(b,oxygen,&bond);
+        s.refresh();
+        auto structure=s.all();
+        auto check=[&](const char* command,const wchar_t* expected){
+            s.selected=structure;
+            if(copyNotice)ShowWindow(copyNotice,SW_HIDE);
+            require(chemistryAction(command,0),"dispatch conversion");
+            require(clipboard_image::openClipboard(canvas),"read conversion result");
+            auto handle=GetClipboardData(CF_UNICODETEXT);
+            auto data=handle?static_cast<const wchar_t*>(GlobalLock(handle)):nullptr;
+            std::wstring copied=data?data:L"";
+            if(data)GlobalUnlock(handle);
+            CloseClipboard();
+            require(copied==expected,command);
+            require(IsWindowVisible(copyNotice),"conversion copy notice");
+        };
+        check("structureToCas",L"64-17-5");
+        check("structureToName",L"ethanol");
+        check("copyInChI",L"InChI=1S/C2H6O/c1-2-3/h3H,2H2,1H3");
+        reset();
+        ObjectId label;
+        s.doc.addText(Vec2(70,70),10,"HATU",&label);
+        s.refresh();
+        structure={ObjectRef(ObjectKind::Text,label)};
+        require(canvasCompound(s.doc,structure.front())!=nullptr,"HATU catalog label");
+        HMENU menu=CreatePopupMenu();
+        appendSelectionContextMenu(menu,false,true,false,false,true,true);
+        for(UINT id:{6u,185u,188u,202u,203u})
+            require(GetMenuState(menu,id,MF_BYCOMMAND)!=UINT(-1),"catalog context command");
+        require(GetMenuState(menu,4,MF_BYCOMMAND)==UINT(-1),"no cleanup on text");
+        DestroyMenu(menu);
+        check("structureToCas",L"148893-10-1");
+        check("copySMILES",L"CN(C)C(n1n[n+]([O-])c2ncccc21)=[N+](C)C.F[P-](F)(F)(F)(F)F");
+        check("copyInChIKey",L"FKBFHOSFPRWJNV-UHFFFAOYSA-N");
+        check("copyInChI",L"InChI=1S/C10H15N6O.F6P/c1-13(2)10(14(3)4)15-8-6-5-7-11-9(8)16(17)12-15;1-7(2,3,4,5)6/h5-7H,1-4H3;/q+1;-1");
+        check("structureToName",L"[dimethylamino-(3-oxidotriazolo[4,5-b]pyridin-3-ium-1-yl)methylidene]-dimethylazanium hexafluorophosphate");
+        require(s.all().size()==1&&s.doc.plainText(label)=="HATU","preserve abbreviation");
+        s.doc.setTextPlain(label,"HATU note");
+        require(!canvasCompound(s.doc,structure.front()),"ignore arbitrary prose");
+        std::ofstream(dir+"/conversion-clipboard.txt")<<"passed";
+        PostQuitMessage(0);
+        return;
+    }
     shortcuts.reset();require(shortcuts.match('Y',kModControl,0)->command=="@redo","Ctrl+Y binding");require(shortcuts.match('Z',kModControl|kModShift,0)->command=="@redo","Ctrl+Shift+Z binding");
     auto pasteCheck=[&](const char* message){reset();auto before=s.doc.digest();require(shortcut('V',kModControl),"Ctrl+V dispatch");require(s.all().size()==1&&s.selected.size()==1&&s.selected[0].kind==ObjectKind::Path,message);auto after=s.doc.digest();require(shortcut('Z',kModControl)&&s.doc.digest()==before,"undo image paste");require(shortcut('Y',kModControl)&&s.doc.digest()==after,"Ctrl+Y restores image");};
     // A ChemDraw CDX text object may carry an ANSI fallback and Unicode

@@ -308,14 +308,26 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
             label == "R" + std::to_string(a.semantics.isotope);
         if(a.semantics.isotope&&!hydrogenAlias&&!numberedRGroup&&!(label[0]>='0'&&label[0]<='9')){TextRun r;r.utf8=std::to_string(a.semantics.isotope);r.size=size;r.fontName=opt.defaultFont;r.flags=kSuperscript;text::RichLayout isotope;text::layoutRichText({r},Vec2(),opt,&glyphs,&isotope);isotopeWidth=isotope.metrics.width;runs.insert(runs.begin(),r);}
         if(runs.size()!=measuredRuns)text::layoutRichText(runs,Vec2(),opt,&glyphs,&measured);
-        Vec2 shift,oldShift;
+        Vec2 shift,oldShift,carbonylNormal;
         auto bond=terminal.find(a.id);
         if(bond!=terminal.end()){
             const auto& b=*bond->second;Vec2 start=doc.atoms().get(b.beginAtom)->position,end=doc.atoms().get(b.endAtom)->position;
             Vec2 v=end-start;double len=length(v);
             auto data=rings.build(b);
-            if(len>1e-6&&data.shapes.size()==2){Vec2 n(-v.y/len,v.x/len);double offset=0;
-                for(auto& shape:data.shapes)if(!shape.points.empty())offset+=dot(shape.points.front()-start,n)*.5;
+            // A miter adds a filled polygon at the carbon junction. Only
+            // the two stroke centerlines define the terminal label axis.
+            Vec2 strokes[2];int count=0;
+            for(const auto& shape:data.shapes){
+                if(shape.kind!=bonds::BondShapeKind::Stroke||shape.points.size()!=2)continue;
+                if(count<2)strokes[count]=shape.points.front();
+                ++count;
+            }
+            if(len>1e-6&&count==2){
+                Vec2 n(-v.y/len,v.x/len);
+                double offset=dot((strokes[0]+strokes[1])*.5-start,n);
+                auto other=doc.atoms().alive(b.beginAtom==a.id?b.endAtom:b.beginAtom);
+                if(a.element==8&&label=="O"&&other&&other->element==6&&std::abs(offset)>1e-6)
+                    carbonylNormal=n;
                 shift=n*offset;
                 Vec2 sa,se;if(sourcePosition(doc,b.beginAtom,&sa)&&sourcePosition(doc,b.endAtom,&se)){
                     auto original=se-sa;double l=length(original);if(l>1e-6)oldShift=Vec2(-original.y/l,original.x/l)*(offset*l/len);
@@ -492,6 +504,18 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
                     Box bounds;bool any=false;for(const auto& glyph:gs)for(const auto& contour:glyph.contours)for(auto point:contour){point=point+placed.layout.anchor;if(any)bounds.add(point);else{bounds=Box(point,point);any=true;}}
                     if(any){placed.box=bounds;placed.layout.metrics.inkBox=bounds;}
                 }
+            }
+        }
+        // Imported O labels may still be centered on the outer stroke.
+        // Preserve the axial gap and any deliberate large manual displacement.
+        if(lengthSq(carbonylNormal)>.5&&placed.layout.glyphs.size()==1&&!placed.box.empty()){
+            double lateral=dot((placed.box.min+placed.box.max)*.5-a.position,carbonylNormal);
+            if(!native||std::abs(lateral)<=length(shift)+size*.1){
+                Vec2 correction=shift-carbonylNormal*lateral;
+                placed.layout.anchor=placed.layout.anchor+correction;
+                placed.box.min=placed.box.min+correction;placed.box.max=placed.box.max+correction;
+                placed.layout.metrics.inkBox.min=placed.layout.metrics.inkBox.min+correction;
+                placed.layout.metrics.inkBox.max=placed.layout.metrics.inkBox.max+correction;
             }
         }
         dockProjectionLabel(placed,doc,a);

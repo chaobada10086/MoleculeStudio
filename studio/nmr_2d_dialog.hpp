@@ -528,12 +528,12 @@ struct Nmr2dDialog {
             g.MeasureString(pillText, -1, studio_ui::cachedFont(11.f, true), PointF(0, 0), &sf, &mb);
             float tw = std::max(84.f, mb.Width + 18.f);
             RectF pill(rightEdge - tw, bar.Y + 6.f, tw, 22.f);
-            studio_ui::round(g, pill, 11.f, loading ? Color(255, 239, 246, 255) : Color(255, 232, 248, 238));
-            Pen pb(loading ? Color(255, 191, 219, 254) : Color(255, 198, 236, 212), 1.f);
+            studio_ui::round(g, pill, 11.f, loading ? studio_ui::skinColors().hover : Color(255, 232, 248, 238));
+            Pen pb(loading ? studio_ui::skinColors().accent : Color(255, 198, 236, 212), 1.f);
             GraphicsPath pp;
             studio_ui::roundPath(pp, pill, 11.f);
             g.DrawPath(&pb, &pp);
-            studio_ui::label(g, pillText, pill, 11.f, loading ? studio_ui::accent() : Color(255, 21, 128, 61), true, true, true);
+            studio_ui::label(g, pillText, pill, 12.f, loading ? studio_ui::skinColors().strong : Color(255, 21, 128, 61), true, true, true);
             rightEdge = pill.X - 10.f;
         }
 
@@ -576,7 +576,7 @@ struct Nmr2dDialog {
             RectF r(rx, y, w, h);
             chartTools.push_back({id, r});
             bool hot = (hotChartTool == id);
-            Color fill = hot ? Color(255, 238, 243, 250) : Color(255, 248, 250, 252);
+            Color fill = hot ? studio_ui::skinColors().selected : studio_ui::skinColors().soft;
             Color border = Color(255, 216, 224, 234);
             GraphicsPath p;
             studio_ui::roundPath(p, r, 6.f);

@@ -7,7 +7,7 @@ struct ChatTranscript {
     struct Message {std::wstring role,text;bool localizable=false;std::shared_ptr<Bitmap> preview;};
     struct Item {RectF bounds,body;size_t index;};
     HWND hwnd=nullptr;float scale=1;int selected=-1;int scroll=0,total=0;std::vector<Message> messages;std::vector<Item> items;
-    HDC mem=nullptr;HBITMAP dib=nullptr;HGDIOBJ old=nullptr;int cacheW=0,cacheH=0,cacheScroll=-1;float cacheScale=0;bool cacheValid=false;
+    HDC mem=nullptr;HBITMAP dib=nullptr;HGDIOBJ old=nullptr;int cacheW=0,cacheH=0,cacheScroll=-1;float cacheScale=0;bool cacheValid=false;unsigned cacheSkin=0;
     int displayLanguage=-1;int layoutWidth=-1;size_t layoutCount=0;float layoutScale=0;bool liveResize=false;
     ~ChatTranscript(){releaseCache();}
     ChatTranscript()=default;
@@ -69,15 +69,15 @@ struct ChatTranscript {
         {Graphics g(mem);g.Clear(studio_ui::background());g.ScaleTransform(scale,scale);g.TranslateTransform(0,-scroll/scale);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         Font font(L"Microsoft YaHei UI",13,FontStyleRegular,UnitPixel);StringFormat format;format.SetFormatFlags(StringFormatFlagsLineLimit);
         for(const auto& item:items){if(item.bounds.GetBottom()*scale<scroll||item.bounds.Y*scale>scroll+r.bottom)continue;const auto& message=messages[item.index];bool user=message.role==L"你",status=message.role==L"状态";
-            bool chosen=int(item.index)==selected;studio_ui::round(g,item.bounds,10,chosen?Color(255,224,244,240):user?Color(255,220,239,234):status?Color(255,235,240,242):Color(255,255,255,255));
-            studio_ui::label(g,message.role,RectF(item.bounds.X+12,item.bounds.Y+5,item.bounds.Width-24,23),11,user?studio_ui::accent():studio_ui::muted(),true);
-            auto shown=message.localizable?studio_i18n::tr(message.text):message.text;SolidBrush text(status?studio_ui::muted():studio_ui::ink());g.DrawString(shown.c_str(),int(shown.size()),&font,item.body,&format,&text);
+            auto theme=studio_ui::dialogPalette();bool chosen=int(item.index)==selected;studio_ui::round(g,item.bounds,10,chosen?theme.hover:user?theme.selected:status?theme.soft:theme.panel);
+            studio_ui::label(g,message.role,RectF(item.bounds.X+12,item.bounds.Y+5,item.bounds.Width-24,23),11,user?theme.strong:studio_ui::dialogMuted(),true);
+            auto shown=message.localizable?studio_i18n::tr(message.text):message.text;SolidBrush text(status?studio_ui::dialogMuted():studio_ui::dialogInk());g.DrawString(shown.c_str(),int(shown.size()),&font,item.body,&format,&text);
             if(message.preview){
                 float ratio=std::min(1.f,item.body.Width/message.preview->GetWidth());
                 g.DrawImage(message.preview.get(),RectF(item.body.X,item.body.GetBottom()+4,message.preview->GetWidth()*ratio,message.preview->GetHeight()*ratio));
             }
         }}
-        GdiFlush();cacheScroll=scroll;cacheScale=scale;cacheValid=true;
+        GdiFlush();cacheScroll=scroll;cacheScale=scale;cacheSkin=studio_ui::skinRevision();cacheValid=true;
     }
     void paint(){
         if(displayLanguage!=studio_i18n::current()){displayLanguage=studio_i18n::current();layoutCount=0;reflow();}
@@ -85,7 +85,7 @@ struct ChatTranscript {
         if(liveResize&&mem&&cacheW>0&&cacheH>0){
             SetStretchBltMode(dc,COLORONCOLOR);StretchBlt(dc,0,0,r.right,r.bottom,mem,0,0,cacheW,cacheH,SRCCOPY);EndPaint(hwnd,&ps);return;
         }
-        if(!cacheValid||!mem||cacheW!=r.right||cacheH!=r.bottom||cacheScroll!=scroll||cacheScale!=scale)render(r);
+        if(!cacheValid||cacheSkin!=studio_ui::skinRevision()||!mem||cacheW!=r.right||cacheH!=r.bottom||cacheScroll!=scroll||cacheScale!=scale)render(r);
         RECT d=ps.rcPaint;int w=d.right-d.left,h=d.bottom-d.top;
         if(mem&&w>0&&h>0)BitBlt(dc,d.left,d.top,w,h,mem,d.left,d.top,SRCCOPY);
         EndPaint(hwnd,&ps);

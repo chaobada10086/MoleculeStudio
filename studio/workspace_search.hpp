@@ -564,6 +564,7 @@ std::vector<WorkspaceResult> App::searchWorkspace(const std::wstring& input){
 }
 
 void App::hideWorkspaceResults(){
+    stopCasPreview();
     if(workspaceList)workspaceListPressState()[workspaceList]=-1;
     if(workspacePanel&&IsWindowVisible(workspacePanel))ShowWindow(workspacePanel,SW_HIDE);
     workspaceThumbnail.reset();
@@ -613,7 +614,7 @@ void App::paintWorkspaceSearchBox(Graphics& g,RectF card){
     studio_ui_icons::drawMagnifier(g,card.X+13.f,card.Y+card.Height*0.5f-0.8f,4.2f,active?p.accent:muted,1.35f);
 
     // Ctrl K shortcut hint pill on right
-    if(card.Width>=150.f){
+    if(card.Width>=248.f){
         RectF kbd(card.GetRight()-44.f,card.Y+5.f,38.f,card.Height-10.f);
         workspaceFillRound(g,kbd,4.f,Color(255,241,244,249));
         workspaceStrokeRound(g,kbd,4.f,studio_ui::mix(Color::White,p.border,0.75),1.f);
@@ -685,7 +686,7 @@ void App::syncWorkspaceSearch(bool place){
         }
     }
     const bool hasText=!AiWindow::controlText(workspaceEdit).empty();
-    const bool showKbd=(infoRect.Width>=150.f);
+    const bool showKbd=(infoRect.Width>=248.f);
     const float kbdReserve=showKbd?48.f:4.f;
     const float clearReserve=hasText?20.f:0.f;
     workspaceClearRect=hasText
@@ -700,7 +701,7 @@ void App::syncWorkspaceSearch(bool place){
         const float editW=std::max(36.f,infoRect.Width-26.f-kbdReserve-clearReserve-6.f);
         SetWindowPos(workspaceEdit,HWND_TOP,px(editX),px(infoRect.Y+6.f),
                      px(editW),px(infoRect.Height-11.f),SWP_NOACTIVATE|SWP_SHOWWINDOW);
-        SendMessageW(workspaceEdit,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(L"搜索结构、模板、工具或设置").c_str());
+        SendMessageW(workspaceEdit,EM_SETCUEBANNER,TRUE,(LPARAM)studio_i18n::tr(infoRect.Width<248.f?L"搜索":L"搜索结构、模板、工具或设置").c_str());
         if(workspacePanel&&IsWindowVisible(workspacePanel))showWorkspaceResults();
     }
 }
@@ -958,7 +959,7 @@ bool App::copyWorkspaceSmiles(){
             if(!err.ok()){status=err.message;invalidate(false);return false;}
             workspaceBusy=true;
             std::string output;
-            const bool ok=chemservice::run(h,xml.str(),"text/xml","chemical/x-daylight-smiles","convert",&output);
+            const bool ok=chemservice::runDrawing(h,xml.str(),"text/xml","chemical/x-daylight-smiles","convert",&output);
             workspaceBusy=false;
             if(!ok||output.empty()){
                 status=output.empty()?"SMILES 生成失败":output;
@@ -1502,7 +1503,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
                 studio_ui::label(g,result.detail,RectF(queryBox.X+10.f*scale,queryBox.Y,queryBox.Width-20.f*scale,queryBox.Height),
                                  12.f*scale,p.strong,true,false,true);
                 curY=queryBox.GetBottom()+10.f*scale;
-                studio_ui::label(g,studio_i18n::tr(L"按 Enter 或点击下方按钮解析为结构"),
+                studio_ui::label(g,studio_i18n::tr(casPreview?L"正在解析…":casFailed?L"未取得预览，按 Enter 重试":L"按 Enter 或点击下方按钮解析为结构"),
                                  RectF(area.X,curY,area.Width,22.f*scale),10.5f*scale,muted,false,false,true);
             }else if(result.kind==WorkspaceResult::Command){
                 if(!result.sourceLabel.empty()){
@@ -1526,7 +1527,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
             const Color btnFill=(workspacePressedButton==1)?p.strong
                 :(workspaceHoverButton==1)?studio_ui::mix(p.accent,p.strong,0.45):p.accent;
             workspaceFillRound(g,workspaceActionRect,7.f*scale,btnFill);
-            studio_ui::label(g,workspaceActionText(result)+L" ↵",workspaceActionRect,12.f*scale,Color::White,true,true,true);
+            studio_ui::label(g,(casPreview?studio_i18n::tr(L"正在解析…"):workspaceActionText(result)+L" ↵"),workspaceActionRect,12.f*scale,Color::White,true,true,true);
         }
     }
 
@@ -1644,6 +1645,7 @@ void App::updateWorkspaceResults(bool force){
     }
 
     workspaceHistoryMode=false;
+    if(trimmed!=casQuery)stopCasPreview();
     workspaceAllResults=searchWorkspace(trimmed);
     if(workspaceAllResults.empty()){
         workspaceResults.clear();
@@ -1676,6 +1678,37 @@ void App::updateWorkspaceResults(bool force){
     if(!keepFilter)workspaceActiveFilter.clear();
 
     applyWorkspaceFilter(workspaceActiveFilter);
+    if(isCasText(U(trimmed))&&!casPreview&&!workspaceResults.empty()&&workspaceResults.front().kind==WorkspaceResult::Name){
+        int weight=1,sum=0;
+        for(int i=int(trimmed.size())-2;i>=0;--i)if(trimmed[i]!=L'-')sum+=(trimmed[i]-L'0')*weight++;
+        if(sum%10==trimmed.back()-L'0'){
+            casFailed=false;casQuery=trimmed;
+            casPreview=PendingChemistry::start(U(trimmed),"chemical/x-name","text/xml","workspace-search");
+            SetTimer(h,0x4CA5,40,nullptr);
+            InvalidateRect(workspacePanel,nullptr,FALSE);
+        }
+    }
+}
+
+void App::pollCasPreview(){
+    if(!casPreview||!workspaceEdit||!workspacePanel||!IsWindowVisible(workspacePanel)||
+       structure_store::trimWide(AiWindow::controlText(workspaceEdit))!=casQuery||
+       workspaceResults.empty()||workspaceResults.front().kind!=WorkspaceResult::Name||
+       !s.selected.empty()){stopCasPreview();return;}
+    if(!casPreview->done.load())return;
+    KillTimer(h,0x4CA5);
+    auto job=casPreview;casPreview.reset();
+    auto source=std::make_shared<Session>();
+    if(!job->ok||!persistence::readCdxml(job->output,source->doc).ok()){
+        casFailed=true;InvalidateRect(workspacePanel,nullptr,FALSE);return;
+    }
+    fitInsertedStructure(*source,s.doc,true);
+    auto result=workspaceResults.front();
+    result.kind=WorkspaceResult::Resolved;result.source=source;
+    result.title=result.displayTitle=casQuery;result.subtitle.clear();
+    result.detail=result.badge=result.sourceLabel=studio_i18n::tr(L"放置结构");
+    workspaceAllResults={result};
+    applyWorkspaceFilter(workspaceActiveFilter);
 }
 
 void App::activateWorkspaceResult(){
@@ -1683,6 +1716,7 @@ void App::activateWorkspaceResult(){
     const int index=int(SendMessageW(workspaceList,LB_GETCURSEL,0,0));
     if(index<0||size_t(index)>=workspaceResults.size())return;
     auto result=workspaceResults[size_t(index)];
+    if(casPreview&&result.kind==WorkspaceResult::Name){pollCasPreview();return;}
 
     if(result.kind==WorkspaceResult::History){
         if(workspaceEdit){
@@ -1712,7 +1746,7 @@ void App::activateWorkspaceResult(){
         const char* mime=result.kind==WorkspaceResult::Smiles
             ?(workspaceLooksLikeInchi(result.detail)?"chemical/x-inchi":"chemical/x-daylight-smiles")
             :"chemical/x-name";
-        const bool ok=chemservice::run(h,U(result.detail),mime,"text/xml","workspace-search",&output);
+        const bool ok=chemservice::runDrawing(h,U(result.detail),mime,"text/xml","workspace-search",&output);
         workspaceBusy=false;
         if(s.doc.id()!=document||!s.selected.empty())return;
         auto source=std::make_shared<Session>();

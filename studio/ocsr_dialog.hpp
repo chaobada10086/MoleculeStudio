@@ -195,6 +195,15 @@ public:
         if (readHandle) { CloseHandle(readHandle); readHandle = nullptr; }
     }
 
+    // The warmed process has finished its handshake and has no outstanding IO.
+    bool adopt(ServiceClient& ready){
+        if(process||!ready.process||WaitForSingleObject(ready.process,0)!=WAIT_TIMEOUT)return false;
+        std::swap(process,ready.process);
+        std::swap(readHandle,ready.readHandle);
+        std::swap(writeHandle,ready.writeHandle);
+        logPath.swap(ready.logPath);
+        return true;
+    }
     bool alive() const { return process != nullptr; }
 
 private:
@@ -251,7 +260,56 @@ public:
     }
 };
 
-class Dialog {
+struct ServicePaths {
+    std::wstring appDir;
+    std::wstring pythonPath;
+    std::wstring scriptPath;
+    std::wstring cacheDir;
+    std::wstring recordsDir;
+    void discoverPaths() {
+        wchar_t exe[32768]{};
+        GetModuleFileNameW(nullptr, exe, 32768);
+        appDir = exe;
+        size_t slash = appDir.find_last_of(L"\\/");
+        if (slash != std::wstring::npos) appDir = appDir.substr(0, slash);
+        wchar_t corePython[32768]{};
+        chemservice::chemistryPython(apppaths::settingsFile(L"chemistry_backend.ini"), corePython, 32768);
+        pythonPath = chemservice::relativeTo(appDir, corePython);
+        scriptPath = appDir + L"\\ocsr_service.py";
+        wchar_t temporary[32768]{};
+        DWORD temporaryLength = GetTempPathW(32768, temporary);
+        cacheDir = (temporaryLength && temporaryLength < 32768)
+                       ? std::wstring(temporary, temporaryLength) + L"MoleculeStudio-OCSR-cache"
+                       : apppaths::dataDir() + L"\\OCSRCache";
+        recordsDir = apppaths::dataDir() + L"\\recognition_records";
+    }
+
+};
+struct PreparedService : ServicePaths {
+    ServiceClient client;
+    std::atomic<bool> available{false};
+};
+inline std::shared_ptr<PreparedService> preparedService(){
+    static const auto slot=std::make_shared<PreparedService>();
+    return slot;
+}
+inline void warmRecognition(){
+    auto slot=preparedService();
+    try{
+        std::thread([slot]{
+            try{
+                slot->discoverPaths();
+                std::wstring error;
+                if(GetFileAttributesW(slot->scriptPath.c_str())==INVALID_FILE_ATTRIBUTES||
+                   GetFileAttributesW(slot->pythonPath.c_str())==INVALID_FILE_ATTRIBUTES)return;
+                if(!slot->client.start(slot->pythonPath,slot->scriptPath,slot->cacheDir,slot->recordsDir,error))return;
+                slot->client.request("<request id='0' op='warm'/>",30000);
+                slot->available.store(true);
+            }catch(...){slot->client.stop();}
+        }).detach();
+    }catch(...){}
+}
+class Dialog : private ServicePaths {
 public:
     using PrepareFn = std::function<void(Session&)>;
     using InsertFn = std::function<bool(const std::string& cdxml, const std::string& record,
@@ -348,11 +406,6 @@ private:
     HGDIOBJ memoryPrevious = nullptr;
     int bufferWidth = 0, bufferHeight = 0;
 
-    std::wstring appDir;
-    std::wstring pythonPath;
-    std::wstring scriptPath;
-    std::wstring cacheDir;
-    std::wstring recordsDir;
 
     std::wstring sourcePath;
     std::wstring sourceKind = L"pdf";
@@ -467,30 +520,13 @@ private:
         return true;
     }
 
-    void discoverPaths() {
-        wchar_t exe[32768]{};
-        GetModuleFileNameW(nullptr, exe, 32768);
-        appDir = exe;
-        size_t slash = appDir.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) appDir = appDir.substr(0, slash);
-        wchar_t corePython[32768]{};
-        chemservice::chemistryPython(apppaths::settingsFile(L"chemistry_backend.ini"), corePython, 32768);
-        pythonPath = chemservice::relativeTo(appDir, corePython);
-        scriptPath = appDir + L"\\ocsr_service.py";
-        wchar_t temporary[32768]{};
-        DWORD temporaryLength = GetTempPathW(32768, temporary);
-        cacheDir = (temporaryLength && temporaryLength < 32768)
-                       ? std::wstring(temporary, temporaryLength) + L"MoleculeStudio-OCSR-cache"
-                       : apppaths::dataDir() + L"\\OCSRCache";
-        recordsDir = apppaths::dataDir() + L"\\recognition_records";
-    }
-
     HWND createControl(const wchar_t* className, const wchar_t* text, DWORD style, int id) {
         HWND control = studio_i18n::createWindowEx(0, className, text, WS_CHILD | WS_VISIBLE | style,
                                        0, 0, 10, 10, hwnd, HMENU(UINT_PTR(id)),
                                        GetModuleHandleW(nullptr), nullptr);
         if (control && font) studio_i18n::sendMessage(control, WM_SETFONT, WPARAM(font), TRUE);
         if (control) SetWindowSubclass(control, &Dialog::controlProc, 1, DWORD_PTR(this));
+        if(control&&id>=ID_ICON_FIRST&&id<ID_ICON_FIRST+9)studio_ui::trackButton(control);
         return control;
     }
 
@@ -658,7 +694,11 @@ private:
         }
         runTask(TaskResult::Service, L"正在启动本地识别服务…", [this]() {
             std::wstring error;
-            if (!client.start(pythonPath, scriptPath, cacheDir, recordsDir, error))
+            auto slot=preparedService();
+            bool reused=slot->available.exchange(false)&&slot->pythonPath==pythonPath&&
+                        slot->scriptPath==scriptPath&&slot->cacheDir==cacheDir&&slot->recordsDir==recordsDir&&
+                        client.adopt(slot->client);
+            if (!reused&&!client.start(pythonPath, scriptPath, cacheDir, recordsDir, error))
                 throw std::runtime_error(U(error));
             return client.request("<request id=\"1\" op=\"status\"/>", 180000);
         });
@@ -1331,7 +1371,7 @@ private:
         graphics.SetSmoothingMode(SmoothingModeAntiAlias);
         graphics.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         graphics.SetPixelOffsetMode(PixelOffsetModeHighQuality);
-        SolidBrush background(Color(255, 243, 246, 250));
+        SolidBrush background(studio_ui::background());
         graphics.FillRectangle(&background, RectF(0.0f, 0.0f, (float)bufferWidth, (float)bufferHeight));
 
         drawPanel(graphics, previewPanel, L"识别审核（原图对照）");
@@ -1342,11 +1382,11 @@ private:
 
     void drawPanel(Graphics& graphics, const RectF& rect, const std::wstring& title) {
         SolidBrush white(Color(255, 255, 255, 255));
-        Pen border(Color(255, 224, 230, 227), 1.0f);
+        Pen border(studio_ui::skinColors().border, SF(1.f));
         graphics.FillRectangle(&white, rect);
         graphics.DrawRectangle(&border, rect);
         Font titleFont(L"Microsoft YaHei UI", SF(13.0f), FontStyleBold, UnitPixel);
-        SolidBrush titleBrush(Color(255, 23, 117, 109));
+        SolidBrush titleBrush(studio_ui::skinColors().strong);
         studio_i18n::drawString(graphics,title.c_str(), -1, &titleFont, PointF(rect.X + SF(12.0f), rect.Y + SF(10.0f)), &titleBrush);
     }
 
@@ -1465,7 +1505,7 @@ private:
     void drawImagePane(Graphics& graphics, Bitmap* bitmap, const RectF& rect, const std::wstring& title) {
         SolidBrush background(Color(255, 255, 255, 255));
         graphics.FillRectangle(&background, rect);
-        Pen border(Color(255, 224, 230, 227), 1.0f);
+        Pen border(studio_ui::skinColors().border, SF(1.f));
         graphics.DrawRectangle(&border, rect);
         Font font(L"Microsoft YaHei UI", SF(10.0f), FontStyleBold, UnitPixel);
         SolidBrush titleBrush(Color(255, 40, 52, 53));
@@ -1577,10 +1617,12 @@ private:
             editor.session.entries[editor.session.activeIndex].command==toolCommand(i);
         bool enabled=IsWindowEnabled(item->hwndItem)!=FALSE;
         RectF r(float(item->rcItem.left),float(item->rcItem.top),float(item->rcItem.right-item->rcItem.left),float(item->rcItem.bottom-item->rcItem.top));
-        SolidBrush bg(active?Color(255,221,243,238):Color(255,255,255,255));g.FillRectangle(&bg,r);
-        Pen border(active?Color(255,23,117,109):Color(255,224,230,227));g.DrawRectangle(&border,r.X,r.Y,r.Width-1,r.Height-1);
+        bool over=enabled&&studio_ui::pointerOver(item->hwndItem);
+        const auto& skin=studio_ui::skinColors();
+        SolidBrush bg(active?skin.selected:over?skin.hover:Color(255,255,255,255));g.FillRectangle(&bg,r);
+        Pen border(active||over?skin.accent:skin.border,active?SF(1.6f):SF(1.f));g.DrawRectangle(&border,r.X,r.Y,r.Width-1,r.Height-1);
         static const char* glyphs[]={"select","bond","wedge","hashed","bold","hash","double","erase","text"};
-        icon(g,glyphs[i],RectF(r.X+SF(3),r.Y+SF(2),r.Width-SF(6),r.Height-SF(6)),enabled?ink:muted);
+        icon(g,glyphs[i],RectF(r.X+SF(3),r.Y+SF(2),r.Width-SF(6),r.Height-SF(6)),enabled?(active||over?skin.strong:ink):muted);
         if(active){Pen mark(teal,SF(2));g.DrawLine(&mark,r.X+SF(6),r.GetBottom()-SF(3),r.GetRight()-SF(6),r.GetBottom()-SF(3));}
         return true;
     }

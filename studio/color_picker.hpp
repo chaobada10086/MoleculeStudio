@@ -292,11 +292,13 @@ inline void paintSwatchTile(Graphics& g, const RectF& cell, uint32_t rgba,
     RectF fillRect(cell.X + inset, cell.Y + inset, cell.Width - inset * 2.f, cell.Height - inset * 2.f);
     const float fillRadius = std::min(5.5f, fillRect.Width * 0.26f);
 
-    if (hovered && !selected) {
+    if (hovered && !selected && !focused) {
         GraphicsPath hp;
         roundPath(hp, cell, fillRadius + 2.f);
         SolidBrush hb(pal.hoverBg);
         g.FillPath(&hb, &hp);
+        Pen hoverRing(pal.accent,1.2f);
+        g.DrawPath(&hoverRing,&hp);
     }
 
     Color fillColor = rgbaToGdip((rgba & 0xFFFFFF00u) | 255u);
@@ -1385,7 +1387,7 @@ struct ColorPopover {
                     g.DrawPath(&bp, &rp);
                 }
             }
-            label(g, opts.resetLabel, resetRect, 11.f, hot ? pal.accent : pal.text, false, true);
+            label(g, opts.resetLabel, resetRect, 12.f, hot ? pal.accent : pal.text, false, true);
         }
 
         // Divider + "更多颜色…"
@@ -1420,7 +1422,7 @@ struct ColorPopover {
             }
         }
         label(g, L"更多颜色…", RectF(moreRect.X + 26.f, moreRect.Y, moreRect.Width - 30.f, moreRect.Height),
-              11.f, moreHot ? pal.accent : pal.text, false, false);
+              12.f, moreHot ? pal.accent : pal.text, false, false);
     }
 
     void updateVisual() {

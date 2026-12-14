@@ -311,7 +311,10 @@ Session::Session():dirty(false),fixedLen(true),fixedAngle(true),dragFixedLength(
     {Entry e;e.command="chooseArrowTool_FreeArc";e.category="arrow";e.owner="T10";e.tool.reset(new arrows::ArrowTool(58));entries.push_back(std::move(e));}
     {Entry e;e.command="chooseArrowTool_MechanismFishhook";e.category="arrow";e.owner="T10";e.tool.reset(new arrows::ArrowTool(57));entries.push_back(std::move(e));}
     auto captureProfile=input.profile();
-    captureProfile.atomHoverPaddingDevice=2;
+    // A narrower bond corridor and a larger target around each vertex.
+    captureProfile.captureRadiusDevice=9.;
+    captureProfile.releaseRadiusDevice=12.;
+    captureProfile.atomHoverPaddingDevice=5.;
     input.setProfile(captureProfile);
     input.setRouter(&router);input.setKeymap(&interaction::Keymap::defaults());input.bindDocument(doc.id());setView(view());
     for(auto a:{interaction::HotkeyAction::Undo,interaction::HotkeyAction::Redo,interaction::HotkeyAction::RepeatLastAction,
@@ -723,10 +726,19 @@ Error Session::buildScene(){
         render::Primitive p;p.kind=render::PrimKind::Text;p.source=ObjectRef(ObjectKind::Atom,a.id);p.layer=render::LayerId(100);p.z=20;p.text=*label;p.textSize=8;p.fontName="Arial";p.points={a.position+Vec2(4,12)};p.style.fill=render::Paint(0x555555FF,true);p.style.stroke.enabled=false;ps.push_back(p);
     }
     stamp(3);
+    std::set<ObjectId> squareBrackets;
+    if(!partial)for(const auto& group:doc.groups().records()){
+        if(!group.isAlive()||group.label!="Repeat unit")continue;
+        int atoms=0;
+        for(auto ref:group.members)if(ref.kind==ObjectKind::Atom)++atoms;
+        if(atoms<2&&group.members.size()>=3&&doc.plainText(group.members[group.members.size()-3].id)=="(")continue;
+        for(auto ref:group.members)if(ref.kind==ObjectKind::Text&&ref!=group.members.back())
+            squareBrackets.insert(ref.id);
+    }
     if(!partial)for(const auto& t:doc.texts().records())if(t.isAlive()){
         lo=text::LayoutOptions();lo.triangulateGlyphs=false;lo.defaultSize=t.size?t.size:doc.defaultTextSize();lo.defaultFont=t.format.fontName.empty()?doc.defaultFont():t.format.fontName;lo.defaultFlags=t.format.flags;lo.align=core::TextAlign(t.format.align>3?0:t.format.align);
         auto width=static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Text,t.id)).findValue("studio.text.width");if(width)lo.widthLimit=std::atof(width->c_str());
-        auto lineHeight=static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Text,t.id)).findValue("studio.text.LineHeight");if(lineHeight&&std::atof(lineHeight->c_str())>0){lo.spacing=text::LineSpacing::Fixed;lo.fixedLineHeight=std::atof(lineHeight->c_str());}
+        auto lineHeight=static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Text,t.id)).findValue("studio.text.LineHeight");if(lineHeight&&std::atof(lineHeight->c_str())>1&&std::atof(lineHeight->c_str())<65535){lo.spacing=text::LineSpacing::Fixed;lo.fixedLineHeight=std::atof(lineHeight->c_str());}
         std::string key;
         auto string=[&](const std::string& value){size_t n=value.size();captionKeyScalar(key,n);key.append(value);};
         captionKeyScalar(key,t.position.x);captionKeyScalar(key,t.position.y);captionKeyScalar(key,t.format.align);captionKeyScalar(key,t.format.colorRGBA);
@@ -737,6 +749,26 @@ Error Session::buildScene(){
         for(const auto& ink:elementpalette::settings().colors){captionKeyScalar(key,ink.first);captionKeyScalar(key,ink.second);}
         auto overrideInk=static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Text,t.id)).findValue("studio.color.override");
         string(overrideInk?*overrideInk:"");
+        // Retain editable caption identities, including legacy '(' and ')'.
+        // Draw the three segments at the same weight as the adjoining bonds.
+        if(squareBrackets.count(t.id)&&runs.size()==1&&
+           (runs.front().utf8=="("||runs.front().utf8==")"||runs.front().utf8=="["||runs.front().utf8=="]")){
+            const bool opening=runs.front().utf8=="("||runs.front().utf8=="[";
+            const double h=runs.front().size>0?runs.front().size:lo.defaultSize;
+            Vec2 waist=t.position+Vec2(h*(opening?.065:.265),-h*.27);
+            render::Primitive bracket;
+            bracket.source=ObjectRef(ObjectKind::Text,t.id);bracket.layer=render::LayerId(100);bracket.z=10;
+            bracket.kind=render::PrimKind::Polyline;bracket.style.fill.enabled=false;
+            uint32_t ink=t.format.colorRGBA;
+            if(!colors.empty()&&(colors.front()&255))ink=colors.front();
+            if(overrideInk)ink=uint32_t(std::strtoull(overrideInk->c_str(),nullptr,10));
+            bracket.style.stroke=render::Paint((ink&255)?ink:0x000000FFu,true);
+            bracket.style.strokeWidth=doc.defaultLineWidth();
+            const Vec2 arm((opening?1.:-1.)*.15*h,0),half(0,.47*h);
+            bracket.points={waist-half+arm,waist-half,waist+half,waist+half+arm};
+            bracket.bounds=render::geom::computeBounds(bracket,bracket.style.strokeWidth);
+            ps.push_back(std::move(bracket));continue;
+        }
         auto& cached=captions.entries[t.id];
         if(cached.key==key){ps.insert(ps.end(),cached.primitives.begin(),cached.primitives.end());continue;}
         text::RichLayout measured;checked(text::layoutRichText(doc.runs(t.id),Vec2(),lo,&glyphs,&measured));Vec2 baseline=t.position;baseline.y-=measured.metrics.firstBaseline;if(t.format.align==1)baseline.x-=measured.metrics.width*.5;else if(t.format.align==2)baseline.x-=measured.metrics.width;
@@ -1031,7 +1063,7 @@ std::vector<ObjectRef> Session::objectsInPolygon(const std::vector<Vec2>& pts) c
 static double endpointZone(double span,double radius,double pixel){
     // Reserve five device pixels for the bond body when zoomed out, up to half its length.
     const double middle=std::min(5*pixel,.5*span);
-    return std::min(radius,std::min(.35*span,.5*(span-middle)));
+    return std::min(radius,std::min(.38*span,.5*(span-middle)));
 }
 void Session::query(const Box& b,std::vector<interaction::SnapCandidate>* out,interaction::QueryStats* qs){
     spatial::QueryStats s;Vec2 p=(b.min+b.max)*.5;
@@ -1080,7 +1112,7 @@ std::vector<ObjectRef> Session::topLevelSelection(const std::vector<ObjectRef>& 
 ObjectRef Session::pick(Vec2 p) const {
     const auto& tool=entries[activeIndex];
     const bool selecting=tool.owner=="T05"&&tool.command.find("Eraser")==std::string::npos;
-    const double radius=selecting?input.profile().atomHoverRadiusDevice():8.;
+    const double radius=selecting?input.profile().atomHoverRadiusDevice():9.;
     auto a=nearestAtom(p,radius);
     if(a!=kInvalidObjectId){
         if(selecting){
@@ -1101,7 +1133,7 @@ ObjectRef Session::pick(Vec2 p) const {
         }
         return topLevelRef(ObjectRef(ObjectKind::Atom,a));
     }
-    auto b=nearestBond(p,7);if(b!=kInvalidObjectId)return topLevelRef(ObjectRef(ObjectKind::Bond,b));
+    auto b=nearestBond(p,6);if(b!=kInvalidObjectId)return topLevelRef(ObjectRef(ObjectKind::Bond,b));
     double r=view().deviceRadiusToDocument(6);auto refs=objectsInBox(Box(p-Vec2(r,r),p+Vec2(r,r)));
     // Atom/bond bounds are only a broad-phase box. A diagonal bond's empty
     // rectangle must not become a hit after the precise distance test failed.
@@ -1155,9 +1187,9 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
     if(const bonds::BondPreset* preset=bonds::presetForCommand(e.command)){
         if(phase==PointerPhase::Down){
             press=p;bondDrawing=true;bondHysteresis.clear();bondOrigin=bonds::BondEndpoint();bondOrigin.point=p;
-            const double radius=16.*view().dpiScale;
+            const double radius=18.*view().dpiScale;
             auto id=nearestAtom(p,radius);
-            const auto bond=nearestBond(p,radius);
+            const auto bond=nearestBond(p,14.*view().dpiScale);
             if(auto b=doc.bonds().alive(bond)){
                 auto a=doc.atoms().alive(b->beginAtom)->position,v=doc.atoms().alive(b->endAtom)->position-a;
                 const double span=length(v);
@@ -1234,11 +1266,11 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             profile.fixedAngles=(mods&kModShift)!=0;
             const double dpi=view().dpiScale;
             const double bondPixels=doc.defaultBondLength()/view().docPerDevice();
-            profile.captureRadiusDevice=std::max(2.*dpi,std::min(5.*dpi,bondPixels*.18));
+            profile.captureRadiusDevice=std::max(2.5*dpi,std::min(6.*dpi,bondPixels*.20));
             profile.releaseRadiusDevice=profile.captureRadiusDevice+1.5*dpi;
             profile.snapConstrainedEndpoint=false;
         }else{
-            profile.captureRadiusDevice=std::max(16.*view().dpiScale,profile.captureRadiusDevice);
+            profile.captureRadiusDevice=std::max(18.*view().dpiScale,profile.captureRadiusDevice);
             profile.releaseRadiusDevice=std::max(profile.captureRadiusDevice+3.0,profile.releaseRadiusDevice);
             profile.snapConstrainedEndpoint=!click&&!(mods&kModAlt)&&(fixedLen||fixedAngle);
         }
@@ -1818,6 +1850,27 @@ Error Session::readOpenDocument(const std::string& path,Document& scratch,bool& 
     }
     else {std::istringstream in(bytes);e=loadSafeNative(scratch,in);}
     if(!e.ok())return e;
+    // Older native flow diagrams stored roles but no selection group.
+    std::set<ObjectId> groupedArrows;
+    for(auto& group:scratch.groups().records())if(group.isAlive())
+        for(auto member:group.members)if(member.kind==ObjectKind::Arrow)groupedArrows.insert(member.id);
+    std::map<std::string,GroupRecord> legacyFlows;
+    const auto& original=static_cast<const Document&>(scratch);
+    for(auto& arrow:scratch.arrows().records())if(arrow.isAlive()&&!groupedArrows.count(arrow.id)){
+        ObjectRef ref(ObjectKind::Arrow,arrow.id);
+        auto name=original.extensions(ref).findValue("studio.flow.branch");
+        if(name&&name->size()>1)legacyFlows[name->substr(1)].members.push_back(ref);
+    }
+    for(auto& entry:legacyFlows){
+        auto& group=entry.second;int stems=0,bars=0,tips=0;
+        for(auto ref:group.members){
+            char role=original.extensions(ref).findValue("studio.flow.branch")->front();
+            stems+=role=='S';bars+=role=='B';tips+=role=='A';
+        }
+        if(stems!=1||tips<1||bars!=(tips>1?1:0))continue;
+        group.label="Joined arrows";ObjectId id;
+        e=scratch.addGroup(group,&id);if(!e.ok())return e;
+    }
     e=studio::bond_hydrogens::repairCondensedHydroxyls(scratch,repaired);
     if(!e.ok())return e;
     std::unique_ptr<text::GlyphProvider> font(text::createGdiGlyphProvider("Arial","Microsoft YaHei"));

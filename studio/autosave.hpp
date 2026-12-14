@@ -78,11 +78,11 @@ inline std::vector<Entry> pending(){
     std::sort(result.begin(),result.end(),[](const Entry& a,const Entry& b){return a.stamp>b.stamp;});
     return result;
 }
-inline bool snapshot(Session& s,const std::wstring& draft=L""){
+inline bool writeSnapshot(const r62::core::Document& document,const std::string& sourcePath,const std::wstring& draft){
     if(!apppaths::createDirectoryTree(folder()))return false;
-    SYSTEMTIME t;GetLocalTime(&t);wchar_t stamp[100];static unsigned serial=0;
+    SYSTEMTIME t;GetLocalTime(&t);wchar_t stamp[100];static std::atomic<unsigned> serial{0};
     swprintf(stamp,100,L"%04u-%02u-%02u_%02u-%02u-%02u-%03u-%lu-%u.molstudio",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds,GetCurrentProcessId(),++serial);
-    std::ostringstream out;if(!r62::integration::saveSafeNative(s.doc,out).ok())return false;
+    std::ostringstream out;if(!r62::integration::saveSafeNative(document,out).ok())return false;
     auto data=out.str();if(data.size()>ULONGLONG(get(L"mb",512))*1048576)return false;
     auto target=folder()+L"\\"+stamp;
     const auto& destination=draft.empty()?target:draft;auto temp=destination+L".tmp";
@@ -90,7 +90,7 @@ inline bool snapshot(Session& s,const std::wstring& draft=L""){
     bool ok=fwrite(data.data(),1,data.size(),fp)==data.size();ok=fclose(fp)==0&&ok;
     if(ok&&MoveFileExW(temp.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
         if(!draft.empty()){
-            if(!s.sourcePath.empty()&&file_open::large(W(s.sourcePath))){
+            if(!sourcePath.empty()&&file_open::large(W(sourcePath))){
                 HANDLE marker=CreateFileW((draft+L".large").c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
                 if(marker!=INVALID_HANDLE_VALUE)CloseHandle(marker);
             }
@@ -99,5 +99,8 @@ inline bool snapshot(Session& s,const std::wstring& draft=L""){
         return true;
     }
     DeleteFileW(temp.c_str());return false;
+}
+inline bool snapshot(Session& s,const std::wstring& draft=L""){
+    return writeSnapshot(s.doc,s.sourcePath,draft);
 }
 }

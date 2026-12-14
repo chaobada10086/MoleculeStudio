@@ -3,50 +3,221 @@
 namespace repeat_chain {
 using namespace r62::core;
 
-struct End { ObjectId atom, outside, bond; };
+using studio_repeat::End;
 
-inline ObjectId opposite(const BondRecord& b,ObjectId id){
-    return b.beginAtom==id?b.endAtom:b.beginAtom;
+using studio_repeat::opposite;
+
+namespace graph {
+using namespace studio_repeat;
+// Match two oriented components, independent of atom numbering and drawing order.
+// Compare every back edge as well as the spanning tree before accepting a copy.
+inline bool matchUnit(const Document& d,const Fragment& pattern,ObjectId tail,
+        const AtomSet& part,ObjectId start,ObjectId finish,Fragment& mapped){
+    const size_t n=pattern.size();
+    if(n!=part.size()||n>512)return false;
+    std::map<ObjectId,size_t> order;
+    for(size_t i=0;i<n;++i)order[pattern[i]]=i;
+    AtomSet used;size_t budget=100000;
+    std::function<bool(size_t)> visit=[&](size_t i){
+        if(i==n)return true;
+        if(!budget)return false;
+        --budget;
+        auto a=pattern[i];Fragment candidates;
+        auto links=d.incidentBonds(a);
+        if(i==0)candidates.push_back(start);
+        else for(auto link:links){
+            auto other=opposite(*d.bonds().alive(link),a);
+            if(!order.count(other)||order[other]>=i)continue;
+            auto parent=mapped[order[other]];
+            for(auto edge:d.incidentBonds(parent))candidates.push_back(opposite(*d.bonds().alive(edge),parent));
+            break;
+        }
+        for(auto b:candidates){
+            if(!part.count(b)||used.count(b)||(a==tail)!=(b==finish))continue;
+            auto x=d.atoms().alive(a),y=d.atoms().alive(b);
+            if(x->element!=y->element||x->semantics!=y->semantics||d.atomLabel(a)!=d.atomLabel(b)||
+               links.size()!=d.incidentBonds(b).size())continue;
+            bool ok=true;
+            for(auto link:links){
+                auto p=d.bonds().alive(link);auto other=opposite(*p,a);
+                if(!order.count(other)||order[other]>=i)continue;
+                auto q=d.bonds().alive(d.bondBetween(b,mapped[order[other]]));
+                if(!q||p->order!=q->order||p->display!=q->display||p->stereo!=q->stereo||p->semantics!=q->semantics||
+                    ((p->stereo!=BondStereo::None||p->display!=BondDisplay::Normal)&&
+                     (p->beginAtom==a)!=(q->beginAtom==b))){ok=false;break;}
+            }
+            if(!ok)continue;
+            mapped.push_back(b);used.insert(b);
+            if(visit(i+1))return true;
+            used.erase(b);mapped.pop_back();
+        }
+        return false;
+    };
+    return visit(0);
+}
+inline Fragment traversal(const Document& d,const AtomSet& part,ObjectId start){
+    Fragment seq{start};AtomSet seen{start};
+    for(size_t i=0;i<seq.size();++i)for(auto link:d.incidentBonds(seq[i])){
+        auto next=opposite(*d.bonds().alive(link),seq[i]);
+        if(part.count(next)&&seen.insert(next).second)seq.push_back(next);
+    }
+    return seq;
+}
+inline std::vector<Fragment> splitUnits(const Document& d,const AtomSet& chosen,End first,End last){
+    // Each bridge on an entry-to-exit path has a unique prefix size. Removing
+    // path edges first identifies detours through rings, which cannot be cuts.
+    std::map<ObjectId,ObjectId> parent;Fragment queue{first.atom};
+    parent[first.atom]=first.atom;
+    for(size_t i=0;i<queue.size();++i)for(auto link:d.incidentBonds(queue[i])){
+        auto next=opposite(*d.bonds().alive(link),queue[i]);
+        if(chosen.count(next)&&parent.emplace(next,queue[i]).second)queue.push_back(next);
+    }
+    ensure(queue.size()==chosen.size(),"请框选一段相连的结构，不要跨选多个片段");
+    Fragment path{last.atom};AtomSet removed;
+    while(path.back()!=first.atom){
+        auto prev=parent.at(path.back());removed.insert(d.bondBetween(prev,path.back()));path.push_back(prev);
+    }
+    std::reverse(path.begin(),path.end());
+    std::map<ObjectId,size_t> pathIndex;
+    for(size_t i=0;i<path.size();++i)pathIndex[path[i]]=i;
+    Fragment ordered;AtomSet seen;
+    std::map<size_t,size_t> cuts;size_t furthest=0;
+    for(size_t i=0;i<path.size();++i){
+        Fragment stack{path[i]};
+        while(!stack.empty()){
+            auto id=stack.back();stack.pop_back();
+            if(!chosen.count(id)||!seen.insert(id).second)continue;
+            ordered.push_back(id);
+            if(pathIndex.count(id))furthest=std::max(furthest,pathIndex[id]);
+            for(auto link:d.incidentBonds(id))if(!removed.count(link))stack.push_back(opposite(*d.bonds().alive(link),id));
+        }
+        if(furthest==i&&i+1<path.size()&&connector(*d.bonds().alive(d.bondBetween(path[i],path[i+1]))))
+            cuts[ordered.size()]=i;
+    }
+    size_t n=chosen.size();
+    for(auto cut:cuts){
+        size_t width=cut.first;
+        if(n%width||width>n/2)continue;
+        std::vector<Fragment> pieces;
+        ObjectId head=first.atom,tail=path[cut.second];
+        for(size_t end=width;end<=n;end+=width){
+            if(end<n&&!cuts.count(end))break;
+            auto exit=end==n?last.atom:path[cuts.at(end)];
+            AtomSet part(ordered.begin()+end-width,ordered.begin()+end);
+            Fragment mapped;
+            if(pieces.empty())mapped=traversal(d,part,head);
+            else if(!matchUnit(d,pieces.front(),tail,part,head,exit,mapped))break;
+            pieces.push_back(std::move(mapped));
+            if(end==n)return pieces;
+            head=path[cuts.at(end)+1];
+        }
+    }
+    return {queue};
+}
+inline ObjectId collapseFragment(Document& d,const AtomSet& chosen,const std::vector<End>& ends){
+    ensure(ends.size()==2&&ends[0].outside!=ends[1].outside,"请框选一个或多个完整单元，两端各留一根连接单键");
+    End first=ends[0],last=ends[1];
+    ensure(connector(*d.bonds().alive(first.bond))&&connector(*d.bonds().alive(last.bond)),
+        "请把双键、三键和立体键完整选入，两端各留一根普通单键");
+    for(auto id:chosen)ensure(d.atoms().alive(id)->semantics.nodeType==uint8_t(NodeType::Element),
+        "请先展开缩写或特殊节点，再收起重复结构");
+    auto pieces=splitUnits(d,chosen,first,last);
+    ensure(pieces.size()<=10000&&chosen.size()<=100000,"重复单元数量过多");
+    auto& unit=pieces.front();AtomSet inside(unit.begin(),unit.end());
+    auto side=flank(d,last.outside,chosen);
+    ensure(pieces.size()==1||!side.count(first.outside),"片段两端在外部相连，请选择完整环系");
+    auto pos=[&](ObjectId id){return d.atoms().get(id)->position;};
+    Vec2 p=pos(first.atom),entry=p-pos(first.outside);
+    double norm=dot(entry,entry);
+    ensure(norm>1e-10,"连接键长度为零");
+    std::ostringstream saved;saved.precision(17);saved<<"G1 "<<unit.size()<<" "<<pieces.size();
+    for(auto& part:pieces)for(auto id:part){
+        Vec2 v=pos(id)-p;saved<<" "<<dot(v,entry)/norm<<" "<<(entry.x*v.y-entry.y*v.x)/norm;
+    }
+    auto tail=last.atom;
+    if(pieces.size()>1){
+        for(auto e:boundaries(d,inside))if(e.bond!=first.bond)tail=e.atom;
+        translateFlank(d,side,pos(tail)-pos(last.atom));
+        reconnect(d,last,tail);
+        for(size_t i=1;i<pieces.size();++i)for(auto id:pieces[i])checkedRepeat(d.removeAtom(id));
+    }
+    GroupRecord g;g.label="Repeat unit";
+    for(auto id:unit)g.members.emplace_back(ObjectKind::Atom,id);
+    for(auto id:unit)for(auto link:d.incidentBonds(id)){
+        auto b=d.bonds().alive(link);
+        if(b->beginAtom==id&&inside.count(b->endAtom))g.members.emplace_back(ObjectKind::Bond,link);
+    }
+    d.extensions({ObjectKind::Atom,first.atom}).set("pst.attr.MoleculeStudioRepeatShape",saved.str());
+    d.extensions({ObjectKind::Bond,last.bond}).set(d.bonds().alive(last.bond)->beginAtom==tail?
+        "pst.attr.MoleculeStudioRepeatBegin":"pst.attr.MoleculeStudioRepeatEnd","1");
+    const double size=d.defaultTextSize();
+    Vec2 start=p-entry*.5,finish=(pos(tail)+pos(last.outside))*.5;
+    Vec2 axis=finish-start;
+    ensure(length(axis)>1e-6,"重复片段的两个连接点重合");
+    axis=axis*(1./length(axis));
+    if(axis.x< -1.e-6||(std::abs(axis.x)<=1.e-6&&axis.y<0)){std::swap(start,finish);axis=axis*(-1.);}
+    Vec2 down(-axis.y,axis.x);
+    double low=0,high=0;
+    for(auto id:unit){
+        auto a=d.atoms().alive(id);
+        double v=dot(pos(id)-start,down);
+        double pad=size*((a->element!=6||!d.atomLabel(id).empty())?.86:.53);
+        low=std::min(low,v-pad);high=std::max(high,v+pad);
+    }
+    double height=(high-low)/.94;
+    start=start+down*((high+low)*.5);finish=finish+down*((high+low)*.5);
+    auto rotation=std::to_string(std::lround(std::atan2(axis.y,axis.x)*65536.*180./3.141592653589793));
+    auto caption=[&](Vec2 at,double font,const std::string& text){
+        ObjectId id;checkedRepeat(d.addText(at,font,text,&id));g.members.emplace_back(ObjectKind::Text,id);
+        d.extensions(g.members.back()).set("studio.text.RotationAngle",rotation);
+    };
+    caption(start+down*(height*.27)-axis*(height*.065),height,"[");
+    caption(finish+down*(height*.27)-axis*(height*.265),height,"]");
+    caption(finish+axis*(height*.065)+down*(height*.45+size*.42),size*.6,std::to_string(pieces.size()));
+    ObjectId result;checkedRepeat(d.addGroup(g,&result));return result;
 }
 
+}
 inline ObjectId collapse(Document& d,std::set<ObjectId> chosen){
     auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
     auto check=[](Error e){if(!e.ok())throw std::runtime_error(e.message);};
-    require(!chosen.empty(),"请圈选连续的 CH₂ 或 CH=CH 重复链段");
-    // If an entire alkane is selected, retain both terminal methyl caps.
-    for(auto id:std::vector<ObjectId>(chosen.begin(),chosen.end())){
-        const auto& a=*d.atoms().alive(id);
-        if(a.element==6 && d.incidentBonds(id).size()==1)chosen.erase(id);
-    }
+    require(!chosen.empty(),"请先框选重复单元");
     for(const auto& group:d.groups().records())if(group.isAlive())
         for(auto ref:group.members)require(ref.kind!=ObjectKind::Atom||!chosen.count(ref.id),"选区包含已分组的结构，请先取消组合");
-    std::vector<End> ends;
-    size_t doubles=0;
+    auto outer=studio_repeat::boundaries(d,chosen);
+    // Retain terminal methyl caps only when the selection lacks attachment
+    // bonds. Never discard selected side branches from a two-ended unit.
+    if(outer.size()<2){
+        std::vector<ObjectId> caps;
+        for(auto id:chosen){
+            auto links=d.incidentBonds(id);
+            if(links.size()==1&&d.atoms().alive(id)->element==6&&studio_repeat::connector(*d.bonds().alive(links.front())))caps.push_back(id);
+        }
+        if(caps.size()+outer.size()==2)for(auto id:caps)chosen.erase(id);
+        outer=studio_repeat::boundaries(d,chosen);
+    }
+    require(!chosen.empty(),"请保留两端连接键并选中间的单元");
+    bool simple=true;size_t piAtoms=0;
     for(auto id:chosen){
         const auto& a=*d.atoms().alive(id);
-        const auto links=d.incidentBonds(id);
-        require(a.element==6 && !a.semantics.charge && !a.semantics.isotope && !a.semantics.radical &&
-                !a.semantics.aromatic && a.semantics.nodeType==uint8_t(NodeType::Element) &&
-                (d.atomLabel(id).empty()||d.atomLabel(id)=="C") && links.size()==2,
-                "请只选择未取代的连续 CH₂ 或 CH=CH 链段");
+        auto links=d.incidentBonds(id);
+        if(a.element!=6||a.semantics.charge||a.semantics.isotope||a.semantics.radical||a.semantics.aromatic||
+           a.semantics.nodeType!=uint8_t(NodeType::Element)||(!d.atomLabel(id).empty()&&d.atomLabel(id)!="C")||links.size()!=2){simple=false;break;}
         int pi=0;
         for(auto link:links){
-            const auto& b=*d.bonds().alive(link);
-            auto other=opposite(b,id);
-            require(b.display==BondDisplay::Normal && b.stereo==BondStereo::None &&
-                    (b.order==BondOrder::Single||b.order==BondOrder::Double),"选区包含不支持收起的键型");
+            auto& b=*d.bonds().alive(link);
+            if(b.display!=BondDisplay::Normal||b.stereo!=BondStereo::None||b.semantics!=BondSemantics::Normal||
+               (b.order!=BondOrder::Single&&b.order!=BondOrder::Double))simple=false;
             if(b.order==BondOrder::Double)++pi;
-            if(!chosen.count(other)){
-                require(b.order==BondOrder::Single,"请完整圈选 CH=CH 单元，包括双键两端");
-                ends.push_back({id,other,link});
-            }
         }
-        require(pi<=1 && (a.semantics.implicitHydrogens<0 || a.semantics.implicitHydrogens==2-pi),
-                "选区内碳原子的氢数与重复单元不符");
-        doubles+=pi;
+        if(pi>1||(a.semantics.implicitHydrogens>=0&&a.semantics.implicitHydrogens!=2-pi))simple=false;
+        piAtoms+=pi;
     }
-    require(ends.size()==2 && ends[0].outside!=ends[1].outside,"选区应是一段两端各连一根单键的碳链");
-    require(doubles==0 || doubles==chosen.size(),"请选择同一种重复单元");
+    if(!simple||(piAtoms&&piAtoms!=chosen.size()))return graph::collapseFragment(d,chosen,outer);
+    const auto& ends=outer;
+    require(ends.size()==2&&ends[0].outside!=ends[1].outside,"请框选一段两端各连一根单键的结构");
+    for(auto e:ends)require(studio_repeat::connector(*d.bonds().alive(e.bond)),"请完整圈选双键两端");
+    size_t doubles=piAtoms;
     const auto first=ends.front(),last=ends.back();
     std::vector<ObjectId> path;
     ObjectId prev=first.outside,here=first.atom;
@@ -137,16 +308,51 @@ inline ObjectId collapse(Document& d,std::set<ObjectId> chosen){
     if(keep==2)for(auto link:d.incidentBonds(tail))
         if(opposite(*d.bonds().alive(link),tail)==first.atom)group.members.emplace_back(ObjectKind::Bond,link);
     Vec2 p=d.atoms().get(first.atom)->position,q=d.atoms().get(tail)->position;
-    double size=d.defaultTextSize(),height=size+std::abs(p.y-q.y);
-    double left=std::min(p.x,q.x)-size*.53,rightX=std::max(p.x,q.x)+size*.27;
-    double baseline=(p.y+q.y)*.5+height*.30;
+    const double size=d.defaultTextSize();
     auto caption=[&](Vec2 at,double font,const char* label){
         ObjectId id;check(d.addText(at,font,label,&id));group.members.emplace_back(ObjectKind::Text,id);
+        return id;
     };
-    caption(Vec2(left,baseline),height,"(");
-    caption(Vec2(rightX,baseline),height,")");
     const auto digits=std::to_string(path.size()/keep);
-    caption(Vec2(rightX+height*.38,baseline+height*.20+size*.18),size*.72,digits.c_str());
+    if(keep==2 && length(q-p)>1e-6){
+        // Center each square bracket on the external single bond.
+        // Use a shared frame so reversed atom order gives the same drawing.
+        Vec2 entry=d.atoms().get(first.outside)->position-p;
+        Vec2 exit=d.atoms().get(last.outside)->position-q;
+        double span=length(q-p);
+        auto crossing=[&](Vec2 atom,Vec2 v){
+            return atom+v*std::min(.43,.43*span/std::max(1.e-6,length(v)));
+        };
+        Vec2 left=crossing(p,entry),right=crossing(q,exit);
+        Vec2 axis=right-left;
+        if(length(axis)<1.e-6)axis=q-p;
+        axis=axis*(1./length(axis));
+        if(axis.x< -1.e-6||(std::abs(axis.x)<=1.e-6&&axis.y<0)){
+            std::swap(left,right);axis=axis*(-1.);
+        }
+        const Vec2 down(-axis.y,axis.x);
+        const double height=std::max(size*1.12,std::min(span*.96,size*1.70));
+        const auto rotation=std::to_string(std::lround(std::atan2(axis.y,axis.x)*65536.*180./3.141592653589793));
+        auto bracket=[&](Vec2 cross,bool opening){
+            // Keep an ordinary editable text fallback for external CDXML readers.
+            Vec2 at=cross+down*(height*.27)-axis*(height*(opening?.065:.265));
+            auto id=caption(at,height,opening?"[":"]");
+            d.extensions(ObjectRef(ObjectKind::Text,id)).set("studio.text.RotationAngle",rotation);
+        };
+        bracket(left,true);bracket(right,false);
+        const double numberSize=size*.60;
+        // Typeset the subscript in the local frame of the closing bracket.
+        Vec2 label=right+axis*(height*.065)+down*(height*.45+numberSize*.70);
+        auto countId=caption(label,numberSize,digits.c_str());
+        d.extensions(ObjectRef(ObjectKind::Text,countId)).set("studio.text.RotationAngle",rotation);
+    }else{
+        const double height=size+std::abs(p.y-q.y);
+        const double left=std::min(p.x,q.x)-size*.53,rightX=std::max(p.x,q.x)+size*.27;
+        const double baseline=(p.y+q.y)*.5+height*.30;
+        caption(Vec2(left,baseline),height,keep==1?"(":"[");
+        caption(Vec2(rightX,baseline),height,keep==1?")":"]");
+        caption(Vec2(rightX+height*.38,baseline+height*.20+size*.18),size*.72,digits.c_str());
+    }
     // Normalized coordinates follow translations, rotations and uniform scaling
     // of the collapsed molecule, even after a CDXML save/reopen.
     const auto origin=d.atoms().get(first.outside)->position;
@@ -163,116 +369,108 @@ inline ObjectId collapse(Document& d,std::set<ObjectId> chosen){
     ObjectId result;check(d.addGroup(group,&result));return result;
 }
 
-inline std::vector<ObjectRef> expand(Document& d,ObjectId groupId){
-    const auto* group=d.groups().alive(groupId);
-    auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
-    auto check=[](Error e){if(!e.ok())throw std::runtime_error(e.message);};
-    require(group && group->label=="Repeat unit" && !group->members.empty(),"请先选择收起的重复结构");
-    const auto members=group->members;
-    require(members.back().kind==ObjectKind::Text && d.texts().alive(members.back().id),"缺少重复次数");
-    const auto digits=d.plainText(members.back().id);
-    require(!digits.empty() && digits.find_first_not_of("0123456789")==std::string::npos,
-            "请先双击重复次数，输入正整数后展开");
-    const auto count=std::strtoul(digits.c_str(),nullptr,10);
-    require(count>0 && count<=10000,"请输入 1 至 10000 的重复次数");
-    std::vector<ObjectId> unit;
-    for(auto ref:members)if(ref.kind==ObjectKind::Atom && d.atoms().alive(ref.id))unit.push_back(ref.id);
-    require(unit.size()==1 || unit.size()==2,"重复单元骨架已改变");
-    std::vector<End> ends;
-    for(auto id:unit)for(auto link:d.incidentBonds(id)){
-        const auto& bond=*d.bonds().alive(link);
-        auto other=opposite(bond,id);
-        if(std::find(unit.begin(),unit.end(),other)==unit.end())ends.push_back({id,other,link});
-    }
-    require(ends.size()==2 && ends[0].outside!=ends[1].outside,"展开需要两端的连接键");
-    auto exitKey=[&](End e){return d.bonds().alive(e.bond)->beginAtom==e.atom?
-        "pst.attr.MoleculeStudioRepeatBegin":"pst.attr.MoleculeStudioRepeatEnd";};
-    if(d.extensions(ObjectRef(ObjectKind::Bond,ends[0].bond)).findValue(exitKey(ends[0])))std::swap(ends[0],ends[1]);
-    const auto first=ends[0],last=ends[1];
-    if(unit.front()!=first.atom)std::reverse(unit.begin(),unit.end());
-    require(unit.back()==last.atom,"重复结构连接位置已改变");
-    const auto pos=[&](ObjectId id){return d.atoms().get(id)->position;};
-    const auto origin=pos(first.outside),oldEnd=pos(last.outside),axis=oldEnd-origin;
-    std::vector<Vec2> points;
-    double handedness=1;
-    auto& bag=d.extensions(ObjectRef(ObjectKind::Atom,first.atom));
-    if(auto shape=bag.findValue("pst.attr.MoleculeStudioRepeatShape")){
-        std::istringstream input(*shape);double x,y;input>>handedness;
-        while(input>>x>>y)points.push_back(origin+axis*x+Vec2(-axis.y,axis.x)*y);
-    }
-    if(points.size()<unit.size()+1){
-        points.clear();for(auto id:unit)points.push_back(pos(id));
-        points.push_back(oldEnd);handedness=1;
-    }
-    const size_t total=count*unit.size();
-    const size_t originalCount=points.size()-1;
-    while(points.size()<=total){
-        size_t n=points.size();
-        Vec2 step=n>=3?points[n-2]-points[n-3]:points[0]-origin;
-        points.push_back(points.back()+step);
-    }
-    points.resize(total+1);
-    std::set<ObjectId> right;std::vector<ObjectId> todo(1,last.outside);
+using studio_repeat::expand;
+
+// Use the expanded unit plus the smaller free end. Pinning both sides of
+// a long chain prevents the layout engine from correcting its bond lengths.
+inline std::vector<ObjectRef> cleanupScope(const Document& d,const std::vector<ObjectRef>& expanded){
+    using namespace studio_repeat;
+    AtomSet selected;
+    for(auto ref:expanded)if(ref.kind==ObjectKind::Atom)selected.insert(ref.id);
+    AtomSet todo=selected,moving=selected;
     while(!todo.empty()){
-        auto id=todo.back();todo.pop_back();
-        if(std::find(unit.begin(),unit.end(),id)!=unit.end() || !right.insert(id).second)continue;
-        for(auto b:d.incidentBonds(id))todo.push_back(opposite(*d.bonds().alive(b),id));
+        AtomSet part;Fragment pending{*todo.begin()};
+        while(!pending.empty()){
+            auto id=pending.back();pending.pop_back();
+            if(!todo.erase(id))continue;
+            part.insert(id);
+            for(auto link:d.incidentBonds(id))pending.push_back(opposite(*d.bonds().alive(link),id));
+        }
+        auto ends=boundaries(d,part);
+        if(ends.size()!=2)continue;
+        auto left=flank(d,ends[0].outside,part);
+        if(left.count(ends[1].outside))continue;
+        auto right=flank(d,ends[1].outside,part);
+        auto& freeEnd=left.size()<right.size()?left:right;
+        moving.insert(freeEnd.begin(),freeEnd.end());
     }
-    if(right.count(first.outside)){
-        // Both flanks are linked through a ring. Keep those atoms fixed and
-        // fit the expanded path between the existing attachment positions.
-        const auto span=points.back()-origin;
-        double norm=dot(span,span);require(norm>1e-12,"重复链端点重合，无法展开");
-        for(auto& p:points){
-            auto v=p-origin;
-            p=origin+axis*(dot(v,span)/norm)+Vec2(-axis.y,axis.x)*((span.x*v.y-span.y*v.x)/norm);
-        }
-    }else{
-        auto oldAxis=oldEnd-pos(last.atom),newAxis=points.back()-points[total-1];
-        require(length(oldAxis)>1e-8 && length(newAxis)>1e-8,"重复链端点重合，无法展开");
-        oldAxis=oldAxis*(1/length(oldAxis));newAxis=newAxis*(1/length(newAxis));
-        bool simple=true;
-        for(auto id:right){
-            if(d.atoms().get(id)->element!=6 || d.incidentBonds(id).size()>2 || !d.atomLabel(id).empty())simple=false;
-            for(auto b:d.incidentBonds(id))if(d.bonds().get(b)->stereo!=BondStereo::None || d.bonds().get(b)->display!=BondDisplay::Normal)simple=false;
-        }
-        for(const auto& g:d.groups().records())if(g.isAlive())for(auto ref:g.members)if(ref.kind==ObjectKind::Atom && right.count(ref.id))simple=false;
-        if(!simple)handedness=1;
-        else if(total%2!=originalCount%2)handedness=-handedness;
-        auto transform=[&](Vec2 p){auto v=p-oldEnd;return points.back()+newAxis*dot(v,oldAxis)+
-            Vec2(-newAxis.y,newAxis.x)*(handedness*(oldAxis.x*v.y-oldAxis.y*v.x));};
-        for(auto id:right)check(d.setAtomPosition(id,transform(pos(id))));
-        for(const auto& g:d.groups().records())if(g.isAlive()&&g.label=="Repeat unit"){
-            bool attached=false;
-            for(auto ref:g.members)if(ref.kind==ObjectKind::Atom && right.count(ref.id))attached=true;
-            if(attached)for(auto ref:g.members)if(ref.kind==ObjectKind::Text && d.texts().alive(ref.id))
-                check(d.setTextPosition(ref.id,transform(d.texts().get(ref.id)->position)));
-        }
-    }
-    bag.erase("pst.attr.MoleculeStudioRepeatShape");
-    d.extensions(ObjectRef(ObjectKind::Bond,last.bond)).erase(exitKey(last));
-    for(size_t i=0;i<unit.size();++i)check(d.setAtomPosition(unit[i],points[i]));
     std::vector<ObjectRef> result;
-    for(auto id:unit)result.emplace_back(ObjectKind::Atom,id);
-    auto end=unit.back();
-    for(size_t i=unit.size();i<total;++i){
-        ObjectId id,b;check(d.addAtom(points[i],6,&id));check(d.addBond(end,id,&b));
-        if(unit.size()==2 && i%2==1)check(d.setBondOrder(b,BondOrder::Double));
-        result.emplace_back(ObjectKind::Atom,id);end=id;
+    for(auto id:moving){
+        ObjectRef ref(ObjectKind::Atom,id);
+        if(!d.extensions(ref).findValue("pst.attr.MoleculeStudioLocked"))result.push_back(ref);
     }
-    auto bond=*d.bonds().alive(last.bond);
-    check(d.setBondEndpoints(last.bond,bond.beginAtom==last.atom?end:bond.beginAtom,bond.endAtom==last.atom?end:bond.endAtom));
-    r62::selection::GroupReport report;
-    r62::selection::ungroup(d,{groupId},false,&report);
-    for(auto ref:members)if(ref.kind==ObjectKind::Text)check(d.removeObject(ref));
     return result;
 }
 
 inline void checkDrawing(const std::string& folder){
     auto require=[](bool ok,const char* message){if(!ok)throw std::runtime_error(message);};
+    // Vinylene + para-phenylene, including a single selected unit.
+    for(int copies:{1,2}){
+        Session session;auto& d=session.doc;
+        studio_repeat::AtomSet picked;
+        auto atom=[&](double x,double y){
+            ObjectId id;require(d.addAtom(Vec2(80+x,130+y),6,&id).ok(),"ring atom");return id;
+        };
+        auto join=[&](ObjectId a,ObjectId b,bool dbl=false){
+            ObjectId link;require(d.addBond(a,b,&link).ok(),"ring edge");
+            if(dbl)require(d.setBondOrder(link,BondOrder::Double).ok(),"ring order");
+        };
+        auto prev=atom(-20,0);
+        for(int k=0;k<copies;++k){
+            double x=100*k;
+            ObjectId ring[6];
+            for(int j=0;j<6;++j){
+                double a=j*3.141592653589793/3;
+                ring[j]=atom(x+20-20*cos(a),20*sin(a));picked.insert(ring[j]);
+            }
+            join(prev,ring[0]);
+            for(int j=0;j<6;++j)join(ring[j],ring[(j+1)%6],j%2==k%2);
+            auto left=atom(x+60,0),right=atom(x+80,0);
+            picked.insert(left);picked.insert(right);
+            join(ring[3],left);join(left,right,true);prev=right;
+        }
+        join(prev,atom(100*copies,0));
+        auto gid=collapse(d,picked);
+        auto members=d.groups().alive(gid)->members;
+        auto count=members.back().id;
+        require(d.stats().aliveAtoms==10&&d.plainText(count)==std::to_string(copies),"phenylene vinylene repeat detection");
+        require(d.plainText(members[members.size()-3].id)=="[","phenylene brackets");
+        Document tmp=d;
+        require(expand(tmp,gid).size()==size_t(8*copies),"unchanged phenylene expansion");
+        require(d.setTextPlain(count,"3").ok(),"edit ring count");
+        auto formula=studio::analyze(d,{{ObjectKind::Group,gid}});
+        require(formula.valid&&formula.plain=="C26H24","ring repeat formula");
+        auto file=folder+"/phenylene"+std::to_string(copies)+".cdxml";
+        require(session.save(file,true).ok(),"save ring unit");
+        Session reopened;require(reopened.open(file).ok(),"reopen ring unit");
+        ObjectId restored=kInvalidObjectId;
+        for(auto& g:reopened.doc.groups().records())if(g.isAlive()&&g.label=="Repeat unit")restored=g.id;
+        require(restored!=kInvalidObjectId&&expand(reopened.doc,restored).size()==24,"expand restored ring unit");
+        int db=0;for(auto& b:reopened.doc.bonds().records())if(b.isAlive()&&b.order==BondOrder::Double)++db;
+        require(db==12&&reopened.doc.stats().aliveAtoms==26,"phenylene connectivity");
+    }
+    for(bool different:{false,true}){
+        Document d;studio_repeat::AtomSet selected;
+        auto add=[&](int z,int x,int y,ObjectId parent){
+            ObjectId id,b;require(d.addAtom(Vec2(x,y),z,&id).ok(),"branch atom");
+            if(parent!=kInvalidObjectId)require(d.addBond(parent,id,&b).ok(),"branch bond");
+            return id;
+        };
+        auto prev=add(6,0,0,kInvalidObjectId);
+        for(int i=0;i<2;++i){
+            auto c=add(6,i*40+20,0,prev);
+            selected.insert(c);selected.insert(add(6,i*40+20,20,c));
+            prev=add(i&&different?7:8,i*40+40,0,c);selected.insert(prev);
+        }
+        add(6,100,0,prev);
+        auto gid=collapse(d,selected);
+        auto count=d.groups().alive(gid)->members.back().id;
+        require(d.plainText(count)==(different?"1":"2"),"branch and element matching");
+        require(expand(d,gid).size()==6&&d.stats().aliveAtoms==8,"restore branch and heteroatoms");
+    }
     // Leave at least two exterior bonds: selecting the entire chain hides
     // the straight-angle regression at the first atom beyond the selection.
-    for(int repeatCount:{2,3,4,24}){
+    for(int repeatCount:{1,2,3,4,24}){
         Document d;std::vector<ObjectId> ids;std::set<ObjectId> chosen;
         for(int i=0;i<repeatCount+5;++i){
             ObjectId id,bond;const double y=(i%2)*12.0;
@@ -325,7 +523,32 @@ inline void checkDrawing(const std::string& folder){
         require(e.ok()&&d.stats().aliveAtoms==(unsaturated?4:3),"repeat count after fold");
         auto count=d.groups().alive(*result)->members.back();
         require(d.plainText(count.id)==(unsaturated?"2":"4"),"count complete units");
+        auto folded=studio::analyze(d,{{ObjectKind::Group,*result}});
+        require(folded.valid&&folded.plain==(unsaturated?"C6H10":"C6H14"),"folded formula");
         require(d.setTextPlain(count.id,"4").ok(),"edit repeat count");
+        auto edited=studio::analyze(d,{{ObjectKind::Atom,atoms.front()}});
+        require(edited.valid&&edited.plain==(unsaturated?"C10H14":"C6H14"),"edited repeat formula");
+        Document serviceDoc;std::vector<ObjectRef> scope;
+        for(const auto& atom:d.atoms().records())if(atom.isAlive())scope.emplace_back(ObjectKind::Atom,atom.id);
+        require(studioio::appendChemical(d,serviceDoc,scope).ok(),"expand service snapshot");
+        require(serviceDoc.stats().aliveAtoms==(unsaturated?10:6)&&d.groups().alive(*result),"service snapshot keeps source folded");
+        int db=0;for(auto& b:serviceDoc.bonds().records())if(b.isAlive()&&b.order==BondOrder::Double)++db;
+        require(db==(unsaturated?4:0),"service snapshot double bond count");
+        {
+            Document rotated=d;
+            auto members=rotated.groups().alive(*result)->members;
+            auto close=members[members.size()-2],open=members[members.size()-3];
+            require(rotated.plainText(open.id)==(unsaturated?"[":"(")&&rotated.plainText(close.id)==(unsaturated?"]":")"),"repeat bracket type");
+            auto matrix=selection::Affine2::rotation(Vec2(100,100),37.);
+            auto target=matrix.apply(rotated.texts().get(count.id)->position);
+            require(studio_geom::transformObjects(rotated,{{ObjectKind::Group,*result}},matrix).ok(),"rotate repeat group");
+            require(length(rotated.texts().get(count.id)->position-target)<1.e-6,"repeat count follows rotation");
+            auto angle=[&](ObjectRef ref){
+                auto value=rotated.extensions(ref).findValue("studio.text.RotationAngle");
+                return value?std::atof(value->c_str()):0.;
+            };
+            require(std::abs(angle(count)-angle(close))<1.&&std::abs(angle(close)-angle(open))<1.,"brackets and count share orientation");
+        }
         auto file=folder+(unsaturated?"/polyene.cdxml":"/alkane.cdxml");
         require(session.save(file,true).ok(),"save repeat unit");
         Session reload;require(reload.open(file).ok(),"reopen repeat unit");
@@ -467,15 +690,47 @@ void App::collapseRepeat(){
         if(g && g->label=="Repeat unit")folded.insert(ref.id);
     }
     if(!folded.empty()){
-        auto expanded=std::make_shared<std::vector<ObjectRef>>();
-        auto applied=s.submit(Command("展开重复结构",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,
-            [folded,expanded](CommandContext& c){
-                try{expanded->clear();for(auto id:folded){
-                    auto refs=repeat_chain::expand(c.document,id);expanded->insert(expanded->end(),refs.begin(),refs.end());
-                }return CommandResult::success();}
-                catch(const std::exception& e){return CommandResult::fail(ErrorCode::InvalidArgument,e.what());}
-            }),"展开重复结构");
-        error(applied);if(applied.ok()){s.selected=*expanded;status="已按重复次数展开";}
+        try{
+            const auto digest=s.doc.digest();
+            Document prepared=s.doc;
+            std::vector<ObjectRef> preview;
+            for(auto id:folded){
+                auto refs=repeat_chain::expand(prepared,id);
+                preview.insert(preview.end(),refs.begin(),refs.end());
+            }
+            auto scope=repeat_chain::cleanupScope(prepared,preview);
+            bool changed=false;
+            auto clean=cleanExpandedGeometry(h,prepared,scope,&changed,{},true);
+            if(!clean.ok()){error(clean);invalidate();return;}
+            std::map<ObjectId,Vec2> positions;
+            for(auto ref:scope)positions[ref.id]=prepared.atoms().alive(ref.id)->position;
+            auto expanded=std::make_shared<std::vector<ObjectRef>>();
+            auto applied=s.submit(Command("展开重复结构",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,
+                [folded,expanded,digest,positions](CommandContext& c){
+                    try{
+                        if(c.document.digest()!=digest)return CommandResult::fail(ErrorCode::RevisionConflict,"结构已改变，请重新展开");
+                        expanded->clear();
+                        for(auto id:folded){
+                            auto refs=repeat_chain::expand(c.document,id);
+                            expanded->insert(expanded->end(),refs.begin(),refs.end());
+                        }
+                        studio_repeat::AtomSet moved;
+                        for(auto& item:positions){
+                            auto atom=c.document.atoms().alive(item.first);
+                            if(!atom)return CommandResult::fail(ErrorCode::InvalidGeometry,"展开原子映射不完整");
+                            if(length(atom->position-item.second)<1.e-8)continue;
+                            studio_repeat::checkedRepeat(c.document.setAtomPosition(item.first,item.second));
+                            moved.insert(item.first);
+                            auto& bag=c.document.extensions({ObjectKind::Atom,item.first});
+                            for(auto key:{"studio.atom.z","pst.attr.MoleculeStudioDisplayZ","pst.attr.xyz"})bag.erase(key);
+                        }
+                        studio_repeat::checkedRepeat(studio_repeat::reflow(c.document,moved));
+                        return CommandResult::success();
+                    }catch(const std::exception& e){return CommandResult::fail(ErrorCode::InvalidArgument,e.what());}
+                }),"展开重复结构");
+            error(applied);
+            if(applied.ok()){s.selected=*expanded;status=changed?"重复结构已展开并自动整理":"已按重复次数展开";}
+        }catch(const std::exception& e){status=e.what();}
         updateInfo();updateCanvasCursor();invalidate();return;
     }
     auto selected=functional_groups::selection(s);

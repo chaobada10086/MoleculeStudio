@@ -3,7 +3,7 @@ void App::shareTemplateSearch(RingLibraryPicker& picker,int origin,bool openFavo
     picker.enableTabs=true;
     picker.initialTab=(origin==0)?0:(origin==1)?1:(origin==2||origin==3)?2:(origin==5)?3:4;
     picker.initialFavorites=openFavorites;
-    picker.model.cue="搜索全部模板库：环、生物分子、试剂、药物分子、自定义模板";
+    picker.model.cue=U(studio_i18n::tr(L"搜索全部模板"));
 
     auto reagentIndices=std::make_shared<std::vector<int>>();
     auto customEntries=std::make_shared<std::vector<custom_templates::Entry>>();

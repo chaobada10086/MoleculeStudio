@@ -177,6 +177,36 @@ inline Error transformObjects(Document& doc, const std::vector<ObjectRef>& refs,
     const Vec2 translationDelta(matrix.m02, matrix.m12);
     const double kPi = 3.14159265358979323846;
 
+    // Old vinyl groups had an upright count even on a slanted bracket.
+    // Bring the count into the bracket frame before rotating both together.
+    if(!translationOnly&&matrix.determinant()>0&&std::abs(std::atan2(matrix.m10,matrix.m00))>1e-9){
+        std::set<ObjectId> texts;
+        for(auto ref:leaves)if(ref.kind==ObjectKind::Text)texts.insert(ref.id);
+        for(const auto& group:doc.groups().records()){
+            if(!group.isAlive()||group.label!="Repeat unit"||group.members.size()<3)continue;
+            const auto count=group.members.back(),close=group.members[group.members.size()-2];
+            if(count.kind!=ObjectKind::Text||close.kind!=ObjectKind::Text||
+               !texts.count(count.id)||!texts.count(close.id))continue;
+            const auto* number=doc.texts().alive(count.id);
+            const auto* bracket=doc.texts().alive(close.id);
+            if(!number||!bracket||(doc.plainText(close.id)!=")"&&doc.plainText(close.id)!="]"))continue;
+            const Document& source=doc;
+            auto angle=source.extensions(close).findValue("studio.text.RotationAngle");
+            if(!angle)continue;
+            const std::string rotation=*angle;
+            auto before=source.extensions(count).findValue("studio.text.RotationAngle");
+            if(before&&std::abs(std::atof(before->c_str())-std::atof(rotation.c_str()))<1.)continue;
+            if(!source.extensions(count).findValue("pst.attr.MoleculeStudioRepeatOffset")&&
+               !source.extensions(close).findValue("pst.attr.MoleculeStudioRepeatOffset")){
+                const double a=std::atof(rotation.c_str())/65536.*kPi/180.;
+                const Vec2 axis(std::cos(a),std::sin(a)),down(-axis.y,axis.x);
+                auto e=doc.setTextPosition(count.id,bracket->position+axis*(bracket->size*.33)+
+                    down*(bracket->size*.18+number->size*.70));
+                if(!e.ok())return e;
+            }
+            doc.extensions(count).set("studio.text.RotationAngle",rotation);
+        }
+    }
     std::set<ObjectId> handledTableTexts;
     std::vector<ObjectRef> fallback;
     selection::TransformReport local;

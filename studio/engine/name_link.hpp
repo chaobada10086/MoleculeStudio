@@ -191,6 +191,12 @@ inline uint64_t structureDigest(const Document& doc, const std::vector<ObjectRef
         byId[*it] = atomToken(doc, *atom, cx, cy);
         tokens.push_back("a:" + byId[*it]);
     }
+    for(const auto& g:doc.groups().records())if(g.isAlive()&&g.label=="Repeat unit"&&!g.members.empty()){
+        auto countRef=g.members.back();
+        if(countRef.kind!=ObjectKind::Text||!doc.texts().alive(countRef.id))continue;
+        for(auto member:g.members)if(member.kind==ObjectKind::Atom&&atoms.count(member.id))
+            tokens.push_back("repeat:"+byId[member.id]+":"+doc.plainText(countRef.id));
+    }
     size_t bonds = 0;
     for (const auto& bond : doc.bonds().records()) {
         if (!bond.isAlive()) continue;

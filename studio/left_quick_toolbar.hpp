@@ -169,7 +169,7 @@ struct LeftQuickToolbar {
         bool highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
         bool envDark = false;
         if (const char* env = std::getenv("MOLECULE_STUDIO_DARK_THEME")) envDark = env[0] == '1';
-        bool dark = envDark || colorLuminance(skin.frame) < 0.35;
+        bool dark = envDark || skin.style==studio_ui::SkinStyle::Night || colorLuminance(skin.frame) < 0.35;
         if (highContrast) {
             COLORREF winBg = GetSysColor(COLOR_WINDOW);
             dark = colorLuminance(studio_ui::fromColorRef(winBg)) < 0.35;
@@ -205,13 +205,23 @@ struct LeftQuickToolbar {
             p.disabledIcon = Color(112, 92, 106, 126);
             p.mutedText = Color(255, 92, 106, 128);
             p.affordance = Color(255, 122, 134, 152);
-            p.hoverBg = skin.hover;
+            p.hoverBg = studio_ui::mix(Color(Color::White),skin.accent,.17);
             p.pressedBg = studio_ui::mix(skin.selected, skin.hover, 0.45);
             p.activeBg = skin.selected;
             p.activeBorder = studio_ui::mix(skin.accent, skin.selected, 0.55);
             p.activeIcon = skin.accent;
             p.shadowOuter = Color(16, 18, 28, 45);
             p.shadowInner = Color(10, 18, 28, 45);
+        }
+        if(!highContrast&&skin.style==studio_ui::SkinStyle::Night){
+            p.gutter=p.surface=skin.rail;p.divider=Color(255,61,79,104);
+            p.icon=Color(220,228,237);
+            p.activeIcon=Color(197,228,255);
+            p.activeBg=studio_ui::mix(p.surface,skin.accent,.43);
+            p.hoverBg=studio_ui::mix(p.surface,Color(Color::White),.18);
+        }else if(!highContrast&&!dark&&skin.style==studio_ui::SkinStyle::Paper){
+            p.surface=skin.panel;p.divider=skin.border;p.icon=Color(255,60,53,45);
+            p.shadowInner=p.shadowOuter=Color(0,0,0,0);
         }
         return p;
     }
@@ -270,7 +280,13 @@ struct LeftQuickToolbar {
                 {"left.bond.dative", "配位", "arrow", "chooseMultipleBondsTool_DativeBond"},
                 {"left.bond.chain", "曲折链", "chain", "chooseAlkaneTool_Snaking_Chain"}
             };
-            bonds.activeItem = 0;
+            const auto allBonds=bonds.items;
+            bonds.items={allBonds[0],allBonds[1],allBonds[6],allBonds[7],allBonds[8],allBonds[9],allBonds[10],allBonds[11],allBonds[12],allBonds[13]};
+            bonds.activeItem=0;
+            addDirect("left.bond.triple","三键","triple","chooseMultipleBondsTool_TripleBond");
+            auto& wedges=beginFlyout("left.wedges","楔形键");
+            wedges.items={allBonds[3],allBonds[4],allBonds[5]};
+            wedges.activeItem=0;
         }
         {
             auto& rings = beginFlyout("left.rings", "环与碳链", false);
@@ -313,6 +329,7 @@ struct LeftQuickToolbar {
             if (arrowsGroup.items.empty()) {
                 arrowsGroup.items.push_back(Entry{"left.arrow.8", "箭头", "arrow", "chooseArrowTool_Large_Solid", 0, 8u, true, true});
             }
+            arrowsGroup.items.push_back(Entry{"left.branchFlow","多头流程图…","arrow","@branchFlow",0,0,false,true});
             arrowsGroup.activeItem = 0;
         }
         {
@@ -449,7 +466,7 @@ struct LeftQuickToolbar {
         HostState st = queryState();
         // Sync active flyout defaults when the user chooses a tool via top ribbon or shortcut.
         for (auto& slot : slots) {
-            if (!slot.isFlyout) continue;
+            if (!slot.isFlyout||slot.id=="left.bonds"||slot.id=="left.wedges") continue;
             if (slot.isArrowGroup) {
                 for (size_t i = 0; i < slot.items.size(); ++i) {
                     if (slot.items[i].arrowPresetId == st.arrowPreset) {
@@ -744,7 +761,29 @@ struct LeftQuickToolbar {
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         g.Clear(pal.gutter);
 
-        drawRoundedCard(g, cardRect, 10.f, pal);
+        const auto& design=studio_ui::skinColors();
+        const bool night=design.style==studio_ui::SkinStyle::Night;
+        const bool notebook=design.style==studio_ui::SkinStyle::Paper;
+        const bool islands=design.style==studio_ui::SkinStyle::Islands&&!scrollable;
+        if(islands){
+            // The visible islands use the same tool bounds as the hit test.
+            float top=0,bottom=0;
+            auto finish=[&]{
+                if(bottom>top)drawRoundedCard(g,RectF(cardRect.X,top-3,cardRect.Width,bottom-top+6),15,pal);
+            };
+            for(const auto& slot:slots)if(slot.visible){
+                if(bottom==0||slot.dividerBefore){finish();top=slot.rect.Y;}
+                bottom=slot.rect.GetBottom();
+            }
+            finish();
+        }else if(design.style==studio_ui::SkinStyle::Print){
+            auto r=cardRect;r.Inflate(-2,-2);studio_ui::round(g,RectF(r.X+2,r.Y+2,r.Width,r.Height),1,design.border);
+            studio_ui::round(g,r,1,design.panel);Pen edge(design.border,1);g.DrawRectangle(&edge,r);
+        }else if(design.style==studio_ui::SkinStyle::Minimal){
+            studio_ui::round(g,cardRect,cardRect.Width*.5f,design.panel);
+            GraphicsPath rim;studio_ui::roundPath(rim,cardRect,cardRect.Width*.5f);
+            Pen edge(design.border,1);g.DrawPath(&edge,&rim);
+        }else if(!night)drawRoundedCard(g,cardRect,notebook?1.5f:10.f,pal);
 
         // Group dividers between sections
         Pen divPen(pal.divider, 1.f);
@@ -753,7 +792,7 @@ struct LeftQuickToolbar {
             if (!slot.visible || !slot.dividerBefore) continue;
             if (i == 0 || !slots[i - 1].visible) continue;
             float divY = (slots[i - 1].rect.GetBottom() + slot.rect.Y) * 0.5f;
-            g.DrawLine(&divPen, cardRect.X + 7.f, divY, cardRect.GetRight() - 7.f, divY);
+            if(!islands)g.DrawLine(&divPen, cardRect.X + 7.f, divY, cardRect.GetRight() - 7.f, divY);
         }
 
         // Scroll chevrons when window height is very small
@@ -791,33 +830,50 @@ struct LeftQuickToolbar {
             const bool hot = (hoverSlot == int(i)) && enabled;
             const bool pressed = (pressedSlot == int(i)) && enabled;
 
-            if (active) {
+            if(design.style==studio_ui::SkinStyle::Minimal&&!active&&!opened&&!hot&&!pressed){
+                auto face=slot.rect;face.Inflate(-1,-1);
+                SolidBrush shade(design.soft);Pen rim(design.border,.9f);
+                g.FillEllipse(&shade,face);g.DrawEllipse(&rim,face);
+            }
+            if(active&&(design.style==studio_ui::SkinStyle::Print||design.style==studio_ui::SkinStyle::Minimal)){
+                studio_ui::activeTool(g,slot.rect,design);
+            }else if (active) {
                 GraphicsPath pill;
-                studio_ui::roundPath(pill, slot.rect, 6.f);
+                studio_ui::roundPath(pill, slot.rect, design.radius(6.f,slot.rect.Height));
                 SolidBrush ab(pal.activeBg);
                 g.FillPath(&ab, &pill);
-                Pen ap(pal.activeBorder, 1.f);
-                g.DrawPath(&ap, &pill);
+                if(night||notebook){
+                    studio_ui::round(g,RectF(slot.rect.X-2,slot.rect.Y+3,3.f,slot.rect.Height-6),1.5f,pal.activeIcon);
+                }else{
+                    Pen ap(pal.activeBorder, 1.f);
+                    g.DrawPath(&ap, &pill);
+                }
             } else if (opened) {
                 GraphicsPath pill;
-                studio_ui::roundPath(pill, slot.rect, 6.f);
+                studio_ui::roundPath(pill, slot.rect, design.radius(6.f,slot.rect.Height));
                 SolidBrush ob(pal.pressedBg);
                 g.FillPath(&ob, &pill);
                 Pen op(pal.border, 1.f);
                 g.DrawPath(&op, &pill);
             } else if (pressed) {
                 GraphicsPath pill;
-                studio_ui::roundPath(pill, slot.rect, 6.f);
+                studio_ui::roundPath(pill, slot.rect, design.radius(6.f,slot.rect.Height));
                 SolidBrush pb(pal.pressedBg);
                 g.FillPath(&pb, &pill);
             } else if (hot) {
                 GraphicsPath pill;
-                studio_ui::roundPath(pill, slot.rect, 6.f);
+                studio_ui::roundPath(pill, slot.rect, design.radius(6.f,slot.rect.Height));
                 SolidBrush hb(pal.hoverBg);
                 g.FillPath(&hb, &pill);
             }
 
-            const Color glyphColor = !enabled ? pal.disabledIcon : active ? pal.activeIcon : pal.icon;
+            if (hot && !pressed && !opened) {
+                GraphicsPath outline;
+                studio_ui::roundPath(outline, slot.rect, design.radius(6.f,slot.rect.Height));
+                Pen edge(pal.activeIcon, 1.15f);
+                g.DrawPath(&edge, &outline);
+            }
+            const Color glyphColor = !enabled ? pal.disabledIcon : (active || hot) ? pal.activeIcon : pal.icon;
             if (slot.isColorSlot) {
                 const float tile = std::min(24.f, std::max(18.f, slot.rect.Width - 6.f));
                 RectF tileRect(slot.rect.X + (slot.rect.Width - tile) * 0.5f,
@@ -911,7 +967,7 @@ struct LeftQuickToolbar {
             return;
         }
 
-        if (entry.stickyDefault) slot.activeItem = size_t(itemIndex);
+        if (entry.stickyDefault&&slot.id!="left.bonds"&&slot.id!="left.wedges") slot.activeItem = size_t(itemIndex);
         closeFlyout(false);
 
         if (slot.isArrowGroup && entry.arrowPresetId) {
@@ -1243,7 +1299,14 @@ struct LeftQuickToolbar {
             Color fg = !enabled ? pal.disabledIcon : active ? pal.activeIcon : pal.icon;
             if (slot.isArrowGroup) {
                 RectF previewBox(r.X + 6.f, r.Y + 5.f, 38.f, r.Height - 10.f);
-                arrowPreview(g, entry.arrowPresetId ? entry.arrowPresetId : 8u, previewBox, fg);
+                if(entry.cmd=="@branchFlow"){
+                    Pen line(fg,1.3f);float x=r.X+25,y=r.Y+12;
+                    g.DrawLine(&line,x,y-6,x,y);g.DrawLine(&line,x-12,y,x+12,y);
+                    for(int i=-1;i<=1;i++){
+                        float a=x+12*i;g.DrawLine(&line,a,y,a,y+10);
+                        g.DrawLine(&line,a-3,y+7,a,y+10);g.DrawLine(&line,a+3,y+7,a,y+10);
+                    }
+                }else arrowPreview(g, entry.arrowPresetId ? entry.arrowPresetId : 8u, previewBox, fg);
                 txt(g, entry.label, RectF(r.X + 49.f, r.Y, r.Width - 55.f, r.Height), 11.f, fg, active, false);
             } else {
                 const float side = 17.f;

@@ -17,6 +17,7 @@
 #include "cdx_binary.hpp"
 #include "page_defaults.hpp"
 #include "engine/name_link.hpp"
+#include "repeat_graph.hpp"
 #include "clipboard_image.hpp"
 namespace studioio {
 using namespace r62; using namespace core;
@@ -223,7 +224,7 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
         // re-emitted at their pre-paste coordinates on a later CDXML save.
         // A pasted copy gets fresh object ids, so a stored structure link would
         // point at unrelated objects; the copy starts unlinked instead.
-        for(auto& v:src.extensions(old).entries())if((v.key.compare(0,4,"pst.")!=0||v.key.find("pst.attr.MoleculeStudioCatalytic")==0||v.key.compare(0,30,"pst.attr.MoleculeStudioProject")==0||v.key=="pst.attr.AtomMap"||v.key=="pst.attr.MoleculeStudioRole"||v.key=="pst.attr.MoleculeStudioLonePairs"||
+        for(auto& v:src.extensions(old).entries())if((v.key.compare(0,4,"pst.")!=0||v.key.find("pst.attr.MoleculeStudioCatalytic")==0||v.key.compare(0,30,"pst.attr.MoleculeStudioProject")==0||v.key=="pst.attr.AtomMap"||v.key.find("pst.attr.MoleculeStudioRepeat")==0||v.key=="pst.attr.MoleculeStudioRole"||v.key=="pst.attr.MoleculeStudioLonePairs"||
             v.key=="pst.attr.MoleculeStudioRadicalPosition"||v.key=="pst.attr.MoleculeStudioChargePosition"||
             v.key=="pst.attr.MoleculeStudioLiteralLabel"||v.key=="pst.attr.MoleculeStudioLonePairColor"||v.key=="pst.attr.MoleculeStudioLonePairPositions"||
             v.key=="pst.attr.ShowPerspective"||v.key=="pst.attr.MoleculeStudioHaworthSide"||v.key=="pst.attr.MoleculeStudioHaworthPlain"||v.key=="pst.attr.MoleculeStudioChargeCircle"||v.key=="pst.attr.BoldWidth"||v.key=="pst.attr.IgnoreWarnings"||v.key=="pst.attr.InterpretChemically"||v.key=="pst.attr.Visible"||v.key=="pst.attr.ElementList"||v.key=="pst.attr.MoleculeStudioCandidates"||v.key=="pst.attr.GenericNickname"||
@@ -318,6 +319,21 @@ inline Error append(const Document& src,Document& dst,const std::vector<ObjectRe
     }
     if(mapping)mapping->swap(map);
     return error;
+}
+// Chemical services need the full connectivity, unlike drawing copy/paste.
+inline Error appendChemical(const Document& src,Document& dst,const std::vector<ObjectRef>& refs,
+                            std::vector<ObjectRef>* inserted=nullptr){
+    std::set<ObjectId> atoms;
+    for(auto ref:refs)if(ref.kind==ObjectKind::Atom)atoms.insert(ref.id);
+    auto groups=studio_repeat::affected(src,atoms);
+    if(groups.empty())return append(src,dst,refs,Vec2(),inserted);
+    try{
+        Document expanded=src;
+        studio_repeat::materialize(expanded,groups,atoms);
+        std::vector<ObjectRef> scope;
+        for(auto id:atoms)scope.emplace_back(ObjectKind::Atom,id);
+        return append(expanded,dst,scope,Vec2(),inserted);
+    }catch(const std::exception& e){return Error(ErrorCode::InvalidArgument,e.what());}
 }
 inline UINT nativeFormat(){return RegisterClipboardFormatW(L"MoleculeStudio.DocumentSelection.v2");}
 // Host hook for OLE publishing. When set, copy() hands the selection to the
@@ -584,8 +600,24 @@ inline void selectionOverlay(integration::Session& s,render::OverlayScene& out){
     using namespace render;auto v=s.view();double unit=v.deviceRadiusToDocument(v.dpiScale*.75);
     auto segment=[&](Vec2 a,Vec2 b,uint32_t color,double width){Primitive p;p.kind=PrimKind::Segment;p.points={a,b};p.layer=LayerId(900);p.z=100;p.style.stroke=Paint(color,true);p.style.strokeWidth=unit*width;p.style.fill.enabled=false;p.bounds=geom::computeBounds(p,.6);out.scene().add(p);};
     Page page=Page::get(s.doc);double x=page.x,y=page.y;
-    for(int c=0;c<=page.across;c++)segment(Vec2(x+c*page.width,y),Vec2(x+c*page.width,y+page.down*page.height),0xD9DEE3FF,1);
-    for(int r=0;r<=page.down;r++)segment(Vec2(x,y+r*page.height),Vec2(x+page.across*page.width,y+r*page.height),0xD9DEE3FF,1);
+    // Page boundaries are overlays. Leave ink visible at every crossing.
+    auto guide=[&](Vec2 a,Vec2 b,uint32_t color,double width){
+        const bool vertical=a.x==b.x;
+        double pad=unit*2,at=vertical?a.y:a.x,last=vertical?b.y:b.x;
+        auto point=[&](double v){return vertical?Vec2(a.x,v):Vec2(v,a.y);};
+        std::vector<std::pair<double,double>> cuts;
+        for(auto box:s.inkAlongGuide({a.x-pad,a.y-pad,b.x+pad,b.y+pad}))
+            cuts.emplace_back((vertical?box.y0:box.x0)-pad,(vertical?box.y1:box.x1)+pad);
+        std::sort(cuts.begin(),cuts.end());
+        for(auto cut:cuts){
+            if(at<cut.first)segment(point(at),point(std::min(last,cut.first)),color,width);
+            at=std::max(at,cut.second);
+            if(at>=last)return;
+        }
+        if(at<last)segment(point(at),b,color,width);
+    };
+    for(int c=0;c<=page.across;c++)guide(Vec2(x+c*page.width,y),Vec2(x+c*page.width,y+page.down*page.height),0xD9DEE3FF,1);
+    for(int r=0;r<=page.down;r++)guide(Vec2(x,y+r*page.height),Vec2(x+page.across*page.width,y+r*page.height),0xD9DEE3FF,1);
     // Arrow editing uses its geometric endpoints and bend/head handles rather
     // than unrelated rectangle corners. These are the same handles used by T10.
     for(auto r:s.selected)if(r.kind==ObjectKind::Arrow){arrows::ArrowParams params;bool ok=false;if(arrows::readArrow(s.doc,r.id,&params,&ok).ok()){for(auto h:arrows::arrowHandles(params,s.doc.defaultLineWidth(),arrows::Tessellation())){Primitive p;p.kind=PrimKind::Rect;p.points={h.point-Vec2(unit*2,unit*2),h.point+Vec2(unit*2,unit*2)};p.layer=LayerId(900);p.z=102;p.style.fill=Paint(0x7CB9E8FF,true);p.style.stroke.enabled=false;p.bounds=Box(p.points[0],p.points[1]);out.scene().add(p);}}}

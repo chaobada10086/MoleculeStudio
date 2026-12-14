@@ -295,7 +295,7 @@ struct NmrDialog {
         studio_ui::label(g,L"NMR 谱图预测",RectF(40.f,0.f,112.f,45.f),14.f,studio_ui::ink(),true,false,false);
         computeHeaderSegments(width);
         RectF track(segRects[0].X-3.f,6.f,segRects[2].GetRight()-segRects[0].X+6.f,34.f);
-        studio_ui::round(g,track,8.f,Color(255,241,244,249));
+        studio_ui::round(g,track,8.f,studio_ui::skinColors().soft);
         const wchar_t* names[]={L"¹H 氢谱",L"¹³C 碳谱",L"¹⁹F 氟谱"};
         for(int i=0;i<3;++i){
             const RectF& sr=segRects[i];
@@ -307,17 +307,17 @@ struct NmrDialog {
             if(active){
                 GraphicsPath sp;studio_ui::roundPath(sp,sr,6.f);
                 SolidBrush sb(Color(255,255,255,255));g.FillPath(&sb,&sp);
-                Pen sborder(Color(255,216,225,238),1.f);g.DrawPath(&sborder,&sp);
+                Pen sborder(acc,1.4f);g.DrawPath(&sborder,&sp);
             }else if(hot){
-                studio_ui::round(g,sr,6.f,Color(255,232,237,245));
+                studio_ui::pointerTile(g,sr,false,6.f);
             }
             std::wstring text=names[i];
             if(busy)text+=L" …";
             else if(done)text+=L" ✓";
             else if(na)text+=L" · 不适用";
             else if(err)text+=L" !";
-            Color textColor=active?acc:na?Color(255,148,163,184):err?Color(255,185,28,28):studio_ui::ink();
-            studio_ui::label(g,text,RectF(sr.X+4.f,sr.Y,std::max(1.f,sr.Width-8.f),sr.Height),11.5f,textColor,active,true,true);
+            Color textColor=err?Color(255,185,28,28):na?studio_ui::muted():active?studio_ui::skinColors().strong:studio_ui::ink();
+            studio_ui::label(g,text,RectF(sr.X+4.f,sr.Y,std::max(1.f,sr.Width-8.f),sr.Height),12.5f,textColor,active,true,true);
         }
     }
     void drawStatusBar(Graphics& g,float width){
@@ -516,6 +516,7 @@ struct NmrDialog {
         }
         auto bounds=structure->scene.bounds();if(bounds.empty())return;
         int width=std::max(1,int(body.Width)),height=std::max(1,int(body.Height));r62::render::View view;view.widthPx=width;view.heightPx=height;view.defaultStrokeWidth=structure->doc.defaultLineWidth();view.transform.center=(bounds.min+bounds.max)*.5;view.transform.scale=std::min((width-24)/std::max(1.,bounds.width()),(height-24)/std::max(1.,bounds.height()))*(interactive?structureZoom:1);view.transform.dpiScale=1;view.transform.viewportCenter=Vec2(width*.5,height*.5)+(interactive?structurePan:Vec2());
+        const auto& drawing=interactive&&bareStructure?bareStructure->scene:structure->scene;
         const auto hoverTransform=view.transform;
 #ifdef MOLECULE_STUDIO_DX11
         if(interactive&&!legacyPreview){
@@ -524,7 +525,7 @@ struct NmrDialog {
                 double ratio=double(dpi)/96;view.widthPx=std::max(1,int(body.Width*ratio));view.heightPx=std::max(1,int(body.Height*ratio));
                 view.transform.dpiScale=ratio;view.transform.viewportCenter=(Vec2(width*.5,height*.5)+structurePan)*ratio;
                 render::RenderStats stats;
-                if(structureRenderer->draw(structure->scene,nullptr,view,&stats).ok()){
+                if(structureRenderer->draw(drawing,nullptr,view,&stats).ok()){
                     auto state=g.Save();g.SetClip(body,CombineModeIntersect);
                     bool shown=structureRenderer->composite(g,body);g.Restore(state);if(shown){assignmentOverlay(g,rect,hoverTransform);return;}
                 }
@@ -532,7 +533,7 @@ struct NmrDialog {
         }
 #endif
         view.transform=hoverTransform;view.widthPx=width;view.heightPx=height;
-        auto scene=structure->scene;for(auto& primitive:scene.mutablePrimitives())primitive.source=ObjectRef();r62::render::Batcher batcher;r62::render::BatchStats stats;r62::render::Batch batch;batcher.sync(scene,view,structure->measurer.get(),&stats);batcher.buildBatch(scene,view,false,&batch,&stats);
+        auto scene=drawing;for(auto& primitive:scene.mutablePrimitives())primitive.source=ObjectRef();r62::render::Batcher batcher;r62::render::BatchStats stats;r62::render::Batch batch;batcher.sync(scene,view,structure->measurer.get(),&stats);batcher.buildBatch(scene,view,false,&batch,&stats);
         auto saved=g.Save();g.SetClip(body,CombineModeIntersect);g.TranslateTransform(body.X,body.Y);olepreview::fillBatch(g,batch,view.transform.scale*view.defaultStrokeWidth);g.Restore(saved);if(interactive)assignmentOverlay(g,rect,hoverTransform);
     }
     void drawConfidence(Graphics& g,float width,float y){
@@ -594,14 +595,20 @@ struct NmrDialog {
             if(!keepChart&&intersects(chart))drawChart(g,chart);
             if(!keepStructure&&intersects(molecule))drawStructure(g,molecule);
         }else{
-            RectF emptyCard(16.f,float(plotTop),std::max(100.f,width-32.f),plotHeight(height));
+            RectF emptyCard=chartRect;
             if(intersects(emptyCard)){
                 drawCard(g,emptyCard,10.f);
                 bool na=!errorMessage.empty()&&absentNucleus(errorMessage);
                 auto message=W(loading?"正在进行本地核磁预测，请稍候…":errorMessage.empty()?"请选择谱种开始预测":errorMessage);
-                studio_ui::label(g,message,emptyCard,14.f,na?studio_ui::muted():studio_ui::ink(),false,true,true);
+                RectF safe(emptyCard.X+14,emptyCard.Y+8,std::max(1.f,emptyCard.Width-50),std::max(1.f,emptyCard.Height-16));
+                StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
+                SolidBrush brush(na?studio_ui::muted():studio_ui::ink());
+                auto localized=studio_i18n::tr(message);
+                g.DrawString(localized.c_str(),-1,studio_ui::cachedFont(14,false),safe,&fmt,&brush);
+                
             }
         }
+        if(peaks.empty()&&intersects(moleculeRect))drawCard(g,moleculeRect,10.f);
         if(window){
             SolidBrush grip(Color(255,209,217,228));
             for(int i=0;i<2;++i){
@@ -1070,14 +1077,28 @@ struct NmrDialog {
         if(msg==WM_DESTROY){d->cancelPredictions();d->window=0;return 0;}if(msg==WM_CLOSE){if(d->closePage)d->closePage();else DestroyWindow(h);return 0;}return DefWindowProcW(h,msg,w,l);}
     static void applyAnnotations(Document& doc,const std::vector<Peak>& peaks,const std::map<int,ObjectId>& ids,bool carbon,bool fluorine=false){
         std::map<ObjectId,std::vector<Peak>> atoms;for(auto p:peaks){std::istringstream in(p.atom);std::string id;while(std::getline(in,id,',')){auto found=ids.find(atoi(id.c_str()));if(found!=ids.end())atoms[found->second].push_back(p);}}
-        std::vector<Box> occupied;for(const auto& atom:doc.atoms().records())if(atom.isAlive()){double r=doc.atomLabel(atom.id).empty()?2:doc.defaultTextSize()*.65;occupied.push_back(Box(atom.position-Vec2(r,r),atom.position+Vec2(r,r)));}
+        std::vector<Box> occupied;
+        const auto& visual=r62::arrows::mechanismVisualBoxes(doc);
+        for(const auto& atom:doc.atoms().records())if(atom.isAlive()){
+            auto found=visual.find(atom.id);
+            if(found!=visual.end()&&found->second.hasBody)
+                occupied.push_back(r62::arrows::mechanismLabelEnvelope(found->second));
+            else occupied.push_back(Box(atom.position-Vec2(2,2),atom.position+Vec2(2,2)));
+        }
+        for(const auto& bond:doc.bonds().records())if(bond.isAlive()){
+            Vec2 a=doc.atoms().get(bond.beginAtom)->position,b=doc.atoms().get(bond.endAtom)->position;
+            for(int i=1;i<8;++i){
+                Vec2 p=a+(b-a)*(i/8.);
+                occupied.push_back(Box(p-Vec2(2,2),p+Vec2(2,2)));
+            }
+        }
         for(const auto& entry:atoms){auto ref=ObjectRef(ObjectKind::Atom,entry.first);const auto& atom=*doc.atoms().get(entry.first);auto& bag=doc.extensions(ref);tinyxml2::XMLDocument tags;
             if(auto raw=bag.findValue("studio.atom.tags"))tags.Parse(raw->c_str());if(!tags.RootElement())tags.InsertEndChild(tags.NewElement("tags"));auto root=tags.RootElement();
             for(auto t=root->FirstChildElement("tag");t;){auto next=t->NextSiblingElement("tag");auto name=t->Attribute("name");if(name&&std::string(name).find("MoleculeStudio.NMR.")==0)root->DeleteChild(t);t=next;}
             double size=std::max(6.,doc.defaultTextSize()*.8),w=0;std::vector<std::string> labels;
             for(auto p:entry.second){char label[32];snprintf(label,sizeof(label),"%.2f",p.ppm);labels.push_back(p.label.empty()?std::string(label):p.label);w=std::max(w,size*.56*labels.back().size());}
             double height=size*1.15*labels.size(),best=1e100;Vec2 offset;
-            for(int step=0;step<32;++step){double angle=step*6.283185307179586/32;Vec2 dir(cos(angle),sin(angle));double radius=doc.defaultTextSize()*1.5+std::max(w,height)*.35;Vec2 center=atom.position+dir*radius;Box box(center-Vec2(w*.5,height*.5),center+Vec2(w*.5,height*.5));double score=0;
+            for(int step=0;step<32*6;++step){if(step%32==0&&best<1.)break;double angle=(step%32)*6.283185307179586/32;Vec2 dir(cos(angle),sin(angle));double radius=doc.defaultTextSize()*1.5+std::max(w,height)*.35+(step/32)*size;Vec2 center=atom.position+dir*radius;Box box(center-Vec2(w*.5,height*.5),center+Vec2(w*.5,height*.5));double score=0;
                 for(auto b:occupied){double x=std::max(0.,std::min(box.max.x,b.max.x+2)-std::max(box.min.x,b.min.x-2)),y=std::max(0.,std::min(box.max.y,b.max.y+2)-std::max(box.min.y,b.min.y-2));score+=x*y*100;}
                 for(const auto& b:doc.bonds().records())if(b.isAlive()&&(b.beginAtom==entry.first||b.endAtom==entry.first)){Vec2 v=doc.atoms().get(b.beginAtom==entry.first?b.endAtom:b.beginAtom)->position-atom.position;double l=length(v);if(l>0)score+=std::pow(std::max(0.,dot(dir,v*(1/l))),8)*100;}
                 score+=step*.001;if(score<best){best=score;offset=box.min-atom.position+Vec2(0,size*.85);}}

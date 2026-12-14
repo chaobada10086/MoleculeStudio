@@ -202,7 +202,17 @@ bool App::beginSelectionTransform(Vec2 pixel,uint32_t modifiers){
         transformPivot=hit==8?(transformBox.min+transformBox.max)*.5:points[opposite[hit]];
     }
     transformPress=s.view().toDocument(pixel);transformMatrix=selection::Affine2();transformRefs=s.selected;
-    transformOwned=studioio::expanded(s.doc,transformRefs);transformPreviewDocument=0;s.cancel();
+    transformOwned=studioio::expanded(s.doc,transformRefs);
+    if(hit==8)for(const auto& group:s.doc.groups().records()){
+        if(!group.isAlive()||group.label!="Repeat unit")continue;
+        bool included=true,hasAtom=false;
+        for(auto member:group.members)if(member.kind==ObjectKind::Atom){
+            hasAtom=true;if(!transformOwned.count(member))included=false;
+        }
+        if(hasAtom&&included)for(auto member:group.members)
+            if(member.kind==ObjectKind::Text&&transformOwned.insert(member).second)transformRefs.push_back(member);
+    }
+    transformPreviewDocument=0;s.cancel();
 #ifdef MOLECULE_STUDIO_DX11
     ++rotationGesture;rotationTargets.clear();rotationGpuEligible=dx11Renderer&&hit==8&&!r62::advanced::readCamera(s.doc).enabled;
     double sweepRadius=0;

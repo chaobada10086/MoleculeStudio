@@ -670,14 +670,14 @@ struct TlcDialog {
                     bool selected = (c.laneId == laneId);
                     GraphicsPath p;
                     safeRoundPath(p, r, pf(6));
-                    Color fill = selected ? studio_ui::mix(Color(255, 255, 255, 255), accent, 0.11)
+                    Color fill = selected ? skin.selected
                                : hovered  ? skin.hover
                                           : Color(255, 255, 255, 255);
                     Color bd = selected ? accent
                              : hovered  ? studio_ui::mix(Color(255, 205, 212, 222), accent, 0.45)
                                         : Color(255, 214, 220, 230);
                     SolidBrush br(fill);
-                    Pen pen(bd, selected ? pf(1.25) : pf(1.0));
+                    Pen pen(bd, selected ? pf(1.75) : pf(1.0));
                     g.FillPath(&br, &p);
                     g.DrawPath(&pen, &p);
 

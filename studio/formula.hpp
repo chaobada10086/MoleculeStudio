@@ -16,6 +16,7 @@
 #include "nickname_expand.hpp"
 #include "next/persistence/persistence.hpp"
 #include <iomanip>
+#include "repeat_graph.hpp"
 namespace studio {
 using namespace r62; using namespace core;
 struct Formula {
@@ -96,6 +97,17 @@ inline Formula analyze(const Document& d,const std::vector<ObjectRef>& refs){
     r.components=texts.size();
     for(auto seed:seeds){if(seen.count(seed))continue;++r.components;std::queue<ObjectId> q;q.push(seed);seen.insert(seed);
         while(!q.empty()){auto a=q.front();q.pop();for(auto b:d.incidentBonds(a)){auto br=d.bonds().alive(b);if(!br)continue;auto n=br->beginAtom==a?br->endAtom:br->beginAtom;if(seen.insert(n).second)q.push(n);}}}
+    auto repeats=studio_repeat::affected(d,seen);
+    if(!repeats.empty()){
+        try{
+            Document expanded=d;
+            studio_repeat::materialize(expanded,repeats,seen);
+            std::vector<ObjectRef> scope;
+            for(auto id:seen)scope.emplace_back(ObjectKind::Atom,id);
+            for(auto id:texts)scope.emplace_back(ObjectKind::Text,id);
+            return analyze(expanded,scope);
+        }catch(const std::exception& e){r.note=e.what();return r;}
+    }
     // Analyze the saved molecular graph, including attachment valence, instead
     // of trying to infer a custom definition from its display name.
     // A legacy N2 label on a skeletal carbon represents the same diazo or

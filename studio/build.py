@@ -26,13 +26,21 @@ if '--cas-csv' in sys.argv:
     build_cas_lookup(cas_csv,out/'chemistry_runtime'/'cas_lookup.sqlite3')
 shutil.copy2(studio/'OPEN_CHEMISTRY_NOTICES.md', out/'chemistry_runtime'/'THIRD_PARTY_NOTICES.md')
 shutil.copy2(studio/'physical_properties.py', out/'physical_properties.py')
-shutil.copytree(studio/'property_runtime', out/'property_runtime', dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.gitignore'))
+# A running chemistry worker keeps the native property libraries loaded.
+# Leave identical runtime files in place; changed files must still copy or fail.
+def copy_runtime(src,dst):
+    import filecmp
+    if os.path.isfile(dst) and filecmp.cmp(src,dst,shallow=False):
+        return dst
+    return shutil.copy2(src,dst)
+
+shutil.copytree(studio/'property_runtime', out/'property_runtime', dirs_exist_ok=True, copy_function=copy_runtime, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '.gitignore'))
 shutil.copyfile(studio/'ai_assistant.py',out/'ai_assistant.py')
 for name in ('ai_fragment_edit.py','ai_graph_edit.py'):
     shutil.copyfile(studio/name,out/name)
 shutil.copyfile(studio/'ai_attachments.py',out/'ai_attachments.py')
 shutil.copyfile(studio/'ai_ocsr_bridge.py',out/'ai_ocsr_bridge.py')
-shutil.copytree(studio/'trace_runtime',out/'trace_runtime',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
+shutil.copytree(studio/'trace_runtime',out/'trace_runtime',dirs_exist_ok=True,copy_function=copy_runtime,ignore=shutil.ignore_patterns('__pycache__'))
 shutil.copyfile(studio/'trace_image.py',out/'trace_image.py')
 shutil.copyfile(studio/'ai_vector.py',out/'ai_vector.py')
 shutil.copyfile(studio/'ai_scene.py',out/'ai_scene.py')

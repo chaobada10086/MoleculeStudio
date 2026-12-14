@@ -1,8 +1,11 @@
 // Transient signal assignments. Row identity, never rounded ppm, links each view.
 struct HoverArea { int row; RectF bounds; std::string text; int sourceAtom; };
-struct AssignmentBox { int row; Box ink; std::string text; int sourceAtom; };
+struct AssignmentBox { int row; Box ink; std::string text; int sourceAtom; Vec2 anchor; Box body; };
 std::vector<HoverArea> chartHits,structureHits;
 std::vector<AssignmentBox> assignmentBoxes;
+// Keep the annotated session intact for reports. In the interactive view the
+// labels and leaders are laid out together in screen coordinates.
+std::shared_ptr<Session> bareStructure;
 int hoverRow=-1;
 HWND hoverSource=nullptr;
 
@@ -107,11 +110,16 @@ static std::string formatAtomTagText(std::string raw){
 }
 void collectAssignmentBoxes(){
     assignmentBoxes.clear();
+    bareStructure.reset();
     if(!structure)return;
+    auto bare=std::make_shared<Session>();
+    bare->doc=structure->doc;
+    const auto& bodies=r62::arrows::mechanismVisualBoxes(structure->doc);
     for(const auto& atom:structure->doc.atoms().records())if(atom.isAlive()){
         const auto* data=structure->doc.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("studio.atom.tags");
         if(!data)continue;
         tinyxml2::XMLDocument xml;if(xml.Parse(data->c_str())!=tinyxml2::XML_SUCCESS||!xml.RootElement())continue;
+        std::vector<tinyxml2::XMLElement*> transient;
         for(auto tag=xml.RootElement()->FirstChildElement("tag");tag;tag=tag->NextSiblingElement("tag")){
             int row=tag->IntAttribute("predictionRow",-1);auto s=tag->FirstChildElement("s");
             if(row<0||size_t(row)>=peaks.size()||!s||!s->GetText())continue;
@@ -120,9 +128,20 @@ void collectAssignmentBoxes(){
             if(!text::layoutRichText({run},Vec2(),options,&structure->glyphs,&layout).ok())continue;
             Box ink=layout.metrics.inkBox;if(ink.empty())continue;
             Vec2 offset=atom.position+Vec2(tag->DoubleAttribute("dx"),tag->DoubleAttribute("dy")-layout.metrics.firstBaseline);
-            ink.min=ink.min+offset;ink.max=ink.max+offset;assignmentBoxes.push_back({row,ink,formatAtomTagText(run.utf8),atom.sourceId});
+            ink.min=ink.min+offset;ink.max=ink.max+offset;
+            Box envelope(atom.position,atom.position);
+            auto it=bodies.find(atom.id);
+            if(it!=bodies.end()&&it->second.hasBody)envelope=r62::arrows::mechanismLabelEnvelope(it->second);
+            assignmentBoxes.push_back({row,ink,formatAtomTagText(run.utf8),atom.sourceId,atom.position,envelope});
+            transient.push_back(tag);
+        }
+        if(!transient.empty()){
+            for(auto tag:transient)xml.RootElement()->DeleteChild(tag);
+            tinyxml2::XMLPrinter out;xml.Print(&out);
+            bare->doc.extensions(ObjectRef(ObjectKind::Atom,atom.id)).set("studio.atom.tags",out.CStr());
         }
     }
+    if(!assignmentBoxes.empty()){bare->refresh();bareStructure=bare;}
 }
 void drawAtomPill(Graphics& g,RectF area,const std::string& text,bool active,bool coupled=false)const{
     float radius=std::min(8.5f,area.Height*.5f);
@@ -139,21 +158,73 @@ void assignmentOverlay(Graphics& g,RectF rect,const r62::core::ViewTransform& tr
     structureHits.clear();
     RectF body(rect.X+2,rect.Y+37,rect.Width-4,std::max(1.f,rect.Height-39));
     auto save=g.Save();g.SetClip(body,CombineModeIntersect);
+    auto screen=[&](Box box){
+        auto a=transform.toDevice(box.min),b=transform.toDevice(box.max);
+        return RectF(body.X+float(a.x),body.Y+float(a.y),float(b.x-a.x),float(b.y-a.y));
+    };
+    std::vector<RectF> blocked;
+    if(bareStructure)for(const auto& p:bareStructure->scene.primitives()){
+        if(p.bounds.empty())continue;
+        RectF obstacle=screen(p.bounds);
+        obstacle.Inflate(5.f,5.f);
+        if(body.IntersectsWith(obstacle))blocked.push_back(obstacle);
+    }
     for(const auto& box:assignmentBoxes){
-        auto a=transform.toDevice(box.ink.min),b=transform.toDevice(box.ink.max);
-        const auto label=W(box.text);
+        RectF atom=screen(box.body);atom.Inflate(5.f,5.f);blocked.push_back(atom);
+    }
+    Pen leader(Color(255,136,151,173),1.f);
+    for(const auto& box:assignmentBoxes){
+        RectF preferred=screen(box.ink);
+        RectF visible=preferred;
+        if(!visible.Intersect(body))continue;
         RectF measured;
         StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap);
-        g.MeasureString(label.c_str(),-1,studio_ui::cachedFont(10.5f,true),PointF(0,0),&format,&measured);
-        const float w=std::max(float(b.x-a.x)+12.f,measured.Width+12.f);
-        const float h=std::max(float(b.y-a.y)+6.f,18.f);
-        float cx=body.X+float(a.x+b.x)*.5f,cy=body.Y+float(a.y+b.y)*.5f;
-        RectF area(cx-w*.5f,cy-h*.5f,w,h);
-        RectF clipped=area;if(!clipped.Intersect(body))continue;
+        g.MeasureString(W(box.text).c_str(),-1,studio_ui::cachedFont(10.5f,true),PointF(0,0),&format,&measured);
+        const float w=measured.Width+14.f,h=std::max(19.f,measured.Height+4.f);
+        if(w+6>body.Width||h+6>body.Height)continue;
+        auto pos=transform.toDevice(box.anchor);
+        float x=body.X+float(pos.x),y=body.Y+float(pos.y);
+        float cx=preferred.X+preferred.Width*.5f,cy=preferred.Y+preferred.Height*.5f;
+        RectF area;
+        float best=1.e30f;
+        auto consider=[&](float u,float v){
+            u=std::max(body.X+3.f,std::min(body.GetRight()-w-3.f,u-w*.5f));
+            v=std::max(body.Y+3.f,std::min(body.GetBottom()-h-3.f,v-h*.5f));
+            RectF candidate(u,v,w,h);
+            float dx=u+w*.5f-cx,dy=v+h*.5f-cy;
+            float ax=u+w*.5f-x,ay=v+h*.5f-y;
+            float score=dx*dx+dy*dy+.3f*(ax*ax+ay*ay);
+            if(score>=best)return;
+            for(const auto& other:blocked)if(candidate.IntersectsWith(other))return;
+            area=candidate;best=score;
+        };
+        consider(cx,cy);
+        for(int ring=1;ring<=12&&best>0.f;++ring){
+            float radius=ring*10.f;
+            for(int k=0;k<24;++k){
+                double angle=k*6.28318530718/24.;
+                consider(cx+radius*float(cos(angle)),cy+radius*float(sin(angle)));
+            }
+            if(best<radius*radius)break;
+        }
+        if(best==1.e30f){
+            // Dense layouts: use remaining free space, never paint over ink.
+            for(float v=body.Y+h*.5f;v<body.GetBottom()+6;v+=6)
+                for(float u=body.X+w*.5f;u<body.GetRight()+10;u+=10)consider(u,v);
+        }
+        if(best==1.e30f)continue;
+        RectF reserved=area;reserved.Inflate(4.f,4.f);blocked.push_back(reserved);
         structureHits.push_back({box.row,area,box.text,box.sourceAtom});
-        bool active=(box.row==chartFocus)||(!paintingBase&&box.row==hoverRow);
-        drawAtomPill(g,area,box.text,active);
+        RectF atom=screen(box.body);atom.Inflate(3.f,3.f);
+        float dx=area.X+w*.5f-x,dy=area.Y+h*.5f-y;
+        auto fraction=[](float d,float extent){return std::abs(d)<.001f?1.e10f:extent/std::abs(d);};
+        float start=std::min(fraction(dx,dx>0?atom.GetRight()-x:x-atom.X),
+                             fraction(dy,dy>0?atom.GetBottom()-y:y-atom.Y));
+        float end=1.f-std::min(fraction(dx,w*.5f),fraction(dy,h*.5f));
+        if(start<end)g.DrawLine(&leader,x+dx*start,y+dy*start,x+dx*end,y+dy*end);
     }
+    for(const auto& hit:structureHits)
+        drawAtomPill(g,hit.bounds,hit.text,hit.row==chartFocus||(!paintingBase&&hit.row==hoverRow));
     g.Restore(save);
 }
 void collectChartLine(int row,float x,float top,float bottom,float left,float right){

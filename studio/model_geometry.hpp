@@ -182,11 +182,13 @@
             int width=LOWORD(l);float scale=p->geoUiScale>0?p->geoUiScale:1.f;
             auto place=[&](int id,float x,float y,float wide,float high){MoveWindow(GetDlgItem(h,id),int(x*scale),int(y*scale),std::max(1,int(wide*scale)),int(high*scale),TRUE);};
             float w=width/scale;
-            place(103,8,6,77,24);place(104,90,6,62,24);place(106,158,6,w-168,160);
-            place(102,8,36,126,20);place(108,140,36,w-148,20);place(101,8,57,w-16,38);
+            place(103,10,6,66,26);place(104,78,6,74,26);place(106,160,6,w-170,160);
+            place(102,10,35,116,22);place(108,130,35,w-140,22);place(101,10,59,w-20,35);
             return TRUE;
         }
-        if(m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC){SetBkMode((HDC)w,TRANSPARENT);SetTextColor((HDC)w,RGB(37,54,69));return (INT_PTR)GetStockObject(WHITE_BRUSH);}
+        if(m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC){SetBkMode((HDC)w,TRANSPARENT);bool heading=m==WM_CTLCOLORSTATIC&&GetDlgCtrlID((HWND)l)==103;
+            SetTextColor((HDC)w,studio_ui::nativeColor(heading?studio_ui::dialogPalette().strong:studio_ui::dialogInk()));
+            SetDCBrushColor((HDC)w,studio_ui::nativeColor(studio_ui::dialogPalette().soft));return (INT_PTR)GetStockObject(DC_BRUSH);}
         if(m==WM_NOTIFY&&w==100&&((NMHDR*)l)->code==TCN_SELCHANGE){p->geoMode(TabCtrl_GetCurSel(GetDlgItem(h,100)));return TRUE;}
         if(m==WM_DESTROY){if(p->geoUiFont){DeleteObject(p->geoUiFont);p->geoUiFont=nullptr;}p->geoUiScale=0;p->editor=nullptr;p->endDrag(false);if(p->interaction=="modelNumeric")p->interaction="modelRotate";
             if(p->geoToolsChanged)p->geoToolsChanged();p->picks.clear();p->moving.clear();p->mode=3;p->locked=p->geoDrag=false;p->hits.clear();PostMessageW(GetParent(p->hwnd),WM_SIZE,0,0);InvalidateRect(p->hwnd,nullptr,FALSE);return TRUE;}

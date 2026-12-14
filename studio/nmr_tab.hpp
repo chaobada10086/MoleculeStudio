@@ -40,7 +40,7 @@ void App::openModelTab(){
         auto refs=chemicalScope();
         if(refs.empty()){status="请先选择需要建模的结构";return;}
         host->newTab();auto page=host->tabs[host->active];
-        auto e=studioio::append(s.doc,page->s.doc,refs,Vec2(),&page->s.selected);
+        auto e=studioio::appendChemical(s.doc,page->s.doc,refs,&page->s.selected);
         if(!e.ok()){host->closeTab(page);error(e);return;}
         page->fileName="3D · "+(fileName.empty()?std::string("未命名结构"):fileName);
         const auto prefs=apppaths::dataFile(L"interface.ini");

@@ -84,33 +84,32 @@ inline Palette currentPalette() {
         return p;
     }
 
-    // Use the refined #5268DE blue accent on the default soft-blue preset while
-    // respecting any user-customized skin preset or accent color.
-    const auto& curSkin = studio_ui::currentSkin();
-    const bool defaultBlue = (curSkin.selected == 0 && curSkin.colors[0] == RGB(64, 98, 190));
-    Gdiplus::Color accent = defaultBlue ? Gdiplus::Color(255, 82, 104, 222) : skin.accent;
-    Gdiplus::Color strong = defaultBlue ? Gdiplus::Color(255, 62, 82, 196) : skin.strong;
+    const auto accent=skin.accent;
+    const auto strong=skin.strong;
     Gdiplus::Color white(255, 255, 255, 255);
 
     p.shellBg = studio_ui::mix(Gdiplus::Color(255, 247, 248, 251), skin.frame, 0.16);
     p.navBg = Gdiplus::Color(255, 252, 253, 255);
     p.headerBg = p.shellBg;
     p.footerBg = white;
-    p.cardBg = white;
-    p.cardBorder = Gdiplus::Color(255, 228, 233, 241);
+    p.cardBg = skin.panel;
+    if(skin.style!=studio_ui::SkinStyle::Classic){
+        p.shellBg=p.headerBg=skin.frame;p.navBg=skin.panel;p.footerBg=skin.panel;
+    }
+    p.cardBorder = studio_ui::mix(white,skin.border,.85);
     p.divider = Gdiplus::Color(255, 232, 237, 244);
     p.hairline = Gdiplus::Color(255, 239, 242, 248);
     p.ink = Gdiplus::Color(255, 22, 34, 54);
-    p.muted = Gdiplus::Color(255, 100, 114, 134);
+    p.muted = Gdiplus::Color(255, 81, 98, 119);
     p.accent = accent;
     p.strong = strong;
     p.selected = studio_ui::mix(white, accent, 0.12);
-    p.hover = Gdiplus::Color(255, 242, 245, 250);
+    p.hover = studio_ui::mix(white,accent,.09);
     p.soft = Gdiplus::Color(255, 247, 249, 252);
     p.inputBg = white;
     p.inputReadOnlyBg = Gdiplus::Color(255, 247, 249, 252);
     p.inputBorder = Gdiplus::Color(255, 211, 220, 232);
-    p.inputBorderHover = Gdiplus::Color(255, 178, 192, 212);
+    p.inputBorderHover = studio_ui::mix(white,accent,.68);
     p.inputBorderDisabled = Gdiplus::Color(255, 229, 234, 242);
     p.badgeBg = studio_ui::mix(white, accent, 0.10);
     p.badgeBorder = studio_ui::mix(white, accent, 0.28);
@@ -120,6 +119,16 @@ inline Palette currentPalette() {
     p.okBg = Gdiplus::Color(255, 236, 249, 243);
     p.okBorder = Gdiplus::Color(255, 179, 226, 203);
     p.okInk = Gdiplus::Color(255, 22, 114, 72);
+    auto theme=studio_ui::dialogPalette();
+    p.inputBg=theme.panel;p.inputReadOnlyBg=p.soft=theme.soft;p.selected=theme.selected;p.hover=theme.hover;
+    if(studio_ui::night()){
+        p.shellBg=p.headerBg=theme.frame;p.footerBg=p.navBg=p.cardBg=theme.panel;
+        p.hairline=p.divider=p.cardBorder=p.inputBorder=p.inputBorderDisabled=theme.border;
+        p.ink=studio_ui::dialogInk();p.muted=studio_ui::dialogMuted();p.strong=p.inputBorderHover=theme.strong;
+        p.badgeBg=theme.selected;p.badgeBorder=theme.border;
+        p.warnBg=Gdiplus::Color(73,57,36);p.warnBorder=Gdiplus::Color(136,104,61);p.warnInk=Gdiplus::Color(255,211,144);
+        p.okBg=Gdiplus::Color(34,66,60);p.okBorder=Gdiplus::Color(54,109,94);p.okInk=Gdiplus::Color(144,227,197);
+    }
     return p;
 }
 
@@ -127,7 +136,10 @@ inline void drawCard(Gdiplus::Graphics& g, Gdiplus::RectF r, const Palette& p,
                      const std::wstring& title = L"", const std::wstring& subtitle = L"",
                      float radius = 10.f) {
     if (r.Width <= 2 || r.Height <= 2) return;
-    if (!p.highContrast) {
+    auto design=studio_ui::skinColors().style;
+    if(!p.highContrast&&design!=studio_ui::SkinStyle::Classic)
+        radius=design==studio_ui::SkinStyle::Islands?15.f:studio_ui::skinColors().radius(8.f,32.f);
+    if (!p.highContrast&&design!=studio_ui::SkinStyle::Paper) {
         Gdiplus::GraphicsPath shadowOuter;
         studio_ui::roundPath(shadowOuter, Gdiplus::RectF(r.X, r.Y + 2.f, r.Width, r.Height), radius);
         Gdiplus::SolidBrush sb1(Gdiplus::Color(8, 15, 23, 42));
@@ -148,7 +160,7 @@ inline void drawCard(Gdiplus::Graphics& g, Gdiplus::RectF r, const Palette& p,
     if (!title.empty()) {
         float pad = 18.f;
         studio_ui::label(g, title, Gdiplus::RectF(r.X + pad, r.Y + 12.f, r.Width - pad * 2.f, 20.f),
-                         13.f, p.ink, true);
+                         13.5f, p.ink, true);
         if (!subtitle.empty()) {
             studio_ui::label(g, subtitle, Gdiplus::RectF(r.X + pad, r.Y + 32.f, r.Width - pad * 2.f, 17.f),
                              11.5f, p.muted, false);
@@ -527,7 +539,7 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
                                              11.5f, p.muted, true, false, true);
                         } else {
                             if ((i % 2) == 1) {
-                                Gdiplus::SolidBrush alt(Gdiplus::Color(255, 250, 251, 254));
+                                Gdiplus::SolidBrush alt(p.soft);
                                 g.FillRectangle(&alt, 0.f, y, lw, rowH);
                             }
                             // Measure keycaps from right to left (or left to right in RTL)
@@ -558,7 +570,7 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
                                 Gdiplus::RectF cap(kx, ky, cw, 21.f);
                                 Gdiplus::GraphicsPath cp;
                                 studio_ui::roundPath(cp, cap, 5.f);
-                                Gdiplus::SolidBrush cfill(Gdiplus::Color(255, 246, 248, 252));
+                                Gdiplus::SolidBrush cfill(p.inputReadOnlyBg);
                                 g.FillPath(&cfill, &cp);
                                 Gdiplus::Pen cpen(p.inputBorder, 1.f);
                                 g.DrawPath(&cpen, &cp);

@@ -99,7 +99,7 @@ struct AiWindow {
     void log(const std::string& text,const std::wstring& image=L""){
         chat.append(text,image);
         auto box=GetDlgItem(hwnd,710);std::wstring value=W(text+"\r\n\r\n");studio_i18n::sendMessage(box,EM_SETSEL,-1,-1);
-        CHARFORMAT2W fmt={};fmt.cbSize=sizeof(fmt);fmt.dwMask=CFM_COLOR|CFM_BOLD;fmt.crTextColor=text.find("你：")==0?RGB(24,117,112):RGB(48,64,76);fmt.dwEffects=text.find("你：")==0?CFE_BOLD:0;
+        CHARFORMAT2W fmt={};fmt.cbSize=sizeof(fmt);fmt.dwMask=CFM_COLOR|CFM_BOLD;fmt.crTextColor=text.find("你：")==0?studio_ui::nativeColor(studio_ui::dialogPalette().strong):studio_ui::nativeColor(studio_ui::dialogInk());fmt.dwEffects=text.find("你：")==0?CFE_BOLD:0;
         studio_i18n::sendMessage(box,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&fmt);studio_i18n::sendMessage(box,EM_REPLACESEL,FALSE,(LPARAM)value.c_str());studio_i18n::sendMessage(box,EM_SCROLLCARET,0,0);
     }
     void busy(bool running){
@@ -253,21 +253,28 @@ struct AiWindow {
         }
         float dpi=docked?dockScale:GetDpiForWindow(hwnd)/96.f;Graphics g(bgMem);g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         float w=r.right/dpi,h=r.bottom/dpi;SolidBrush bg(studio_ui::background());g.FillRectangle(&bg,0.f,0.f,w,h);
-        RectF title(12,7,std::max(70.f,w-200),29);if(g.IsVisible(title))studio_ui::label(g,L"AI 助手",title,15,studio_ui::ink(),true);
+        RectF title(12,7,std::max(70.f,w-200),29);if(g.IsVisible(title))studio_ui::label(g,L"AI 助手",title,15,studio_ui::dialogInk(),true);
         RECT box;GetWindowRect(GetDlgItem(hwnd,711),&box);MapWindowPoints(0,hwnd,(POINT*)&box,2);
         RectF prompt(box.left/dpi-2,box.top/dpi-2,(box.right-box.left)/dpi+4,(box.bottom-box.top)/dpi+4);
-        if(g.IsVisible(prompt))studio_ui::round(g,prompt,8,Color(255,255,255,255));
+        if(g.IsVisible(prompt)){
+            studio_ui::round(g,prompt,8,studio_ui::dialogPalette().panel);
+            GraphicsPath path;studio_ui::roundPath(path,prompt,8);
+            bool focused=GetFocus()==GetDlgItem(hwnd,711);
+            Pen edge(focused?studio_ui::accent():studio_ui::skinColors().border,focused?1.6f:1.f);
+            g.DrawPath(&edge,&path);
+        }
         GdiFlush();bgValid=true;
     }
     void paint(){PAINTSTRUCT ps;HDC dc=BeginPaint(hwnd,&ps);RECT r;GetClientRect(hwnd,&r);RECT dirty=ps.rcPaint;
         if(dirty.right<=dirty.left||dirty.bottom<=dirty.top||r.right<=0||r.bottom<=0){EndPaint(hwnd,&ps);return;}
-        if(bgLanguage!=studio_i18n::current()||bgSkin!=studio_ui::skinRevision()){bgSkin=studio_ui::skinRevision();bgValid=false;bgLanguage=studio_i18n::current();}
+        if(bgLanguage!=studio_i18n::current()||bgSkin!=studio_ui::skinRevision()){bgSkin=studio_ui::skinRevision();updatePromptColors();bgValid=false;bgLanguage=studio_i18n::current();}
         if(!bgValid||!bgMem||bgW!=r.right||bgH!=r.bottom)renderBackground(r);
         if(bgMem)BitBlt(dc,dirty.left,dirty.top,dirty.right-dirty.left,dirty.bottom-dirty.top,bgMem,dirty.left,dirty.top,SRCCOPY);
         EndPaint(hwnd,&ps);
     }
     static LRESULT CALLBACK promptProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
         auto self=(AiWindow*)data;
+        if(m==WM_SETFOCUS||m==WM_KILLFOCUS){self->bgValid=false;InvalidateRect(self->hwnd,nullptr,FALSE);}
         bool ctrlPaste=m==WM_KEYDOWN && w=='V' && (GetKeyState(VK_CONTROL)&0x8000);
         bool shiftPaste=m==WM_KEYDOWN && w==VK_INSERT && (GetKeyState(VK_SHIFT)&0x8000);
         if((m==WM_PASTE||ctrlPaste||shiftPaste)&&clipboardImageAvailable()){
@@ -312,16 +319,26 @@ struct AiWindow {
         }
         return DefWindowProcW(h,m,w,l);
     }
+    void updatePromptColors(){
+        HWND input=GetDlgItem(hwnd,711);
+        if(!input)return;
+        studio_ui::themeScrollFrame(input);
+        SendMessageW(input,EM_SETBKGNDCOLOR,0,studio_ui::nativeColor(studio_ui::dialogPalette().panel));
+        CHARFORMAT2W fmt={};fmt.cbSize=sizeof(fmt);fmt.dwMask=CFM_COLOR;
+        fmt.crTextColor=studio_ui::nativeColor(studio_ui::dialogInk());
+        SendMessageW(input,EM_SETCHARFORMAT,SCF_DEFAULT,(LPARAM)&fmt);
+        if(GetWindowTextLengthW(input))SendMessageW(input,EM_SETCHARFORMAT,SCF_ALL,(LPARAM)&fmt);
+    }
     void updateFont(){HFONT old=font;font=CreateFontW(-int(13*(docked?dockScale:GetDpiForWindow(hwnd)/96.f)),0,0,0,FW_NORMAL,0,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");for(int i=701;i<=730;++i)studio_i18n::sendDlgItemMessage(hwnd,i,WM_SETFONT,(WPARAM)font,TRUE);
-        for(int id:{710,711}){studio_i18n::sendDlgItemMessage(hwnd,id,EM_SETBKGNDCOLOR,0,RGB(255,255,255));studio_i18n::sendDlgItemMessage(hwnd,id,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(12,12));}
-        if(old)DeleteObject(old);bgValid=false;
+        for(int id:{710,711}){studio_i18n::sendDlgItemMessage(hwnd,id,EM_SETBKGNDCOLOR,0,studio_ui::nativeColor(studio_ui::dialogPalette().panel));studio_i18n::sendDlgItemMessage(hwnd,id,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(12,12));}
+        updatePromptColors();if(old)DeleteObject(old);bgValid=false;
     }
     void show(HWND parent,const std::string& prompt="",bool settings=false,bool reveal=true){owner=parent;if(!IsWindow(hwnd)){
         LoadLibraryW(L"Msftedit.dll");WNDCLASSW wc={};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(0);wc.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));wc.hIcon=LoadIconW(wc.hInstance,MAKEINTRESOURCEW(1));wc.lpszClassName=L"MoleculeStudioAI";RegisterClassW(&wc);
         UINT dpi=GetDpiForWindow(parent);RECT rect;GetWindowRect(parent,&rect);
         MONITORINFO mi={};mi.cbSize=sizeof(mi);GetMonitorInfoW(MonitorFromWindow(parent,MONITOR_DEFAULTTONEAREST),&mi);int width=std::min(MulDiv(620,dpi,96),int(mi.rcWork.right-mi.rcWork.left)-24),height=std::min(MulDiv(740,dpi,96),int(mi.rcWork.bottom-mi.rcWork.top)-24);
         studio_i18n::createWindowEx(WS_EX_APPWINDOW|WS_EX_CONTROLPARENT,L"MoleculeStudioAI",L"Molecule Studio · AI 助手",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,mi.rcWork.left+(mi.rcWork.right-mi.rcWork.left-width)/2,mi.rcWork.top+(mi.rcWork.bottom-mi.rcWork.top-height)/2,width,height,nullptr,0,wc.hInstance,this);
-        auto child=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int id){auto c=studio_i18n::createWindowEx(0,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,1,1,hwnd,(HMENU)(INT_PTR)id,wc.hInstance,0);if(id==704)studio_i18n::protect(c);return c;};
+        auto child=[&](const wchar_t* cls,const wchar_t* title,DWORD style,int id){auto c=studio_i18n::createWindowEx(0,cls,title,WS_CHILD|WS_VISIBLE|style,0,0,1,1,hwnd,(HMENU)(INT_PTR)id,wc.hInstance,0);if(id==704)studio_i18n::protect(c);if((style&BS_TYPEMASK)==BS_OWNERDRAW&&!lstrcmpiW(cls,L"BUTTON"))studio_ui::trackButton(c);return c;};
         child(L"STATIC",L"API 地址",0,701);child(L"EDIT",L"https://api.deepseek.com",WS_TABSTOP|ES_AUTOHSCROLL,702);child(L"STATIC",L"模型",0,703);child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWN|CBS_AUTOHSCROLL|WS_VSCROLL,704);studio_i18n::sendDlgItemMessage(hwnd,704,CB_ADDSTRING,0,(LPARAM)L"auto");set(704,"auto");studio_i18n::sendDlgItemMessage(hwnd,704,CB_LIMITTEXT,120,0);
         child(L"BUTTON",L"获取模型",WS_TABSTOP,716);child(L"STATIC",L"API Key",0,705);child(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL|ES_PASSWORD,706);child(L"BUTTON",L"记住密钥",WS_TABSTOP|BS_AUTOCHECKBOX,707);child(L"BUTTON",L"测试连接",WS_TABSTOP,708);
         child(L"STATIC",L"",SS_ENDELLIPSIS|SS_CENTERIMAGE|SS_NOPREFIX,709);child(L"BUTTON",L"附画布截图",WS_TABSTOP|BS_AUTOCHECKBOX,719);child(L"BUTTON",L"接入 MCP · 复制提示词",WS_TABSTOP,741);

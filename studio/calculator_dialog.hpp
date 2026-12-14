@@ -207,8 +207,11 @@ struct CalculatorDialog {
         double value=wcstod(input.c_str(),&end);
         return end!=input.c_str()&&!*end?value:NAN;
     }
-    void predictProperties(){
-        if(activeTab!=2)return;
+    std::shared_ptr<PendingChemistry> prediction;
+    std::string pendingKey;
+    std::map<std::string,std::string> propertyCache;
+    void predictProperties(bool warm=false){
+        if(activeTab!=2&&!warm)return;
         HWND report=GetDlgItem(hwnd,723);
         logDRow=boilingRow=-1;layoutPropertyInputs();
         ListView_DeleteAllItems(report);
@@ -221,11 +224,21 @@ struct CalculatorDialog {
         action.imbue(std::locale::classic());
         action.precision(17);
         action<<"properties;"<<(validPh?ph:7.4)<<';'<<(validPressure?pressure:10.0);
-        std::string xml,output;
-        auto error=studioio::exportXml(rows[index].preview->doc,&xml);
-        if(!error.ok()){propertyRow(report,W(error.message));return;}
-        if(!chemservice::run(hwnd,xml,"text/xml","text/plain",action.str(),&output)){propertyRow(report,W(output));return;}
-        std::istringstream lines(output);
+        const std::string key=std::to_string(index)+":"+action.str();
+        auto hit=propertyCache.find(key);
+        if(prediction&&key!=pendingKey){prediction->cancel=true;prediction.reset();KillTimer(hwnd,0x4C10);}
+        if(hit==propertyCache.end()){
+            if(!prediction){
+                std::string xml;
+                auto error=studioio::exportXml(rows[index].preview->doc,&xml);
+                if(!error.ok()){propertyRow(report,W(error.message));return;}
+                pendingKey=key;
+                prediction=PendingChemistry::start(xml,"text/xml","text/plain",action.str());
+                SetTimer(hwnd,0x4C10,50,nullptr);
+            }
+            propertyRow(report,studio_i18n::tr(L"正在计算…"));return;
+        }
+        std::istringstream lines(hit->second);
         for(std::string line;std::getline(lines,line);){
             auto tab=line.find('\t');
             if(tab==std::string::npos)continue;
@@ -303,12 +316,13 @@ struct CalculatorDialog {
         if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){SetBkMode((HDC)w,TRANSPARENT);SetTextColor((HDC)w,RGB(40,52,53));return (LRESULT)GetStockObject(WHITE_BRUSH);}
         if(m==WM_HSCROLL){int at=d->offset;switch(LOWORD(w)){case SB_LINELEFT:at-=40;break;case SB_LINERIGHT:at+=40;break;case SB_PAGELEFT:at-=236;break;case SB_PAGERIGHT:at+=236;break;case SB_THUMBTRACK:case SB_THUMBPOSITION:{SCROLLINFO info={};info.cbSize=sizeof(info);info.fMask=SIF_TRACKPOS;GetScrollInfo(h,SB_HORZ,&info);at=info.nTrackPos;break;}}d->offset=at;d->moveCards();return 0;}
         if(m==WM_MOUSEWHEEL){d->offset-=GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*118;d->moveCards();return 0;}
-        if(m==WM_PAINT){PAINTSTRUCT paint;HDC dc=BeginPaint(h,&paint);Graphics g(dc);g.Clear(Color(255,247,249,248));g.SetSmoothingMode(SmoothingModeAntiAlias);
+        if(m==WM_PAINT){PAINTSTRUCT paint;HDC dc=BeginPaint(h,&paint);Graphics g(dc);g.Clear(studio_ui::dialogPalette().frame);g.SetSmoothingMode(SmoothingModeAntiAlias);
             for(size_t i=0;i<d->rows.size();++i){float x=float(d->px(int(i)*236-d->offset));auto rect=[&](float a,float b,float c,float e){return RectF(x+float(d->px(a)),float(d->px(b)),float(d->px(c)),float(d->px(e)));};auto& row=d->rows[i];
-                roundbox(g,rect(0,0,224,388),float(d->px(7)),white);if(d->fields[i].thumbnail)d->fields[i].thumbnail->paint(g,rect(12,32,200,108));
-                txt(g,displayFormula(row.formula.plain),rect(12,144,200,24),float(d->px(15)),ink,true,true);
-                txt(g,row.formula.valid?U(yieldcalc::compact(row.formula.averageMass,7))+" g/mol":"分子量不可用",rect(12,170,200,22),float(d->px(12)),muted,false,true);
-                txt(g,"质量",rect(12,196,200,22),float(d->px(13)));txt(g,"系数",rect(120,320,42,22),float(d->px(12)));
+                roundbox(g,rect(0,0,224,388),float(d->px(7)),studio_ui::dialogPalette().panel);
+                roundbox(g,rect(12,32,200,108),float(d->px(5)),white);if(d->fields[i].thumbnail)d->fields[i].thumbnail->paint(g,rect(12,32,200,108));
+                txt(g,displayFormula(row.formula.plain),rect(12,144,200,24),float(d->px(16)),studio_ui::dialogPalette().strong,true,true);
+                txt(g,row.formula.valid?U(yieldcalc::compact(row.formula.averageMass,7))+" g/mol":"分子量不可用",rect(12,170,200,22),float(d->px(13)),studio_ui::dialogInk(),false,true);
+                txt(g,"质量",rect(12,196,200,22),float(d->px(13)),studio_ui::dialogInk());txt(g,"系数",rect(120,320,42,22),float(d->px(12)),studio_ui::dialogInk());
             }
             if(d->rows.empty())txt(g,"请先在画布中选中一个分子，或框选整条反应式。",RectF(18,60,float(d->px(690)),80),float(d->px(16)),muted,false,true);
             EndPaint(h,&paint);return 0;}
@@ -361,13 +375,13 @@ struct CalculatorDialog {
                 L"\r\nJoback + Clausius–Clapeyron ("+tr(L"指定压力沸点")+L")";
             d->control(h,L"STATIC",note,727,22,477,730,76);
             d->control(h,L"BUTTON",L"第三方许可",734,775,506,238,32,WS_TABSTOP);
-            d->quiet=true;d->makeYieldPage();d->createMassPage();d->quiet=false;d->refreshResults();d->switchPage();return FALSE;
+            d->quiet=true;d->makeYieldPage();d->createMassPage();d->quiet=false;d->refreshResults();d->switchPage();SetTimer(h,0x4C11,1,nullptr);return FALSE;
         }
         if(!d)return FALSE;
         if(m==WM_COMMAND){int id=LOWORD(w);if(id==IDCANCEL||id==IDOK){EndDialog(h,0);return TRUE;}
             if(id>=9000&&id<9016){d->key(id-9000);return TRUE;}
-            if((id==710||id==711)&&d->rows.size()>1){int count=int(d->rows.size());int next=(d->selection(d->massChoice)+(id==710?-1:1)+count)%count;SendMessageW(d->massChoice,CB_SETCURSEL,next,0);d->createMassPage();d->predictProperties();return TRUE;}
-            if(id==701&&HIWORD(w)==CBN_SELCHANGE){d->createMassPage();d->predictProperties();return TRUE;}
+            if((id==710||id==711)&&d->rows.size()>1){int count=int(d->rows.size());int next=(d->selection(d->massChoice)+(id==710?-1:1)+count)%count;SendMessageW(d->massChoice,CB_SETCURSEL,next,0);d->createMassPage();d->predictProperties(true);return TRUE;}
+            if(id==701&&HIWORD(w)==CBN_SELCHANGE){d->createMassPage();d->predictProperties(true);return TRUE;}
             if(id==722||id==732){d->predictProperties();return TRUE;}
             if(id==721&&HIWORD(w)==EN_CHANGE&&d->activeTab==2){propertyCell(GetDlgItem(h,723),d->logDRow,1,L"—");return TRUE;}
             if(id==733&&HIWORD(w)==CBN_SELCHANGE){d->changePressureUnit();return TRUE;}
@@ -416,7 +430,20 @@ struct CalculatorDialog {
         if(m==WM_NOTIFY&&((NMHDR*)l)->hwndFrom==d->tabs&&((NMHDR*)l)->code==TCN_SELCHANGE){d->switchPage();return TRUE;}
         if(m==WM_DRAWITEM&&((DRAWITEMSTRUCT*)l)->hwndItem==d->massPreview){auto draw=(DRAWITEMSTRUCT*)l;Graphics g(draw->hDC);g.Clear(white);if(d->massThumbnail){auto rect=draw->rcItem;d->massThumbnail->paint(g,RectF(8,8,float(rect.right-rect.left-16),float(rect.bottom-rect.top-16)));}return TRUE;}
         if(m==WM_CLOSE){EndDialog(h,0);return TRUE;}
-        if(m==WM_DESTROY){if(d->font)DeleteObject(d->font);if(d->keyFont)DeleteObject(d->keyFont);return TRUE;}return FALSE;
+        if(m==WM_TIMER&&w==0x4C11){KillTimer(h,w);d->predictProperties(true);return TRUE;}
+        if(m==WM_TIMER&&w==0x4C10){
+            if(!d->prediction||!d->prediction->done.load())return TRUE;
+            KillTimer(h,w);auto job=d->prediction;d->prediction.reset();
+            if(job->ok){
+                if(d->propertyCache.size()>=32)d->propertyCache.clear();
+                d->propertyCache[d->pendingKey]=job->output;
+                if(d->activeTab==2)d->predictProperties();
+            }else if(d->activeTab==2){
+                auto list=GetDlgItem(h,723);ListView_DeleteAllItems(list);d->propertyRow(list,W(job->output));
+            }
+            return TRUE;
+        }
+        if(m==WM_DESTROY){KillTimer(h,0x4C11);KillTimer(h,0x4C10);if(d->prediction)d->prediction->cancel=true;if(d->font)DeleteObject(d->font);if(d->keyFont)DeleteObject(d->keyFont);return TRUE;}return FALSE;
     }
     void show(HWND owner,Session& source){session=&source;rows=yieldcalc::collect(source,source.selected);
         struct Template{DLGTEMPLATE t;WORD menu,cls,title;}t={};t.t.style=WS_POPUP|WS_CAPTION|WS_SYSMENU|DS_MODALFRAME|DS_CENTER|WS_CLIPCHILDREN;t.t.cx=1040;t.t.cy=624;

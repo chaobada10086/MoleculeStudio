@@ -121,6 +121,20 @@ struct TabHost {
         else listRect=RectF();
         if(right-tabsLeft>=28.f){plusRect=RectF(right-26.f,btnY,26.f,22.f);right-=30.f;}
         else plusRect=RectF();
+        // Fit complete tabs before introducing a clipped scrolling strip.
+        const float room=std::max(0.f,right-tabsLeft);
+        if(total>room&&!widths.empty()&&room>=104.f*widths.size()){
+            float excess=total-room;
+            for(int pass=0;pass<2&&excess>0.f;++pass){
+                float spare=0.f;
+                for(size_t i=0;i<widths.size();++i)if(pass||int(i)!=active)spare+=widths[i]-104.f;
+                if(spare<=0.f)continue;
+                const float fraction=std::min(1.f,excess/spare);
+                for(size_t i=0;i<widths.size();++i)if(pass||int(i)!=active)widths[i]-=(widths[i]-104.f)*fraction;
+                excess-=fraction*spare;
+            }
+            totalWidth=total=room;
+        }
         const bool overflows=total>std::max(0.f,right-tabsLeft)+0.5f;
         if(overflows&&(right-tabsLeft)>=96.f){
             scrollRightRect=RectF(right-18.f,btnY,18.f,22.f);right-=19.f;
@@ -130,9 +144,15 @@ struct TabHost {
             scrollLeftRect=RectF();scrollRightRect=RectF();
             showScrollButtons=false;
         }
+        const bool resized=std::abs(tabsClipRight-right)>.5f;
         tabsClipRight=std::max(tabsLeft,right);
         const float visible=std::max(0.f,tabsClipRight-tabsLeft);
         const float maxScroll=std::max(0.f,total-visible);
+        if(resized&&active>=0&&active<int(widths.size())){
+            float start=0;
+            for(int i=0;i<active;++i)start+=widths[i];
+            scroll=std::min(start,std::max(scroll,start+widths[active]-visible));
+        }
         if(scroll>maxScroll)scroll=maxScroll;
         if(scroll<0.f)scroll=0.f;
         float x=tabsLeft-scroll;
@@ -166,20 +186,67 @@ struct TabHost {
             if(r.GetRight()<=tabsLeft||r.X>=tabsClipRight)continue;
             bool act=i==active;
             std::string id=std::to_string(i);
-            if(act){
-                SolidBrush white(Color(255,255,255,255));
-                g.FillRectangle(&white,r.X,0.f,r.Width,bandH);
-                SolidBrush accent(teal);
-                g.FillRectangle(&accent,r.X,0.f,r.Width,2.f);
+            const auto& skin=studio_ui::skinColors();
+            const bool underPointer=hover=="tab:"+id||hover=="close:"+id;
+            if(skin.style==studio_ui::SkinStyle::Night||skin.style==studio_ui::SkinStyle::Minimal||
+               skin.style==studio_ui::SkinStyle::Print){
+                if(act){
+                    RectF face(r.X+2,3,r.Width-4,bandH-6);
+                    if(skin.style==studio_ui::SkinStyle::Print){
+                        roundbox(g,face,1,skin.selected);Pen edge(skin.border,1.2f);g.DrawRectangle(&edge,face);
+                    }else if(skin.style==studio_ui::SkinStyle::Minimal)studio_ui::selectedTab(g,face,skin);
+                    else studio_ui::activeTool(g,face,skin);
+                }else if(underPointer)roundbox(g,RectF(r.X+2,3,r.Width-4,bandH-6),3,skin.hover);
+            }else
+            if(skin.style==studio_ui::SkinStyle::Islands){
+                RectF face(r.X+2,3,r.Width-4,bandH-6);
+                if(act||underPointer)roundbox(g,face,face.Height*.5f,
+                    act?white:skin.hover);
+            }else if(skin.style==studio_ui::SkinStyle::Paper){
+                if(act||underPointer){
+                    SolidBrush sheet(act?skin.panel:skin.hover);
+                    g.FillRectangle(&sheet,r.X+1,3.f,r.Width-2,bandH-3);
+                    SolidBrush mark(act?skin.accent:skin.border);
+                    g.FillRectangle(&mark,r.X+1,3.f,3.f,bandH-3);
+                }
             }else{
-                SolidBrush sep(studio_ui::skinColors().border);
-                g.FillRectangle(&sep,r.GetRight()-1.f,8.f,1.f,bandH-16.f);
+                if(act){
+                    SolidBrush tabFace(Color(255,255,255,255));
+                    g.FillRectangle(&tabFace,r.X,0.f,r.Width,bandH);
+                    SolidBrush accent(teal);g.FillRectangle(&accent,r.X,0.f,r.Width,2.f);
+                }else{
+                    SolidBrush sep(skin.border);g.FillRectangle(&sep,r.GetRight()-1.f,8.f,1.f,bandH-16.f);
+                }
+                if(underPointer){
+                    if(!act)studio_ui::pointerTile(g,RectF(r.X+1,2,r.Width-2,bandH-4));
+                    else roundbox(g,RectF(r.X+1,3,r.Width-2,bandH-5),4,skin.hover);
+                }
             }
-            rawTxt(g,U(displayName(i)),RectF(r.X+12.f,0.f,std::max(4.f,r.Width-40.f),bandH),12.5f,act?ink:muted,act);
+            const float budget=std::max(4.f,r.Width-35.f);
+            auto name=displayName(i);
+            // Keep the identifying suffix of similarly named drafts and files.
+            if(labelWidth(U(name),13.f)>budget-5.f&&name.size()>4){
+                size_t left=0,right=name.size();
+                std::wstring shortName=L"…";
+                for(int turn=0;left<right;++turn){
+                    if(turn%2==0){--right;if(right>left&&IS_LOW_SURROGATE(name[right]))--right;}
+                    else{if(IS_HIGH_SURROGATE(name[left])&&left+1<right)++left;++left;}
+                    auto candidate=name.substr(0,left)+L"…"+name.substr(right);
+                    if(labelWidth(U(candidate),13.f)>budget-5.f)break;
+                    shortName=candidate;
+                }
+                name=shortName;
+            }
+            rawTxt(g,U(name),RectF(r.X+9.f,0.f,budget,bandH),12.5f,underPointer?skin.strong:act?ink:muted,act);
             bool showClose=act||hover=="tab:"+id||hover=="close:"+id;
             float cx=r.GetRight()-15.f,cy=bandH*.5f;
+            if(showClose&&tabs[i]->s.dirty){
+                SolidBrush dirty(skin.strong);
+                g.FillEllipse(&dirty,r.X+3.f,cy-2.f,4.f,4.f);
+            }
             if(showClose){
                 bool hot=hover=="close:"+id;
+                if(hot)roundbox(g,RectF(cx-9,cy-9,18,18),5,Color(255,255,222,222));
                 Pen cross(hot?Color(255,190,60,60):(act?Color(255,70,82,82):muted),hot?1.7f:1.4f);
                 g.DrawLine(&cross,cx-3.5f,cy-3.5f,cx+3.5f,cy+3.5f);
                 g.DrawLine(&cross,cx+3.5f,cy-3.5f,cx-3.5f,cy+3.5f);
@@ -194,12 +261,12 @@ struct TabHost {
             const float maxScroll=std::max(0.f,totalWidth-visible);
             const bool canLeft=scroll>0.5f;
             const bool canRight=scroll<maxScroll-0.5f;
-            if(hover=="scrollLeft"&&canLeft){SolidBrush hot(studio_ui::skinColors().hover);g.FillRectangle(&hot,scrollLeftRect);}
+            if(hover=="scrollLeft"&&canLeft){studio_ui::pointerTile(g,scrollLeftRect);}
             Pen leftPen(canLeft?ink:Color(120,130,142,154),1.4f);
             float slx=scrollLeftRect.X+scrollLeftRect.Width*.5f,sly=scrollLeftRect.Y+scrollLeftRect.Height*.5f;
             g.DrawLine(&leftPen,slx+2.f,sly-3.5f,slx-2.f,sly);
             g.DrawLine(&leftPen,slx-2.f,sly,slx+2.f,sly+3.5f);
-            if(hover=="scrollRight"&&canRight){SolidBrush hot(studio_ui::skinColors().hover);g.FillRectangle(&hot,scrollRightRect);}
+            if(hover=="scrollRight"&&canRight){studio_ui::pointerTile(g,scrollRightRect);}
             Pen rightPen(canRight?ink:Color(120,130,142,154),1.4f);
             float srx=scrollRightRect.X+scrollRightRect.Width*.5f,sry=scrollRightRect.Y+scrollRightRect.Height*.5f;
             g.DrawLine(&rightPen,srx-2.f,sry-3.5f,srx+2.f,sry);
@@ -207,7 +274,7 @@ struct TabHost {
         }
         if(plusRect.Width>0.f){
             bool plusHot=hover=="plus";
-            if(plusHot){SolidBrush hot(studio_ui::skinColors().hover);g.FillRectangle(&hot,plusRect.X,plusRect.Y,plusRect.Width,plusRect.Height);}
+            if(plusHot){studio_ui::pointerTile(g,plusRect);}
             Pen plus(ink,1.5f);
             float px=plusRect.X+plusRect.Width*.5f,py=plusRect.Y+plusRect.Height*.5f;
             g.DrawLine(&plus,px-5.5f,py,px+5.5f,py);
@@ -215,7 +282,7 @@ struct TabHost {
         }
         if(listRect.Width>0.f){
             bool listHot=hover=="list";
-            if(listHot){SolidBrush hot(studio_ui::skinColors().hover);g.FillRectangle(&hot,listRect.X,listRect.Y,listRect.Width,listRect.Height);}
+            if(listHot){studio_ui::pointerTile(g,listRect);}
             Pen chevron(ink,1.5f);
             float lx=listRect.X+listRect.Width*.5f,ly=listRect.Y+listRect.Height*.5f;
             g.DrawLine(&chevron,lx-4.f,ly-2.f,lx,ly+2.f);
@@ -539,7 +606,7 @@ struct TabHost {
             RegisterClassW(&wc);
             registered=true;
         }
-        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.10.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
+        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.11.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
         scale=GetDpiForWindow(hwnd)/96.f;
         DragAcceptFiles(hwnd,TRUE);
     }

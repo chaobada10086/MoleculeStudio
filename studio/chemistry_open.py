@@ -23,16 +23,72 @@ from rdkit.Chem import rdDepictor, rdMolDescriptors
 from rdkit.Geometry import Point2D
 
 
+_opsin_process = None
+_opsin_lines = None
+
+
+def _close_opsin():
+    global _opsin_process, _opsin_lines
+    process, _opsin_process, _opsin_lines = _opsin_process, None, None
+    if process is not None:
+        if process.poll() is None:
+            process.terminate()
+        process.wait(timeout=2)
+        process.stdin.close()
+        process.stdout.close()
+
+
+def _opsin_line(command, text):
+    # The -osmi CLI emits one line per name, including a blank on parse
+    # failure. Only the serial drawing worker owns this pipe.
+    global _opsin_process, _opsin_lines
+    import queue
+    import threading
+    if _opsin_process is None or _opsin_process.poll() is not None:
+        _close_opsin()
+        _opsin_process = subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            cwd=RUNTIME, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        _opsin_lines = queue.Queue()
+
+        def read_lines(stream, replies):
+            try:
+                for line in stream:
+                    replies.put(line)
+            finally:
+                replies.put(None)
+
+        threading.Thread(target=read_lines, args=(_opsin_process.stdout, _opsin_lines),
+                         daemon=True).start()
+    try:
+        _opsin_process.stdin.write(text.encode('utf-8'))
+        _opsin_process.stdin.flush()
+        reply = _opsin_lines.get(timeout=24)
+        if reply is None:
+            raise BrokenPipeError('OPSIN exited')
+        return reply.decode('utf-8', errors='replace')
+    except queue.Empty:
+        _close_opsin()
+        raise ValueError('OPSIN 名称解析超时')
+    except OSError:
+        _close_opsin()
+        return None
+
+
 def java(jar, args, text=None):
-    # OPSIN invocations are short-lived. Limit JVM warm-up work for each parse.
     launcher = RUNTIME / 'java/bin/java.exe'
     archive = RUNTIME / jar
     if not launcher.is_file() or not archive.is_file():
         raise ValueError('缺少本地 Java 或 OPSIN，请修复化学运行时')
+    command = [str(launcher), '-Xms16m', '-Xmx512m', '-XX:+UseSerialGC',
+               '-XX:TieredStopAtLevel=1', '-Dfile.encoding=UTF-8', '-jar', str(archive), *args]
+    if (globals().get('_warm_lane') == 0 and jar == 'opsin.jar' and args == ['-osmi']
+            and text and text.endswith('\n') and len(text.splitlines()) == 1):
+        reply = _opsin_line(command, text)
+        if reply is not None:
+            return reply
     result = subprocess.run(
-        [str(launcher), '-Xms16m', '-Xmx512m', '-XX:+UseSerialGC',
-         '-XX:TieredStopAtLevel=1', '-Dfile.encoding=UTF-8', '-jar', str(archive), *args],
-        input=text, text=True, encoding='utf-8',
+        command, input=text, text=True, encoding='utf-8',
         errors='replace', stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         cwd=RUNTIME, timeout=24, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if result.returncode:
@@ -112,7 +168,12 @@ def name_or_smiles(value):
 def name_molecule(name, *, generated=False):
     if not name.strip() or (not generated and len(name) > 6000) or '\n' in name.strip() or '\r' in name.strip():
         raise ValueError('请输入单个英文系统名称或 OPSIN 支持的常用名称')
-    output = java('opsin.jar', ['-osmi'], name.strip() + '\n')
+    return Chem.Mol(_parsed_name(name.strip()))
+
+
+@lru_cache(maxsize=128)
+def _parsed_name(name):
+    output = java('opsin.jar', ['-osmi'], name + '\n')
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     mol = Chem.MolFromSmiles(lines[0]) if len(lines) == 1 else None
     if mol is None:
@@ -158,6 +219,10 @@ def calculation_nicknames():
 
 def expand_known_nicknames(root, extra_catalog=None):
     """Fill omitted nickname definitions in a calculation-only XML copy."""
+    if not any(node.find('fragment') is None and
+               (node.get('MoleculeStudioGroupIdentity') or node.find('t') is not None)
+               for node in root.iter('n')):
+        return
     catalog, formulas = calculation_nicknames()
     if extra_catalog: catalog = {**catalog, **extra_catalog}
     used={int(e.get('id')) for e in root.iter() if e.get('id') and e.get('id').isdigit()}
@@ -548,8 +613,22 @@ def _name_with_mapped_stereo(mol, base):
     return base
 
 
+_verified_names = collections.OrderedDict()
+
+
 def systematic_name(mol):
     expected = identity(mol)
+    if expected in _verified_names:
+        _verified_names.move_to_end(expected)
+        return _verified_names[expected]
+    name = _verified_systematic_name(mol, expected)
+    _verified_names[expected] = name
+    if len(_verified_names) > 128:
+        _verified_names.popitem(last=False)
+    return name
+
+
+def _verified_systematic_name(mol, expected):
     def connectivity(molecule):
         copy = Chem.RemoveHs(molecule)
         Chem.RemoveStereochemistry(copy)
@@ -2300,7 +2379,15 @@ def run(source, in_mime, out_mime, action):
         # Structure -> systematic name is a convert request too. It used to be
         # checked after this branch, which made "structureToName" fail with
         # "unsupported local chemical format conversion".
-        if out_mime == 'chemical/x-name': return systematic_name(one_molecule(source, in_mime))
+        if out_mime == 'chemical/x-name':
+            mol = one_molecule(source, in_mime, allow_disconnected=True)
+            if len(Chem.GetMolFrags(mol)) > 1:
+                # A catalog salt must match as a whole, including counterions.
+                name = local_reference_name(mol)
+                if name:
+                    return name
+                raise ValueError('请仅选中一个完整分子后重试；当前选区包含多个组分')
+            return systematic_name(mol)
         mol = one_molecule(source, in_mime, allow_disconnected=True, allow_queries=True)
         return convert_molecule(mol, out_mime)
     if action.startswith('spin;'):
@@ -2336,6 +2423,36 @@ def run(source, in_mime, out_mime, action):
 
 
 def cleanup_worker(parent_pid, name, prefix):
+    drawing_worker(parent_pid, name, prefix, legacy=True)
+
+
+def drawing_worker(parent_pid, name, prefix, legacy=False):
+    conversion_worker(parent_pid, name, prefix, protocol=1 if legacy else 2)
+
+
+def _warm_tasks(lane):
+    """Small offline probes. Check for a real request before each step."""
+    if lane == 0:
+        yield lambda: next(systematic_name_candidates(Chem.MolFromSmiles('CCO')))
+        yield lambda: convert_molecule(Chem.MolFromSmiles('CCO'), 'chemical/x-inchikey')
+        yield lambda: cas_rows('select cas from lookup where cas = ? limit 1', '64-17-5')
+        yield lambda: clean_structure(to_cdxml(Chem.MolFromSmiles('CCO')))
+        yield lambda: systematic_name(Chem.MolFromSmiles('CCO'))
+        yield calculation_nicknames
+        yield lambda: __import__('rdkit.Chem.MolStandardize.rdMolStandardize')
+    elif lane == 1:
+        yield lambda: __import__('rdkit.Chem.AllChem')
+        yield lambda: __import__('physical_properties').predict(Chem.MolFromSmiles('CCO'), 7.4)
+        yield lambda: __import__('chemistry_3d')
+        for module in ('trace_image', 'cv2', 'PIL.Image', 'vtracer'):
+            yield lambda module=module: __import__(module)
+    elif lane == 2:
+        for nucleus in ('1H','13C','19F'):
+            yield lambda nucleus=nucleus: predict_ml_nmr(Chem.MolFromSmiles('CCF'), nucleus)
+        yield lambda: __import__('nmr_spin')
+
+
+def conversion_worker(parent_pid, name, prefix, protocol=3):
     import _winapi
     import ctypes
     from ctypes import wintypes
@@ -2351,15 +2468,57 @@ def cleanup_worker(parent_pid, name, prefix):
         raise ctypes.WinError(ctypes.get_last_error())
     source, result = Path(prefix + '.in'), Path(prefix + '.out')
     try:
-        while _winapi.WaitForMultipleObjects([parent, request], False, _winapi.INFINITE) == 1:
+        tasks = iter(_warm_tasks(globals().get('_warm_lane', -1)))
+        pending = next(tasks, None)
+        while True:
+            # These are auto-reset events. A signalled request must be handled
+            # immediately, never consumed by a separate readiness probe.
+            ready = _winapi.WaitForMultipleObjects([parent, request], False,
+                                                    50 if pending else _winapi.INFINITE)
+            if ready == _winapi.WAIT_TIMEOUT and pending:
+                try:
+                    pending()
+                except Exception:
+                    pass  # Optional backends report errors only on actual use.
+                pending = next(tasks, None)
+                continue
+            if ready != 1:
+                break
             try:
-                response = '0' + clean_structure(source.read_text(encoding='utf-8-sig'))
+                drawing = source.read_text(encoding='utf-8-sig')
+                action = 'clean'
+                in_mime = out_mime = 'text/xml'
+                if protocol == 3:
+                    action, in_mime, out_mime, drawing = drawing.split('\n', 3)
+                elif protocol == 2:
+                    action, drawing = drawing.split('\n', 1)
+                    if action == 'structure-to-cas':
+                        out_mime = 'text/plain'
+                if action == 'conformer3d':
+                    import chemistry_3d
+                    marker = Path(prefix + '.out.large')
+                    try:
+                        response = '0' + chemistry_3d.run(drawing, notify_large=marker.touch)
+                    finally:
+                        marker.unlink(missing_ok=True)
+                elif action == 'trace_image':
+                    from trace_image import trace
+                    mode, filename = drawing.split('\n', 1)
+                    paths, width, height = trace(filename, mode)
+                    lines = [f'{len(paths)} {width} {height}']
+                    for ink, points in paths:
+                        lines.append(f'{ink*256+255} {len(points)}')
+                        lines.extend(f'{x:.4f} {y:.4f} {k}' for x,y,k in points)
+                    response = '0' + '\n'.join(lines) + '\n'
+                else:
+                    response = '0' + run(drawing, in_mime, out_mime, action)
             except Exception as exc:
                 response = '1' + str(exc)
             result.write_bytes(response.encode('utf-8'))
             if not kernel.SetEvent(done):
                 raise ctypes.WinError(ctypes.get_last_error())
     finally:
+        _close_opsin()
         for handle in (done, request, parent):
             _winapi.CloseHandle(handle)
         source.unlink(missing_ok=True)

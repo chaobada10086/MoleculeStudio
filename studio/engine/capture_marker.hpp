@@ -1,24 +1,24 @@
 #pragma once
 #include "mechanism_visual_anchors.hpp"
 namespace r62 { namespace studio_capture {
-constexpr uint32_t blue = 0x3D52A0FFu;
-constexpr uint32_t fill = 0xAEBDF04Cu;
-constexpr uint32_t bondStroke = 0x246A7EFFu;
-constexpr uint32_t bondFill = 0x9ED8E44Au;
-constexpr uint32_t freeEndpointStroke = 0x566BB0E8u;
-constexpr uint32_t freeEndpointFill = 0xBCC7F032u;
-constexpr uint32_t joinedStroke = 0x1D7A5AFFu;
-constexpr uint32_t joinedFill = 0x9EE0C252u;
-constexpr double strokePx = 2.2;
-constexpr double bondStrokePx = 2.1;
-constexpr double freeStrokePx = 2.0;
-constexpr double joinedStrokePx = 2.4;
-constexpr double joinedTickPx = 1.8;
-constexpr double radiusPx = 14.;
-constexpr double startRadiusPx = 9.;
-constexpr double startDotPx = 2.8;
-constexpr double freeRadiusPx = 9.;
-constexpr double joinedRadiusPx = 11.0;
+constexpr uint32_t blue = 0x003FCAFFu;
+constexpr uint32_t fill = 0x095DEB50u;
+constexpr uint32_t bondStroke = 0xC74200FFu;
+constexpr uint32_t bondFill = 0xFF741552u;
+constexpr uint32_t freeEndpointStroke = 0x0050D6FFu;
+constexpr uint32_t freeEndpointFill = 0x0C69ED4Fu;
+constexpr uint32_t joinedStroke = 0x007345FFu;
+constexpr uint32_t joinedFill = 0x00AF6550u;
+constexpr double strokePx = 3.5;
+constexpr double bondStrokePx = 3.2;
+constexpr double freeStrokePx = 3.;
+constexpr double joinedStrokePx = 3.5;
+constexpr double joinedTickPx = 3.;
+constexpr double radiusPx = 20.;
+constexpr double startRadiusPx = 13.;
+constexpr double startDotPx = 4.;
+constexpr double freeRadiusPx = 13.;
+constexpr double joinedRadiusPx = 18.;
 constexpr double warningRadiusPx = 14.;
 constexpr double warningStrokePx = 1.8;
 
@@ -81,13 +81,10 @@ inline render::Primitive siteMarker(const core::ViewTransform& view,core::Vec2 c
         center=(glyphs->min+glyphs->max)*.5;
         const double halfW=glyphs->width()*.5;
         const double halfH=glyphs->height()*.5;
-        const double minHalf=11.0*px;
-        const double padY=6.2*px;
-        const double h=std::max(minHalf,halfH+padY);
-        const double inset=h-std::sqrt(std::max(0.,h*h-halfH*halfH));
-        const double w=std::max(minHalf,halfW+std::max(7.5*px,padY+inset));
-        roundedFrame(marker,center,Vec2(1,0),w,h,std::min(w,h));
-        marker.style.fill.rgba=fillFor(color,true);
+        const double h=std::max(15.*px,halfH+10.*px);
+        const double w=std::max(18.*px,halfW+13.*px);
+        roundedFrame(marker,center,Vec2(1,0),w,h,9.*px);
+        marker.style.fill.rgba=color==blue?0x145CE83Au:fillFor(color,true);
     }else{
         appendCirclePoints(marker,center,radius,48);
     }
@@ -174,9 +171,9 @@ inline render::Primitive bondMarker(const core::ViewTransform& view,core::Vec2 b
     const auto axis=(end-begin)*(1./span);
     const Vec2 normal(-axis.y,axis.x);
     const auto center=begin+axis*((ink.min.x+ink.max.x)*.5)+normal*((ink.min.y+ink.max.y)*.5);
-    const double w=ink.width()*.40;
-    const double h=std::max(6*px,ink.height()*.5+4*px);
-    roundedFrame(marker,center,axis,w,h,std::min(4.0*px,std::min(w,h)));
+    const double h=std::max(10.*px,ink.height()*.5+8.*px);
+    const double w=std::max(h+2.*px,ink.width()*.5+3.*px);
+    roundedFrame(marker,center,axis,w,h,std::min(w,h));
     return marker;
 }
 
@@ -200,7 +197,7 @@ inline void appendBondEndpoint(Scene& scene,const core::ViewTransform& view,
     ring.style.stroke=render::Paint(edgeColor,true);
     ring.style.strokeWidth=stroke;
     ring.style.fill=render::Paint(washColor,true);
-    appendCirclePoints(ring,center,radius,40);
+    if(role==EndpointRole::Free)roundedFrame(ring,center,Vec2(.70710678,.70710678),radius*.82,radius*.82,2*px);else appendCirclePoints(ring,center,radius,40);
     ring.bounds=render::geom::computeBounds(ring,stroke);
     scene.add(ring);
 

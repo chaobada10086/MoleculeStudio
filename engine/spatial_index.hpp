@@ -29,6 +29,7 @@ inline bool overlaps(const Box& a, const Box& b) {
 
 class Index {
 public:
+    const Box& indexedBounds(std::size_t i) const { return boxes_.at(i); }
     // Invalid input is rejected before changing the previous valid index.
     void build(const std::vector<Box>& boxes) {
         for (std::size_t i = 0; i < boxes.size(); ++i) validate(boxes[i]);

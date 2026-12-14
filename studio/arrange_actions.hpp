@@ -25,7 +25,7 @@ struct StudioTextBounds : selection::TextBoundsProvider {
         options.defaultFlags=text->format.flags;options.align=core::TextAlign(text->format.align>3?0:text->format.align);
         const auto& bag=document.extensions(ObjectRef(ObjectKind::Text,id));
         if(auto width=bag.findValue("studio.text.width"))options.widthLimit=std::atof(width->c_str());
-        if(auto height=bag.findValue("studio.text.LineHeight")){if(std::atof(height->c_str())>0){options.spacing=text::LineSpacing::Fixed;options.fixedLineHeight=std::atof(height->c_str());}}
+        if(auto height=bag.findValue("studio.text.LineHeight")){if(std::atof(height->c_str())>1&&std::atof(height->c_str())<65535){options.spacing=text::LineSpacing::Fixed;options.fixedLineHeight=std::atof(height->c_str());}}
         text::RichLayout layout;
         if(!text::layoutRichText(document.runs(id),Vec2(),options,cache,&layout).ok())return false;
         if(layout.metrics.inkBox.empty()||!selection::boxFinite(layout.metrics.inkBox))return false;

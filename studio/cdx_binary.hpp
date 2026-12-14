@@ -16,7 +16,7 @@
 namespace cdxbinary {
 #include "cdx_schema.hpp"
 inline bool isStudioMetadata(const std::string& name){
-    return name=="MoleculeStudioCandidates"||name=="MoleculeStudioGroupIdentity"||name.compare(0,24,"MoleculeStudioProjection")==0;
+    return name=="MoleculeStudioFlow"||name=="MoleculeStudioCandidates"||name=="MoleculeStudioGroupIdentity"||name.compare(0,24,"MoleculeStudioProjection")==0;
 }
 inline UINT format(){static UINT f=RegisterClipboardFormatW(L"ChemDraw Interchange Format");return f;}
 inline std::string number(double x){std::ostringstream o;o.precision(12);o<<x;return o.str();}

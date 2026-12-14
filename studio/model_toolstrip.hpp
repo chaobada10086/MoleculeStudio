@@ -30,8 +30,9 @@
             const auto& b=viewTools()[index];bool selected=self->modelSelected(b);
             POINT pointer;GetCursorPos(&pointer);bool hover=WindowFromPoint(pointer)==d->hwndItem;
             auto& colors=studio_ui::skinColors();Graphics g(d->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.Clear(Color::White);
-            float side=float(d->rcItem.right),glyph=side*.70f;
-            if(selected||hover||(d->itemState&ODS_SELECTED))roundbox(g,RectF(0,0,side,side),side*.16f,selected?colors.selected:colors.hover);
+            float side=float(d->rcItem.right),glyph=side*.64f;
+            if(hover||selected||(d->itemState&ODS_SELECTED))studio_ui::pointerTile(g,RectF(0,0,side,side),selected,side*.18f);
+            if(selected)roundbox(g,RectF(side*.065f,side*.28f,side*.075f,side*.44f),side*.036f,colors.strong);
             icon(g,b.icon,RectF((side-glyph)*.5f,(side-glyph)*.5f,glyph,glyph),selected?colors.accent:Color(255,32,44,60));
             if((d->itemState&ODS_FOCUS)&&!(d->itemState&ODS_NOFOCUSRECT)){RECT focus=d->rcItem;InflateRect(&focus,-2,-2);DrawFocusRect(d->hDC,&focus);}return TRUE;}
         if(msg==WM_COMMAND){int index=LOWORD(wp)-601;if(index>=0&&size_t(index)<viewTools().size()&&HIWORD(wp)==BN_CLICKED){

@@ -128,7 +128,11 @@ core::CommandResult PlacePlateTool::updateGesture(core::ToolHost& host,
                               origin_.y + (dy < 0.0 ? -std::fabs(side) : std::fabs(side)));
     }
     previewFrame_ = frameFromDrag(origin_, adjusted);
-    if(figureKind()==FigureKind::TlcPlate)preview_=studio_tlc::create(previewFrame_);
+    // The gesture already owns a full snapshot. Only the spot radii depend on the drag size.
+    if(figureKind()==FigureKind::TlcPlate){
+        const auto diameter=studio_tlc::preferences().diameter;
+        for(auto& spot:preview_.spots)studio_tlc::resizeSpots(spot,previewFrame_,diameter);
+    }
     host.preview().clear();
     buildPreview(&host.preview(), core::ObjectRef());
     return core::CommandResult::noChange();

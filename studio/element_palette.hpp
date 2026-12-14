@@ -74,7 +74,9 @@ struct Palette {
         };
         auto nearAlign=StringAlignmentNear,farAlign=StringAlignmentFar;
         auto ui=L"Microsoft YaHei UI",latin=L"Segoe UI";
-        panel(113,78,402,115,10,Color::White,true);
+        auto skin=studio_ui::dialogPalette();
+        if(studio_ui::night()){ink=studio_ui::dialogInk();muted=studio_ui::dialogMuted();hair=skin.border;tint=skin.selected;accent=skin.strong;}
+        panel(113,78,402,115,10,skin.panel,true);
         panel(121,86,99,99,7,tint,false);
         text(std::to_string(z),RectF(129,90,52,21),13,accent,true,nearAlign,latin);
         text(nuclide(key),RectF(123,105,95,68),key>128?37:49,accent,false,StringAlignmentCenter,L"Cambria");
@@ -119,10 +121,27 @@ struct Palette {
     void save(){if(!settings().save())studio_i18n::messageBox(table?table:owner,L"无法保存元素栏设置，请检查设置文件是否可写。",L"MoleculeStudio",MB_OK|MB_ICONWARNING);refresh();}
     int capacity()const{RECT rc;GetClientRect(bar,&rc);return std::max(1,int((rc.bottom/scale-66)/30));}
     void paint(HWND hwnd,HDC dc,bool full){
-        using namespace Gdiplus;RECT rc;GetClientRect(hwnd,&rc);Bitmap buffer(std::max(1,int(rc.right)),std::max(1,int(rc.bottom)),PixelFormat32bppARGB);{ Graphics g(&buffer);g.SetPageUnit(UnitPixel);float dpi=full?tableScale:scale;g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);auto skin=studio_ui::skinColors();g.Clear(full?Color(255,249,250,252):Color(255,247,249,252));
+        using namespace Gdiplus;RECT rc;GetClientRect(hwnd,&rc);Bitmap buffer(std::max(1,int(rc.right)),std::max(1,int(rc.bottom)),PixelFormat32bppARGB);{ Graphics g(&buffer);g.SetPageUnit(UnitPixel);float dpi=full?tableScale:scale;g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);auto skin=studio_ui::dialogPalette();
+        bool porcelain=skin.style==studio_ui::SkinStyle::Minimal;
+        bool night=studio_ui::night();
+        g.Clear(full?skin.frame:porcelain?skin.frame:skin.rail);
+        auto glyph=[&](int z){
+            auto c=rgba(settings().color(z));
+            return night?studio_ui::mix(c,Color(228,238,251),settings().colors.count(z)?.49:.96):c;
+        };
+        auto tile=[&](RectF r,Color fill,bool selected){
+            if(!porcelain){studio_ui::round(g,r,skin.radius(4,r.Height),fill);return;}
+            GraphicsPath path;studio_ui::roundPath(path,r,r.Height*.5f);
+            SolidBrush brush(fill);g.FillPath(&brush,&path);
+            Pen edge(selected?skin.accent:skin.border,selected?1.3f:.85f);g.DrawPath(&edge,&path);
+        };
         if(!full){
-            Pen edge(skin.border,1);g.DrawLine(&edge,0.f,0.f,0.f,rc.bottom/dpi);
-            RectF icon(4,5,28,28);box(g,icon,hover==0?skin.selected:skin.hover);
+            if(porcelain){
+                RectF rail(1,2,34,rc.bottom/dpi-4);
+                studio_ui::round(g,rail,17,skin.panel);
+                GraphicsPath rim;studio_ui::roundPath(rim,rail,17);Pen edge(skin.border,1);g.DrawPath(&edge,&rim);
+            }else{Pen edge(skin.border,1);g.DrawLine(&edge,0.f,0.f,0.f,rc.bottom/dpi);}
+            RectF icon(4,5,28,28);tile(icon,hover==0?skin.selected:skin.hover,hover==0);
             // Miniature periodic table: s block, lower d block, raised p block
             // and detached f-block line. Draw on a 24-DIP grid for a crisp silhouette.
             const float left=6.5f,top=11.f;
@@ -134,16 +153,18 @@ struct Palette {
             }
             box(g,RectF(left+5.8f,top+13.2f,13.8f,1.7f),skin.accent);
             int cap=capacity();offset=std::max(0,std::min(offset,std::max(0,int(settings().pins.size())-cap)));
-            for(int i=0;i<cap&&offset+i<int(settings().pins.size());++i){int key=settings().pins[offset+i],z=key%128;bool on=active==z&&isotope==key/128;RectF r(4,40.f+i*30,28,28);if(on||hover==i+1)box(g,r,on?skin.selected:skin.hover);label(g,nuclide(key),r,key>128?11:14,rgba(settings().color(z)),on,false);if(settings().colors.count(z))box(g,RectF(10,r.GetBottom()-3,16,2),rgba(settings().color(z)));}
+            for(int i=0;i<cap&&offset+i<int(settings().pins.size());++i){int key=settings().pins[offset+i],z=key%128;bool on=active==z&&isotope==key/128;RectF r(4,40.f+i*30,28,28);if(porcelain||on||hover==i+1)tile(r,on?skin.selected:hover==i+1?skin.hover:skin.panel,on);label(g,nuclide(key),r,key>128?11:14,glyph(z),on,false);if(settings().colors.count(z))box(g,RectF(10,r.GetBottom()-3,16,2),rgba(settings().color(z)));}
             if(int(settings().pins.size())>cap){label(g,"‹",RectF(2,rc.bottom/dpi-25,16,23),17,skin.accent,false,false);label(g,"›",RectF(18,rc.bottom/dpi-25,16,23),17,skin.accent,false,false);}
         }else{
             label(g,"元素周期表",RectF(22,22,756,32),20,skin.strong,true);
-            for(int z=1;z<=118;++z){auto p=cell(z);RectF r(22.f+p.x*42,76.f+p.y*42,39,39);Color fill=Color(255,238,243,250);if(p.y>=8)fill=Color(255,244,239,249);else if(p.x>=12)fill=Color(255,233,246,240);if(z==selected)fill=skin.selected;box(g,r,fill);Pen edge(z==selected?skin.accent:Color(255,219,225,232),z==selected?2.f:.6f);g.DrawRectangle(&edge,r);label(g,std::to_string(z),RectF(r.X+2,r.Y+1,25,11),7.5f,Color(255,109,120,135),false,false);label(g,symbol(z),RectF(r.X,r.Y+9,39,26),15,rgba(settings().color(z)),true,false);if(settings().pinned(z))box(g,RectF(r.GetRight()-6,r.Y+4,3,3),skin.accent);}
+            for(int z=1;z<=118;++z){auto p=cell(z);RectF r(22.f+p.x*42,76.f+p.y*42,39,39);Color fill=Color(255,238,243,250);if(p.y>=8)fill=Color(255,244,239,249);else if(p.x>=12)fill=Color(255,233,246,240);fill=studio_ui::mix(skin.panel,fill,night?.09:.55);if(z==selected)fill=skin.selected;
+                if(porcelain){GraphicsPath rim;studio_ui::roundPath(rim,r,8);SolidBrush bg(fill);g.FillPath(&bg,&rim);Pen edge(z==selected?skin.accent:skin.border,z==selected?2.f:.6f);g.DrawPath(&edge,&rim);}
+                else{box(g,r,fill);Pen edge(z==selected?skin.accent:skin.border,z==selected?2.f:.6f);g.DrawRectangle(&edge,r);}label(g,std::to_string(z),RectF(r.X+2,r.Y+1,25,11),7.5f,studio_ui::dialogMuted(),false,false);label(g,symbol(z),RectF(r.X,r.Y+9,39,26),15,glyph(z),true,false);if(settings().pinned(z))box(g,RectF(r.GetRight()-6,r.Y+4,3,3),skin.accent);}
             label(g,"57–71",RectF(106,286,39,39),9,skin.strong,false,false);label(g,"89–103",RectF(106,328,39,39),9,skin.strong,false,false);
             detail(g,pinKey());
             const char* names[]={selectedMass?"使用同位素":"使用元素",settings().pinned(pinKey())?"取消固定":"固定到侧栏","元素颜色…","恢复默认颜色","同位素…"};
-            for(int i=0;i<5;++i){RectF r(22.f+i*151,510,145,32);box(g,r,i==0?skin.accent:Color::White);Pen border(skin.border,1);g.DrawRectangle(&border,r);label(g,names[i],r,12,i==0?Color::White:skin.strong,i==0);}
-            label(g,"点击元素后选择操作；Enter 使用，Space 固定 / 取消固定，Esc 关闭",RectF(22,555,756,25),11,Color(255,109,120,135));
+            for(int i=0;i<5;++i){RectF r(22.f+i*151,510,145,32);tile(r,i==0?skin.accent:skin.panel,i==0);label(g,names[i],r,12,i==0?Color::White:skin.strong,i==0);}
+            label(g,"点击元素后选择操作；Enter 使用，Space 固定 / 取消固定，Esc 关闭",RectF(22,555,756,25),11,studio_ui::dialogMuted());
         }
         } // Release the bitmap drawing context before presenting its pixels.
         // Copy physical pixels 1:1. The natural-size overload applies image DPI again on a scaled display.

@@ -3,12 +3,12 @@
 // Original utility glyphs on a 28-unit grid. Conventional alignment lines,
 // object outlines and direction arrows remain readable at ribbon icon size.
 bool utilityGlyph(Graphics& g,const std::string& id,Color color){
-    Pen stroke(color,1.8f);stroke.SetStartCap(LineCapFlat);stroke.SetEndCap(LineCapFlat);stroke.SetLineJoin(LineJoinMiter);
-    SolidBrush fill(color);Pen guide(color,1.2f);
+    Pen stroke(color,2.05f);stroke.SetStartCap(LineCapFlat);stroke.SetEndCap(LineCapFlat);stroke.SetLineJoin(LineJoinMiter);
+    SolidBrush fill(color);Pen guide(color,1.55f);
     auto line=[&](float x,float y,float u,float v){g.DrawLine(&stroke,x,y,u,v);};
     if(id.compare(0,9,"textalign")==0){
         int n=atoi(id.substr(9).c_str());
-        for(int i=0;i<4;++i){float width=n==3||i%2==0?20.f:13.f,x=n==1?14-width*.5f:n==2?24-width:4.f;line(x,5+i*6,x+width,5+i*6);}return true;
+        for(int i=0;i<4;++i){float width=n==3||i%2==0?21.f:12.f,x=n==1?14-width*.5f:n==2?24-width:4.f;line(x,5+i*6,x+width,5+i*6);}return true;
     }
     if(id.compare(0,5,"align")==0){
         int n=atoi(id.substr(5).c_str());if(n>=3){g.TranslateTransform(28,0);g.RotateTransform(90);n-=3;}
