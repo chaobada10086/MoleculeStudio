@@ -117,6 +117,8 @@ public:
     void fit();
     bool activate(size_t index);
     void cancel();
+    bool cadMarquee=false;
+    bool directionalMarquee() const { return cadMarquee && entries[activeIndex].command=="chooseSelectionTool_Marquee"; }
     bool selectionDragActive() const { return selecting; }
     bool objectDragActive() const { return moving; }
     const std::vector<Vec2>& selectionDragPoints() const { return lasso; }

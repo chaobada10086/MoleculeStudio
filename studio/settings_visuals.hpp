@@ -1124,87 +1124,40 @@ inline void drawContextMenuPreview(HDC dc, RECT rect, float dpi,
     Gdiplus::RectF box(rect.left / dpi, rect.top / dpi, w / dpi, h / dpi);
     drawCard(g, box, p, L"右键菜单样式", L"");
 
-    struct PreviewItem {
-        std::wstring text;
-        bool submenu = false;
-        bool separator = false;
-        PreviewItem(std::wstring value, bool nested, bool divider)
-            : text(std::move(value)), submenu(nested), separator(divider) {}
-    };
-    std::vector<PreviewItem> items;
-    std::vector<std::wstring> seenCategories;
-    for (const auto& row : contextmenu::options()) {
-        if (row.scope != contextmenu::Selection) continue;
-        if (row.command == 79) continue;
-        auto it = draft.find(&row);
-        if (it == draft.end() || !it->second) continue;
-        if (std::find(seenCategories.begin(), seenCategories.end(), row.category) == seenCategories.end()) {
-            seenCategories.push_back(row.category);
-        }
+    // Build a sample selection from the draft. Reuse the actual popup's
+    // grouping, quick actions, icon mapping, viewport and footer renderer.
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return;
+    for(const auto& row:contextmenu::options()){
+        const bool paste=&row==contextmenu::find(contextmenu::Blank,1);
+        if((row.scope!=contextmenu::Selection&&!paste)||row.command==79)continue;
+        auto it=draft.find(&row);
+        if(it==draft.end()||!it->second)continue;
+        studio_i18n::appendMenu(menu,MF_STRING,paste?contextmenu::selectionPaste:row.command,row.caption);
     }
-    for (size_t ci = 0; ci < seenCategories.size(); ++ci) {
-        const auto& cat = seenCategories[ci];
-        if (!items.empty()) items.push_back({ L"", false, true });
-        auto foldIt = foldDraft.find(cat);
-        bool folded = foldIt != foldDraft.end() && foldIt->second;
-        if (folded) {
-            items.push_back({ studio_i18n::tr(cat), true, false });
-        } else {
-            for (const auto& row : contextmenu::options()) {
-                if (row.scope != contextmenu::Selection || row.command == 79) continue;
-                if (cat != row.category) continue;
-                auto it = draft.find(&row);
-                if (it != draft.end() && it->second) {
-                    items.push_back({ studio_i18n::tr(row.caption), false, false });
-                }
-            }
-        }
+    HMENU grouped=contextmenu::groupedMenu(contextmenu::Selection,menu,&foldDraft);
+    contextmenu::ShowContext sample;
+    sample.footerFormula=L"C₆H₆";
+    sample.footerMass=L"78.11 g/mol";
+    contextmenu::ContextMenuPopup popup;
+    popup.model=contextmenu::buildModel(contextmenu::Selection,grouped,&sample);
+    DestroyMenu(grouped);
+    DestroyMenu(menu);
+    if(popup.model.items.empty()&&popup.model.quick.empty()){
+        studio_ui::label(g,L"—",box,12.f,p.muted,false,true,true);
+        return;
     }
-
-    // Simulated popup menu surface inside preview card
-    Gdiplus::RectF popup(box.X + 16.f, box.Y + 42.f, box.Width - 32.f, box.Height - 58.f);
-    if (!p.highContrast) {
-        Gdiplus::GraphicsPath sh;
-        studio_ui::roundPath(sh, Gdiplus::RectF(popup.X, popup.Y + 2.f, popup.Width, popup.Height), 8.f);
-        Gdiplus::SolidBrush sb(Gdiplus::Color(14, 15, 23, 42));
-        g.FillPath(&sb, &sh);
-    }
-    studio_ui::round(g, popup, 8.f, p.cardBg);
-    Gdiplus::GraphicsPath borderPath;
-    studio_ui::roundPath(borderPath, popup, 8.f);
-    Gdiplus::Pen borderPen(p.cardBorder, 1.f);
-    g.DrawPath(&borderPen, &borderPath);
-
-    float y = popup.Y + 8.f;
-    float maxY = popup.GetBottom() - 22.f;
-    for (const auto& item : items) {
-        if (item.separator) {
-            if (y + 8.f > maxY) break;
-            Gdiplus::Pen sep(p.hairline, 1.f);
-            g.DrawLine(&sep, popup.X + 10.f, y + 4.f, popup.GetRight() - 10.f, y + 4.f);
-            y += 8.f;
-            continue;
-        }
-        if (y + 22.f > maxY) {
-            studio_ui::label(g, L"…", Gdiplus::RectF(popup.X + 12.f, y, popup.Width - 24.f, 18.f),
-                             11.f, p.muted, false, false, true);
-            break;
-        }
-        studio_ui::label(g, item.text, Gdiplus::RectF(popup.X + 12.f, y, popup.Width - (item.submenu ? 30.f : 22.f), 21.f),
-                         11.5f, p.ink, item.submenu, false, true);
-        if (item.submenu) {
-            Gdiplus::Pen chev(p.muted, 1.3f);
-            chev.SetLineCap(Gdiplus::LineCapRound, Gdiplus::LineCapRound, Gdiplus::DashCapRound);
-            chev.SetLineJoin(Gdiplus::LineJoinRound);
-            float cx = popup.GetRight() - 14.f, cy = y + 10.5f;
-            Gdiplus::PointF pts[] = { { cx - 2.f, cy - 3.5f }, { cx + 2.f, cy }, { cx - 2.f, cy + 3.5f } };
-            g.DrawLines(&chev, pts, 3);
-        }
-        y += 22.f;
-    }
-    if (items.empty()) {
-        studio_ui::label(g, L"—", popup, 12.f, p.muted, false, true, true);
-    }
+    auto& panel=popup.root;
+    panel.entries=&popup.model.items;
+    panel.quick=&popup.model.quick;
+    panel.footerFormula=popup.model.footerFormula;
+    panel.footerMass=popup.model.footerMass;
+    const float zoom=std::min(1.f,(box.Width-16.f)/268.f);
+    popup.workArea={0,0,LONG((box.Width-16.f)/zoom)-4,LONG((box.Height-40.f)/zoom)-4};
+    popup.layoutPanel(panel);
+    g.TranslateTransform(box.X+(box.Width-(panel.cardW+20.f)*zoom)*.5f,box.Y+32.f);
+    g.ScaleTransform(zoom,zoom);
+    popup.paintPanelContent(g,panel);
 }
 
 } // namespace settings_visuals

@@ -20,6 +20,104 @@ struct ClipboardFixture {
 };
 void App::settingsAiCheck(const std::string& dir){
     auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
+    if(std::getenv("MOLECULE_STUDIO_DIRECTIONAL_CHECK")){
+        CreateDirectoryW(W(dir).c_str(),nullptr);
+        studio_i18n::pathOverride()=W(dir+"/language.ini");studio_i18n::save(0);
+        showSettings(StudioSettingsWindow::kHabits);
+        auto& sw=settingsWindow;sw.silent=true;
+        const int dpi=GetDpiForWindow(sw.hwnd);
+        SetWindowPos(sw.hwnd,nullptr,0,0,MulDiv(960,dpi,96),MulDiv(700,dpi,96),SWP_NOMOVE|SWP_NOZORDER);
+        sw.layout();sw.select(sw.kHabits);
+        auto capture=[&](const char* name){UpdateWindow(sw.hwnd);SettingsButtonAudit::capture(sw.hwnd,W(dir+"/"+name+".png"));};
+        SendDlgItemMessageW(sw.hwnd,sw.kCadMarquee,BM_CLICK,0,0);
+        require(sw.skinDirty&&sw.skinDraft.canvas.cadMarquee,"CAD toggle");
+        sw.skinDraft.canvas.preset(2);sw.syncCanvasControls();
+        require(sw.skinDraft.save(W(dir+"/controls.ini"))&&studio_ui::SkinSettings::load(W(dir+"/controls.ini")).canvas.cadMarquee,"CAD preference round trip");
+        for(int lang=0;lang<15;++lang){
+            SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(sw.kLang+lang,BN_CLICKED),0);
+            require(studio_i18n::current()==lang&&SendDlgItemMessageW(sw.hwnd,sw.kPattern,CB_GETCOUNT,0,0)==3,"language refresh");
+            for(const auto& entry:studio_i18n::catalog())require(*entry.second.text[lang],"empty translation");
+            require(sw.text(sw.kCadMarquee)==studio_i18n::tr(L"方向框选"),"translated directional selection switch");
+            require(sw.skinDraft.canvas.cadMarquee&&SendDlgItemMessageW(sw.hwnd,sw.kControlBase,CB_GETCURSEL,0,0)==2,"preserve draft");
+            wchar_t title[256]={};SendDlgItemMessageW(sw.hwnd,sw.kPattern,CB_GETLBTEXT,1,LPARAM(title));
+            require(studio_i18n::tr(L"CAD 网格")==title,"translated pattern");
+            InvalidateRect(sw.hwnd,nullptr,FALSE);
+            if(lang==0||lang==2||lang==11)capture(lang==0?"habits":lang==2?"habits-en":"habits-ar");
+        }
+        SendMessageW(sw.hwnd,WM_COMMAND,MAKEWPARAM(sw.kLang,BN_CLICKED),0);
+        sw.select(sw.kContext);capture("menu");
+        sw.menuDraft[contextmenu::find(contextmenu::Selection,1)]=false;
+        sw.popupFoldDraft[L"编辑"]=true;sw.invalidateActivePreview();capture("menu-fold");
+        sw.select(sw.kSkin);capture("skin");
+        auto frame=sw.pagePaint[sw.kSkin];require(frame&&sw.maxScrollY>0,"cached skin page");
+        for(int i=0;i<10;++i){
+            sw.scrollTo(i%2?sw.maxScrollY:0);UpdateWindow(sw.hwnd);
+            require(frame==sw.pagePaint[sw.kSkin],"reuse skin bitmap while scrolling");
+        }
+        capture("skin-bottom");
+        auto tile=sw.styleChoices[4];
+        SendMessageW(sw.hwnd,WM_LBUTTONDOWN,0,MAKELPARAM(sw.skinPreviewRect.left+(tile.left+tile.right)/2,sw.skinPreviewRect.top+(tile.top+tile.bottom)/2));
+        require(sw.skinDraft.selected==8,"scrolled skin hit test");capture("skin-selected");
+        ShowWindow(sw.hwnd,SW_HIDE);
+        s.cancel();s.doc=Document();s.history.clear();s.input.bindDocument(s.doc.id());
+        auto view=s.view();view.scale=3;s.setView(view);
+        ObjectId first,second,third,other,edge;
+        s.doc.addAtom(Vec2(0,0),6,&first);s.doc.addAtom(Vec2(40,40),6,&second);
+        s.doc.addAtom(Vec2(80,40),6,&third);s.doc.addAtom(Vec2(150,0),8,&other);
+        s.doc.addBond(first,second,&edge);s.doc.addBond(second,third,&edge);
+        s.refresh();s.activateCommand("chooseSelectionTool_Marquee");
+        // Inspect the composited preview during repeated moves, including
+        // crossing back over the anchor and shrinking both tinted regions.
+        {
+            RECT client;GetClientRect(canvas,&client);
+            MarqueeBackdrop output;
+            require(output.allocate(dc,client.right,client.bottom),"preview test surface");
+            s.cadMarquee=true;s.selected.clear();
+            s.gesture(PointerPhase::Down,s.view().toDocument(Vec2(120,100)),0);
+            require(s.selectionDragActive(),"preview gesture");
+            const size_t builds=marqueeBackgroundBuilds;
+            auto previewAt=[&](int x,int y){
+                s.gesture(PointerPhase::Move,s.view().toDocument(Vec2(x,y)),0);
+                require(renderMarquee(output.memory),"composite preview");
+            };
+            previewAt(205,160);
+            auto blue=GetPixel(output.memory,150,120);
+            auto clean=[&](int x,int y){return GetPixel(marqueeBackdrop.memory,x,y);};
+            require(blue!=CLR_INVALID&&blue!=clean(150,120),"blue fill visible");
+            for(int i=0;i<16;++i){
+                previewAt(200+i,165+i);
+                require(GetPixel(output.memory,150,120)==blue,"no tint accumulation");
+            }
+            previewAt(30,165);
+            auto green=GetPixel(output.memory,75,120);
+            require(green!=CLR_INVALID&&green!=clean(75,120)&&GetPixel(output.memory,150,120)==clean(150,120),"reversal clears old fill");
+            std::vector<COLORREF> edgeSamples;
+            for(int y=105;y<145;++y)edgeSamples.push_back(GetPixel(output.memory,120,y));
+            for(int i=0;i<16;++i){
+                previewAt(40+i,155+i);
+                require(GetPixel(output.memory,75,120)==green,"stable crossing preview");
+                for(int y=105;y<145;++y)require(GetPixel(output.memory,120,y)==edgeSamples[y-105],"anchored dashes");
+            }
+            previewAt(110,108);
+            require(GetPixel(output.memory,75,120)==clean(75,120),"no trail after shrinking");
+            require(marqueeBackgroundBuilds==builds+1,"one backdrop per gesture");
+            s.cancel();
+        }
+        auto drag=[&](Vec2 a,Vec2 b,bool cad){
+            s.selected.clear();s.cadMarquee=cad;
+            s.gesture(PointerPhase::Down,a,0);s.gesture(PointerPhase::Move,b,0);
+            require(s.selectionDragActive(),"start marquee");
+            if(cad)require(s.ghost.items().back().style.colorRGBA==(b.x<a.x?0x00964AFFu:0x176AE6FFu),"direction color");
+            s.gesture(PointerPhase::Up,b,0);return s.selected.size();
+        };
+        require(drag({-10,-10},{50,50},true)==0,"window rejects partial molecule");
+        require(drag({-10,-10},{95,50},true)==5,"window contains molecule");
+        require(drag({28,14},{12,26},true)==5,"crossing middle of bond selects molecule");
+        require(drag({35,3},{25,8},true)==0,"diagonal empty corner");
+        require(drag({-10,-10},{50,50},false)==3,"legacy fragment selection");
+        std::ofstream(dir+"/directional-ok.txt")<<"PASS";
+        s.dirty=false;PostQuitMessage(0);return;
+    }
     if(std::getenv("MOLECULE_STUDIO_WORKSPACE_SEARCH_CHECK")){
         ribbonTab=0;ribbonCompact=true;ribbonVisible=true;
         s.selected.clear();layout();

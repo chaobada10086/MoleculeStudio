@@ -27,7 +27,32 @@ inline const std::array<SkinPreset,skinCount>& skinPresets(){
     }};
     return presets;
 }
+struct CanvasPreferences {
+    bool cadMarquee=false;
+    // Preset, plain/Ctrl/Shift/Alt wheel, drag binding, reverse zoom, background.
+    std::array<int,8> values={{0,0,0,0,0,0,0,0}};
+    void preset(int n){
+        static const int presets[][7]={
+            {0,0,0,0,0,0,0},{1,0,0,1,2,0,0},{2,0,0,1,2,1,1},
+            {3,1,2,2,0,2,0},{4,1,0,2,2,0,0},{5,1,0,2,2,3,0}};
+        if(n>=0&&n<6)std::copy(presets[n],presets[n]+7,values.begin());
+        else values[0]=6;
+    }
+    void load(const std::wstring& path){
+        cadMarquee=GetPrivateProfileIntW(L"Canvas",L"CadMarquee",0,path.c_str())!=0;
+        wchar_t buf[96]={};GetPrivateProfileStringW(L"Canvas",L"Controls",L"",buf,96,path.c_str());
+        std::wistringstream in(buf);auto tmp=values;int limits[]={6,3,3,3,3,4,1,2};
+        for(size_t i=0;i<tmp.size();++i)if(!(in>>tmp[i])||tmp[i]<0||tmp[i]>limits[i])return;
+        values=tmp;
+    }
+    bool save(const std::wstring& path)const{
+        std::wstring v;for(int i:values)v+=std::to_wstring(i)+L" ";
+        return WritePrivateProfileStringW(L"Canvas",L"CadMarquee",cadMarquee?L"1":L"0",path.c_str())&&
+               WritePrivateProfileStringW(L"Canvas",L"Controls",v.c_str(),path.c_str())!=FALSE;
+    }
+};
 struct SkinSettings {
+    CanvasPreferences canvas;
     size_t selected=0;
     std::array<COLORREF,skinCount> colors;
     // CLR_INVALID retains the original surface treatment for each preset.
@@ -60,6 +85,7 @@ struct SkinSettings {
                           (i==9&&c==RGB(48,67,78))))continue;
             result.colors[i]=c;
         }
+        result.canvas.load(path);
         if(result.selected<5)result.classic=result.selected;
         return result;
     }
@@ -68,7 +94,7 @@ struct SkinSettings {
         for(auto color:colors)value+=L" "+std::to_wstring(color);
         value+=L" "+std::to_wstring(selected<5?selected:classic);
         for(auto color:themes)value+=L" "+std::to_wstring(color);
-        return WritePrivateProfileStringW(L"Skin",L"Palette",value.c_str(),path.c_str())!=FALSE;
+        return canvas.save(path)&&WritePrivateProfileStringW(L"Skin",L"Palette",value.c_str(),path.c_str())!=FALSE;
     }
 };
 inline SkinSettings& currentSkin(){
@@ -340,7 +366,7 @@ inline bool button(DRAWITEMSTRUCT* item,bool primary=false,bool selected=false,f
     // surface and a visible outline on the white settings pages.
     Color fill=primary?accent():selected?theme.selected:theme.soft;
     Color border=primary?theme.strong:theme.border;
-    if(pressed)fill=primary?theme.strong:theme.selected;if(disabled){fill=Color(255,232,237,239);border=Color(255,214,224,220);}
+    if(pressed)fill=primary?theme.strong:theme.selected;if(disabled){fill=mix(theme.frame,theme.panel,.55);border=theme.border;}
     if(toolbar&&!disabled)fill=pressed?theme.selected:selected?theme.hover:theme.soft;
     const bool hot=!disabled&&pointerOver(item->hwndItem);
     if(night()&&!disabled){if(pressed||hot)fill=primary?Color(43,111,173):theme.hover;}
@@ -389,7 +415,71 @@ inline void styleNativeButton(HWND h){
     if((type==BS_PUSHBUTTON||type==BS_DEFPUSHBUTTON)&&!(style&(BS_BITMAP|BS_ICON|BS_MULTILINE)))
         {trackButton(h);SetWindowSubclass(h,nativeButtonPaint,0x518,0);}
 }
-// Use the native scrollbar for hit testing, capture, accessibility and tracking.
+// Canvas controls use one thumb geometry for both drawing and dragging.
+// The underlying Win32 scroll range remains available for keyboard and accessibility.
+constexpr UINT canvasScrollMessage=WM_APP+615;
+inline LRESULT CALLBACK canvasScrollProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
+    if(m==WM_NCDESTROY)RemoveWindowSubclass(h,canvasScrollProc,id);
+    if(m==WM_ERASEBKGND)return 1;
+    if(m!=WM_PAINT&&m!=WM_PRINTCLIENT&&m!=WM_LBUTTONDOWN&&m!=WM_LBUTTONDBLCLK&&
+       m!=WM_LBUTTONUP&&m!=WM_MOUSEMOVE&&m!=WM_MOUSELEAVE&&m!=WM_CAPTURECHANGED&&m!=WM_CANCELMODE)
+        return DefSubclassProc(h,m,w,l);
+    RECT rc={};GetClientRect(h,&rc);
+    const bool vert=(GetWindowLongW(h,GWL_STYLE)&SBS_VERT)!=0;
+    const int size=vert?rc.right:rc.bottom,length=vert?rc.bottom:rc.right;
+    SCROLLINFO si={};si.cbSize=sizeof(si);si.fMask=SIF_ALL;GetScrollInfo(h,SB_CTL,&si);
+    const int range=std::max(1,si.nMax-si.nMin+1),limit=std::max(0,range-int(si.nPage));
+    const int span=std::min(length,std::max(2*size,int(std::round(length*double(si.nPage)/range))));
+    const int travel=length-span,begin=limit?int(std::round(travel*double(si.nPos-si.nMin)/limit)):0;
+    const int at=short(vert?HIWORD(l):LOWORD(l));
+    const bool held=GetCapture()==h&&GetPropW(h,L"MS.Canvas.Scroll.Anchor");
+    constexpr auto anchor=L"MS.Canvas.Scroll.Anchor";
+    auto send=[&](int pos){SendMessageW(GetParent(h),canvasScrollMessage,vert?SB_VERT:SB_HORZ,std::max(0,std::min(limit,pos)));};
+    if(m==WM_PAINT||m==WM_PRINTCLIENT){
+        PAINTSTRUCT ps={};HDC dc=m==WM_PAINT?BeginPaint(h,&ps):(HDC)w;
+        {
+            HDC mem=CreateCompatibleDC(dc);HBITMAP surface=mem?CreateCompatibleBitmap(dc,rc.right,rc.bottom):nullptr;
+            HGDIOBJ prev=surface?SelectObject(mem,surface):nullptr;
+            {
+            Graphics g(surface?mem:dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+            auto palette=dialogPalette();auto track=night()?palette.rail:palette.frame;
+            SolidBrush bg(track);g.FillRectangle(&bg,0,0,int(rc.right),int(rc.bottom));
+            if(limit>0&&span>0){
+                bool hot=held||pointerOver(h);float width=size*(hot?.68f:.48f),pad=(size-width)/2;
+                RectF bar=vert?RectF(pad,begin,width,span):RectF(begin,pad,span,width);
+                auto ink=night()?Color(190,208,226):palette.strong;
+                round(g,bar,width*.48f,held?ink:mix(track,ink,hot?.82:.56));
+            }
+            }
+            if(surface){
+                BitBlt(dc,0,0,rc.right,rc.bottom,mem,0,0,SRCCOPY);SelectObject(mem,prev);DeleteObject(surface);
+            }
+            if(mem)DeleteDC(mem);
+        }
+        if(m==WM_PAINT)EndPaint(h,&ps);return 0;
+    }
+    if(m==WM_LBUTTONDOWN||m==WM_LBUTTONDBLCLK){
+        if(!limit||!travel)return 0;
+        int grab=at>=begin&&at<begin+span?at-begin:span/2;
+        SetPropW(h,anchor,(HANDLE)(INT_PTR)(1+grab));SetCapture(h);
+        if(at<begin||at>=begin+span)send(int(std::round(std::max(0,std::min(travel,at-grab))*double(limit)/travel)));
+    }else if(m==WM_MOUSEMOVE||m==WM_LBUTTONUP){
+        if(!held){TRACKMOUSEEVENT t={sizeof(t),TME_LEAVE,h,0};TrackMouseEvent(&t);}
+        // Capture changes can post a hover packet with stale coordinates.
+        if(held&&m==WM_MOUSEMOVE&&!(w&MK_LBUTTON))return 0;
+        if(held&&travel>0){
+            int offset=int((INT_PTR)GetPropW(h,anchor))-1;
+            send(int(std::round(std::max(0,std::min(travel,at-offset))*double(limit)/travel)));
+        }
+        if(m==WM_LBUTTONUP&&held){RemovePropW(h,anchor);ReleaseCapture();}
+        else if(held)return 0;
+    }else if(m!=WM_MOUSELEAVE){
+        RemovePropW(h,anchor);if(held)ReleaseCapture();
+    }
+    InvalidateRect(h,nullptr,FALSE);return 0;
+}
+inline void styleCanvasScroll(HWND h){if(h)SetWindowSubclass(h,canvasScrollProc,0x66b,0);}
+// Dialog scrollbar controls retain native tracking.
 inline LRESULT CALLBACK scrollPaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
     if(m==WM_ERASEBKGND)return 1;
     if(m==WM_PAINT||m==WM_PRINTCLIENT){
@@ -430,13 +520,15 @@ inline void dialogCaption(HWND h){
 }
 inline LRESULT CALLBACK dialogPaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
     if(m==WM_NCDESTROY)RemoveWindowSubclass(h,dialogPaint,id);
-    if(m==WM_THEMECHANGED||m==WM_SHOWWINDOW)dialogCaption(h);
+    if((m==WM_THEMECHANGED||m==WM_SHOWWINDOW)&&!(GetWindowLongW(h,GWL_STYLE)&WS_CHILD))dialogCaption(h);
     if(m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN||m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX){
         HIGHCONTRASTW hc={sizeof(hc)};
         if(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON))return DefSubclassProc(h,m,w,l);
         HWND child=(HWND)l;HDC dc=(HDC)w;
         bool input=m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX||studio_i18n::editable(child);
         auto skin=dialogPalette();auto bg=input?skin.panel:skin.frame;
+        if(studio_i18n::className(h)==L"MoleculeStudioCalculatorCards"||studio_i18n::className(h)==L"SysListView32")
+            bg=input?skin.soft:skin.panel;
         if(studio_i18n::className(h)==L"MoleculeStudioSettings"&&m!=WM_CTLCOLORDLG){
             if(!input&&GetDlgCtrlID(child)==981)bg=skin.frame;
             else bg=skin.panel;
@@ -517,6 +609,46 @@ inline void themeScrollFrame(HWND h){
     static auto setTheme=(ThemeFn)GetProcAddress(LoadLibraryW(L"uxtheme.dll"),"SetWindowTheme");
     if(setTheme)setTheme(h,night()?L"DarkMode_Explorer":nullptr,nullptr);
 }
+// Retain native keyboard, accessibility, mouse capture and drop-down behaviour.
+inline LRESULT CALLBACK dialogChoicePaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR tabs){
+    if(m==WM_NCDESTROY)RemoveWindowSubclass(h,dialogChoicePaint,id);
+    if(m==WM_PAINT||m==WM_PRINTCLIENT||m==WM_ERASEBKGND){
+        HIGHCONTRASTW hc={sizeof(hc)};
+        if(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON))return DefSubclassProc(h,m,w,l);
+        if(m==WM_ERASEBKGND)return 1;
+        PAINTSTRUCT ps={};HDC dc=m==WM_PAINT?BeginPaint(h,&ps):(HDC)w;
+        if(dc){
+            RECT r;GetClientRect(h,&r);float dpi=GetDpiForWindow(h)/96.f;
+            auto p=dialogPalette();Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+            auto ink=IsWindowEnabled(h)?dialogInk():dialogMuted();
+            SolidBrush bg(p.frame);g.FillRectangle(&bg,0,0,int(r.right),int(r.bottom));
+            if(tabs){
+                int sel=TabCtrl_GetCurSel(h);
+                for(int i=0;i<TabCtrl_GetItemCount(h);++i){
+                    RECT t={};if(!TabCtrl_GetItemRect(h,i,&t))continue;
+                    wchar_t buf[256]={};TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=buf;item.cchTextMax=256;
+                    SendMessageW(h,TCM_GETITEMW,i,(LPARAM)&item);
+                    RectF box(float(t.left),float(t.top),float(t.right-t.left),float(t.bottom-t.top));
+                    round(g,box,4*dpi,i==sel?p.selected:p.frame);
+                    label(g,buf,box,12*dpi,i==sel?p.strong:ink,i==sel,true,true);
+                    if(i==sel){Pen line(p.accent,(GetFocus()==h?2.5f:1.5f)*dpi);g.DrawLine(&line,box.X+4*dpi,box.GetBottom()-dpi,box.GetRight()-4*dpi,box.GetBottom()-dpi);}
+                }
+            }else{
+                float width=float(r.right),height=float(r.bottom),mid=height*.5f;
+                SolidBrush fill(p.panel);g.FillRectangle(&fill,0,0,int(r.right),int(r.bottom));
+                Pen border(GetFocus()==h?p.accent:p.border,dpi);g.DrawRectangle(&border,.5f,.5f,width-1,height-1);
+                std::wstring value(GetWindowTextLengthW(h)+1,0);GetWindowTextW(h,&value[0],int(value.size()));value.resize(wcslen(value.c_str()));
+                label(g,value,RectF(4*dpi,0,std::max(1.f,width-20*dpi),height),std::min(13*dpi,height*.66f),ink,false,false,true);
+                Pen arrow(ink,1.25f*dpi);g.DrawLine(&arrow,width-13*dpi,mid-2*dpi,width-9*dpi,mid+2*dpi);g.DrawLine(&arrow,width-9*dpi,mid+2*dpi,width-5*dpi,mid-2*dpi);
+            }
+        }
+        if(m==WM_PAINT)EndPaint(h,&ps);return 0;
+    }
+    auto result=DefSubclassProc(h,m,w,l);
+    if(m==CB_SETCURSEL||m==TCM_SETCURSEL||m==WM_SETFOCUS||m==WM_KILLFOCUS||m==WM_LBUTTONUP||m==WM_KEYUP||m==WM_ENABLE)InvalidateRect(h,nullptr,FALSE);
+    return result;
+}
 inline void styleDialog(HWND h){
     if(studio_i18n::className(h)==L"MoleculeStudioSettings")themeScrollFrame(h);
     dialogCaption(h);
@@ -524,7 +656,26 @@ inline void styleDialog(HWND h){
     EnumChildWindows(h,[](HWND c,LPARAM)->BOOL{
         auto cls=studio_i18n::className(c);
         if(cls==L"ScrollBar")styleScroll(c);
-        if(cls==L"Button")styleNativeButton(c);
+        if(cls==L"#32770"||(GetWindow(c,GW_CHILD)&&(cls==L"Static"||cls==L"#32770"||cls==L"MoleculeStudioCalculatorCards"||cls==L"SysListView32"||cls==L"ComboBox")))
+            SetWindowSubclass(c,dialogPaint,0x66b,0);
+        if(cls==L"SysTabControl32"&&!(GetWindowLongW(c,GWL_STYLE)&(TCS_OWNERDRAWFIXED|TCS_VERTICAL)))
+            SetWindowSubclass(c,dialogChoicePaint,0x66e,1);
+        if(cls==L"ComboBox"){
+            themeScrollFrame(c);
+            DWORD style=GetWindowLongW(c,GWL_STYLE);
+            if((style&3)==CBS_DROPDOWNLIST&&!(style&(CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE))&&studio_i18n::className(GetParent(c))!=L"MoleculeStudioSettings")
+                SetWindowSubclass(c,dialogChoicePaint,0x66e,0);
+        }
+        if(cls==L"ListBox"||cls==L"MoleculeStudioCalculatorCards")themeScrollFrame(c);
+        if(cls==L"Button"){
+            styleNativeButton(c);
+            int kind=GetWindowLongW(c,GWL_STYLE)&BS_TYPEMASK;
+            if(kind==BS_AUTOCHECKBOX||kind==BS_CHECKBOX||kind==BS_AUTORADIOBUTTON||kind==BS_RADIOBUTTON){
+                using ThemeFn=HRESULT(WINAPI*)(HWND,LPCWSTR,LPCWSTR);
+                static auto setTheme=(ThemeFn)GetProcAddress(LoadLibraryW(L"uxtheme.dll"),"SetWindowTheme");
+                if(setTheme)setTheme(c,night()?L"":nullptr,night()?L"":nullptr);
+            }
+        }
         if(cls==L"Edit")SetWindowSubclass(c,cuePaint,0x66d,0);
         if(cls==L"RICHEDIT50W"&&GetDlgCtrlID(c)==962&&studio_i18n::className(GetParent(c))==L"MoleculeStudioSettings"){
             SendMessageW(c,EM_SETBKGNDCOLOR,0,nativeColor(dialogPalette().panel));

@@ -63,6 +63,13 @@ static void checkCalculator(App& app,const std::string& dir){
             ok(d->fields.size()==2&&d->keyButtons.size()==16&&IsWindowVisible(d->keyButtons[0]),"compound cards and default keyboard");
             ok(!GetDlgItem(d->yieldPage,601),"redundant starting-compound selector removed");RECT keyRect;GetWindowRect(d->keyButtons[0],&keyRect);ok(keyRect.bottom-keyRect.top>=d->px(74),"yield keyboard has larger keys");
             auto& product=d->rows[1];auto& f=d->fields[1];
+            SetWindowTextW(f.density,L"0.8");SetWindowTextW(f.volume,L"2.5");
+            ok(product.valid&&std::abs(product.grams-2.)<1e-10,"volume and density yield mass");
+            SendMessageW(f.volumeUnit,CB_SETCURSEL,1,0);d->command(GetDlgCtrlID(f.volumeUnit),CBN_SELCHANGE);
+            ok(d->text(f.volume)==L"2500"&&std::abs(product.grams-2.)<1e-10,"volume unit conversion");
+            SetWindowTextW(f.density,L"0");ok(!product.valid&&d->text(f.mass).empty(),"reject zero density");
+            SetWindowTextW(f.density,L"0.8");SetWindowTextW(f.mass,L"1");
+            ok(d->text(f.volume)==L"1250","mass yields volume");
             SetWindowTextW(f.mass,L"1.25 - 0.20 + 1e-2");SendMessageW(f.mass,WM_KEYDOWN,VK_RETURN,0);
             ok(product.valid&&std::abs(product.grams-1.06)<1e-10,"mass arithmetic Enter");
             SetFocus(f.mass);SetWindowTextW(f.mass,L"12.6-12.5");SetFocus(f.amount);
@@ -95,7 +102,17 @@ static void checkCalculator(App& app,const std::string& dir){
             SendMessageW(d->massPage,WM_COMMAND,506,0);ok(ListView_GetItemCount(d->mass.list)==8,"expand all negative ions");
             ok(IsWindowEnabled(GetDlgItem(d->massPage,505)),"exact mass copy button enabled");
             SendMessageW(popup,WM_COMMAND,710,0);ok(d->mass.formula.plain=="C7H8","previous structure wraps");SendMessageW(popup,WM_COMMAND,711,0);ok(d->mass.formula.plain=="C6H6","next structure wraps");SendMessageW(popup,WM_COMMAND,711,0);ok(d->mass.formula.plain=="C7H8"&&d->massThumbnail->source==d->rows[1].preview,"structure preview and mass switch together");
-            notify(d->tabs,popup,2);
+            // Production completes property jobs on the timer. The test
+            // runs inside a timer callback, so service completion explicitly.
+            auto awaitResult=[&](){
+                auto until=GetTickCount64()+20000;
+                while(d->prediction&&GetTickCount64()<until){
+                    if(d->prediction->done.load())SendMessageW(popup,WM_TIMER,0x4C10,0);
+                    else Sleep(10);
+                }
+                ok(!d->prediction,"property calculation timed out");
+            };
+            notify(d->tabs,popup,2);awaitResult();
             auto report=GetDlgItem(popup,723);
             ok(IsWindowVisible(report)&&!IsWindowVisible(d->massPage)&&ListView_GetItemCount(report)==14,"properties tab computes selected structure");
             UpdateWindow(report);
@@ -112,13 +129,13 @@ static void checkCalculator(App& app,const std::string& dir){
             auto independent=ListView_GetItemCount(report);
             SetWindowTextW(d->propertyField(721),L"5.5");
             ok(ListView_GetItemCount(report)==independent&&value(d->logDRow)==L"—","editing pH preserves independent properties");
-            SendMessageW(popup,WM_COMMAND,722,0);
+            SendMessageW(popup,WM_COMMAND,722,0);awaitResult();
             ok(ListView_GetItemCount(report)==independent&&value(d->logDRow)!=L"—"&&d->text(GetDlgItem(popup,727)).find(L"Joback")!=std::wstring::npos,"recalculate properties at specified pH");
             auto pressure=d->propertyField(730);
             auto previous=value(d->boilingRow);
             SetWindowTextW(pressure,L"50");
             ok(value(d->boilingRow)==L"—","clear stale boiling point");
-            SendMessageW(popup,WM_COMMAND,732,0);
+            SendMessageW(popup,WM_COMMAND,732,0);awaitResult();
             ok(value(d->boilingRow)!=previous&&value(d->boilingRow).find(L"°C")!=std::wstring::npos,"pressure changes boiling point");
             auto unit=d->propertyField(733);
             for(int i=1;i<int(d->pressureUnits().size());++i){
@@ -127,13 +144,13 @@ static void checkCalculator(App& app,const std::string& dir){
                 ok(std::abs(d->propertyInput(pressure)*d->pressureUnits()[i].kPa-50)<1e-7,"unit change preserves pressure");
             }
             SetWindowTextW(pressure,L"50"); // psi, above one atmosphere
-            SendMessageW(report,WM_COMMAND,732,0);
+            SendMessageW(report,WM_COMMAND,732,0);awaitResult();
             ok(value(d->boilingRow).find(L"°C")!=std::wstring::npos&&IsWindowVisible(unit),"high-pressure calculation in table");
             RECT rr,uu;ListView_GetItemRect(report,d->boilingRow,&rr,LVIR_BOUNDS);GetWindowRect(unit,&uu);
             MapWindowPoints(nullptr,report,(POINT*)&uu,2);
             ok(uu.top>=rr.top&&uu.bottom<=rr.bottom+2&&d->logDRow+3==d->boilingRow,"conditions aligned with property rows");
             SetWindowTextW(pressure,L"-10");
-            SendMessageW(popup,WM_COMMAND,732,0);
+            SendMessageW(popup,WM_COMMAND,732,0);awaitResult();
             ok(value(d->boilingRow).find(L"P > 0")!=std::wstring::npos&&ListView_GetItemCount(report)==independent,"invalid pressure preserves unrelated properties");
             notify(d->tabs,popup,0);ok(std::abs(product.yield-88)<1e-7,"yield tab values survive tab switching");
             SendMessageW(popup,WM_COMMAND,703,0);ok(d->session->doc.stats().aliveTexts==2,"one click annotates reaction");

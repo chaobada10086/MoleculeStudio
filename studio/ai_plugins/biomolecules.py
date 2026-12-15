@@ -84,7 +84,7 @@ def molecule(key,form='auto',sequence=None):
     if mol is None or mol.GetNumAtoms()>400:raise ValueError('组件无法解析或超过 400 个原子，请缩短肽序列')
     ring=[];subs=[]
     if key in SUGARS:
-        if form=='auto':form='chair_4c1' if len(sugar_ring(mol))==6 else 'haworth'
+        if form=='auto':form='flat'
         if form=='flat':rdDepictor.Compute2DCoords(mol,forceRDKit=True)
         else:ring,subs=sugar_coordinates(mol,key,form)
     else:
@@ -101,11 +101,11 @@ def cdxml(key,form='auto',sequence=None):
 def register(p):
     p.PLUGIN_TOOLS.extend([
         p._tool('list_biomolecules','列出已验证的生物分子组件及支持的构象；无需联网。',{'category':{'type':'string','enum':['all','糖类','氨基酸','核酸碱基','核苷与核苷酸','脂质']}}),
-        p._tool('draw_biomolecule','绘制可编辑生物分子组件。六元糖 auto 默认 4C1 椅式，支持环翻转 1C4、Haworth 投影；区分 α/β 和 D 型。可画天然 L 氨基酸、短肽、碱基、核苷、ATP 与脂质。',
+        p._tool('draw_biomolecule','绘制可编辑生物分子组件。糖环 auto 默认平面式，支持 4C1 椅式，支持环翻转 1C4、Haworth 投影；区分 α/β 和 D 型。可画天然 L 氨基酸、短肽、碱基、核苷、ATP 与脂质。',
             {'component':{'type':'string','enum':list(DATA)+['peptide']},'conformation':{'type':'string','enum':['auto','chair_4c1','chair_1c4','haworth','flat']},'sequence':{'type':'string'},'x':p.NUM,'y':p.NUM,'label':p.STR,'color':p.STR,'width':p.NUM},['component'])])
     p.PLUGIN_NAMES.update(('list_biomolecules','draw_biomolecule'))
     p._HANDLERS.update({'list_biomolecules':lambda e,a:listing(a),'draw_biomolecule':lambda e,a:draw(p,e,a)})
-    p.PLUGIN_SYSTEM+='\n【生物分子组件】糖分子优先 list_biomolecules / draw_biomolecule，六元糖默认椅式 chair_4c1，不要用普通 cyclohexane 或 draw_path 代替真实糖结构。指定 α/β 和 D/L，不要凭名称自行改变立体中心；组件库目前只含列出的 D 糖异头体，L 糖或其他糖先检索确认。chair_1c4 是环翻转，保持分子绝对构型不变；五元糖只用 haworth/flat，不能声称椅式。常用氨基酸、碱基、核苷、ATP、脂质和短肽也优先组件工具。复杂多糖或保护糖尚无专用模板，按完整已验证结构处理，不要以单糖冒充。'
+    p.PLUGIN_SYSTEM+='\n【生物分子组件】糖分子优先 list_biomolecules / draw_biomolecule，糖环默认平面式 flat，不要用普通 cyclohexane 或 draw_path 代替真实糖结构。指定 α/β 和 D/L，不要凭名称自行改变立体中心；组件库目前只含列出的 D 糖异头体，L 糖或其他糖先检索确认。chair_1c4 是环翻转，保持分子绝对构型不变；五元糖只用 haworth/flat，不能声称椅式。常用氨基酸、碱基、核苷、ATP、脂质和短肽也优先组件工具。复杂多糖或保护糖尚无专用模板，按完整已验证结构处理，不要以单糖冒充。'
 
 def listing(a):
     selected=a.get('category','all')

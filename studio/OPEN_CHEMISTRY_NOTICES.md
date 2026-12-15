@@ -24,3 +24,12 @@ Reconstruction: studio/setup_open_chemistry.py and studio/open_chemistry_depende
 ## Offline physicochemical properties
 
 EPAM Indigo 1.49.0 (Apache-2.0) provides pKa estimates. The Joback parameter subset derives from thermo 0.6.1 (MIT). RDKit provides molecular descriptors. The Indigo Windows wheel also supplies Microsoft Visual C++ runtime DLLs 14.51.36247.0 under Microsoft terms. For the shipped license texts, Indigo core dependencies, provenance and hashes, open `property_runtime/NOTICES.html` beside the executable.
+
+## Local CAS lookup (CC0 1.0)
+
+Sources and versions are recorded in the SQLite provenance table.
+EPA DSSTox https://doi.org/10.23645/epacomptox.5588566.v6 and https://doi.org/10.23645/epacomptox.5588566.v8
+Wikidata https://www.wikidata.org/wiki/Wikidata:Licensing
+Dryad https://doi.org/10.5061/dryad.1h282n8 and Figshare PCL datasets 12623906, 19746613, 19746643, 19746649.
+Candidate structures include OPSIN interpretations of names and structures with unspecified stereochemistry. Verify before use.
+https://creativecommons.org/publicdomain/zero/1.0/

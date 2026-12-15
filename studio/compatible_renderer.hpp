@@ -1,4 +1,5 @@
 #ifndef STUDIO_COMPATIBLE_RENDERER_HPP
+#include "canvas_grid.hpp"
 #define STUDIO_COMPATIBLE_RENDERER_HPP
 #include "next/render/batcher.hpp"
 #include "embedded_images.hpp"
@@ -26,7 +27,7 @@ class Renderer : public r62::render::Backend {
     int width_=0,height_=0;bool ready_=false;
     // Offscreen PNG snapshots need the drawing alone on a transparent surface.
     // The interactive canvas keeps the default white paper.
-    bool transparentBackground_=false;
+    int gridMode_=0;bool transparentBackground_=false;
     r62::render::Batcher content_,overlay_;
     r62::render::Scene foreground_;
     std::unique_ptr<Gdiplus::Bitmap> vectorImage_;
@@ -120,12 +121,19 @@ public:
             Gdiplus::SolidBrush fill(Gdiplus::Color(colorAlpha(c),colorRed(c),colorGreen(c),colorBlue(c)));
             g.FillRectangle(&fill,float(a.x),float(a.y),float(b.x-a.x),float(b.y-a.y));
         }
+        if(gridMode_){
+            Gdiplus::SolidBrush minor(Gdiplus::Color(16,40,40,40)),major(Gdiplus::Color(34,40,40,40)),dot(Gdiplus::Color(45,40,40,40));
+            canvas_grid::draw(gridMode_,view.transform,width_,height_,[&](int x,int y,int dx,int dy,int alpha){
+                g.FillRectangle(alpha==16?&minor:alpha==34?&major:&dot,x,y,dx,dy);
+            });
+        }
         embedded::draw(g,scene,view,-1,true);
         g.DrawImage(vectorImage_.get(),0,0,width_,height_);
         embedded::draw(g,scene,view,1,true);submit(g,over,stats);g.Flush(Gdiplus::FlushIntentionSync);
         if(stats){stats->primitivesTotal=scene.size()+(overlay?overlay->size():0);stats->primitivesCulled=a.culled+b.culled;stats->primitivesDrawn=a.drawn+b.drawn;stats->meshRebuilds=a.meshRebuilds+b.meshRebuilds;stats->viewRebuilds=a.viewRebuilds+b.viewRebuilds;stats->bvhRebuilds=a.bvhRebuilds+b.bvhRebuilds;stats->triangles=content.triangleCount()+over.triangleCount();}
         return Error();
     }
+    void setGridMode(int mode){gridMode_=mode;}
     void setTransparentBackground(bool transparent){transparentBackground_=transparent;}
     bool savePng(const wchar_t* path,double dpi){
         if(!image_)return false;

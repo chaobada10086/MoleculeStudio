@@ -2280,40 +2280,50 @@ def convert_molecule(mol, out_mime):
     raise ValueError('不支持的本地化学格式转换')
 
 
-def cas_rows(sql, value):
+def cas_lookup(value, *, reverse=False):
+    sql = ('select distinct cas from {} where inchikey = ? order by cas' if reverse
+           else 'select distinct inchi from {} where cas = ?')
     database = RUNTIME / 'cas_lookup.sqlite3'
     if not database.is_file():
         raise ValueError('本地 CAS 数据库未安装。')
     try:
         with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as connection:
-            return connection.execute(sql, (value,)).fetchall()
+            rows = connection.execute(sql.format('lookup'), (value,)).fetchall()
+            # Legacy installations contain the strict table only.
+            if rows or not connection.execute(
+                    "select 1 from sqlite_master where type='table' and name='candidates'").fetchone():
+                return rows, False
+            rows = connection.execute(sql.format('candidates'), (value,)).fetchall()
+            return rows, bool(rows)
     except sqlite3.Error as exc:
         raise ValueError('无法读取本地 CAS 数据库。') from exc
 
 
-def cas_molecule(number):
+def cas_molecule(number, *, optional=False):
     digits = number.replace('-', '')
     if sum(i * int(digit) for i, digit in enumerate(digits[-2::-1], 1)) % 10 != int(digits[-1]):
         raise ValueError('CAS 号校验位不正确。')
-    rows = cas_rows('select distinct inchi from lookup where cas = ?', number)
+    if optional and not (RUNTIME / 'cas_lookup.sqlite3').is_file():
+        return None
+    rows, candidate = cas_lookup(number)
     if not rows:
+        if optional:
+            return None
         raise ValueError(f'本地 CAS 数据库中未找到：{number}')
     if len(rows) != 1:
         raise ValueError(f'该 CAS 号对应多条结构记录：{number}')
     mol = Chem.MolFromInchi(rows[0][0])
     if mol is None or not mol.GetNumAtoms():
         raise ValueError(f'无法绘制该 CAS 号对应的结构：{number}')
+    if candidate:
+        mol.SetBoolProp('_casCandidate', True)
     return mol
 
 
 def workspace_cas_molecule(number):
-    digits = number.replace('-', '')
-    if sum(i * int(digit) for i, digit in enumerate(digits[-2::-1], 1)) % 10 != int(digits[-1]):
-        raise ValueError('CAS 号校验位不正确。')
-    if (RUNTIME / 'cas_lookup.sqlite3').is_file():
-        rows = cas_rows('select distinct inchi from lookup where cas = ?', number)
-        if rows:
-            return cas_molecule(number)
+    local = cas_molecule(number, optional=True)
+    if local is not None:
+        return local
     from urllib.request import urlopen
     endpoint = ('https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/' + number +
                 '/property/SMILES/JSON')
@@ -2333,6 +2343,11 @@ def workspace_cas_molecule(number):
 
 
 def run(source, in_mime, out_mime, action):
+    ui = action in ('ui-convert', 'ui-workspace-search', 'ui-structure-to-cas')
+    if ui:
+        action = action[3:]
+    candidate_prefix = 'MS-CAS-CANDIDATE\n' if ui else ''
+
     # A chemical name is not CDXML: resolve it before every XML path. This used
     # to be checked after the generic "convert" branch, so a name was parsed as
     # CDXML and returned "syntax error" instead of a structure.
@@ -2340,17 +2355,19 @@ def run(source, in_mime, out_mime, action):
         name = source.strip()
         if re.fullmatch(r'[0-9]{2,7}-[0-9]{2}-[0-9]', name):
             resolver = workspace_cas_molecule if action == 'workspace-search' else cas_molecule
-            return convert_molecule(resolver(name), out_mime)
+            mol = resolver(name)
+            prefix = candidate_prefix if mol.HasProp('_casCandidate') else ''
+            return prefix + convert_molecule(mol, out_mime)
         return convert_molecule(name_or_smiles(source), out_mime)
     if action == 'structure-to-cas':
         mol = one_molecule(source, in_mime, allow_disconnected=True, max_atoms=2000)
         key = Chem.MolToInchiKey(mol)
         if not key:
             raise ValueError('当前结构无法生成 InChIKey。')
-        rows = cas_rows('select distinct cas from lookup where inchikey = ? order by cas', key)
+        rows, candidate = cas_lookup(key, reverse=True)
         if not rows:
             raise ValueError('本地 CAS 数据库中未找到所选结构。')
-        return ', '.join(cas for cas, in rows)
+        return (candidate_prefix if candidate else '') + ', '.join(cas for cas, in rows)
     if action.startswith('properties;'):
         from physical_properties import predict
         conditions = [float(value) for value in action.split(';')[1:]]
@@ -2435,7 +2452,7 @@ def _warm_tasks(lane):
     if lane == 0:
         yield lambda: next(systematic_name_candidates(Chem.MolFromSmiles('CCO')))
         yield lambda: convert_molecule(Chem.MolFromSmiles('CCO'), 'chemical/x-inchikey')
-        yield lambda: cas_rows('select cas from lookup where cas = ? limit 1', '64-17-5')
+        yield lambda: cas_lookup('64-17-5')
         yield lambda: clean_structure(to_cdxml(Chem.MolFromSmiles('CCO')))
         yield lambda: systematic_name(Chem.MolFromSmiles('CCO'))
         yield calculation_nicknames

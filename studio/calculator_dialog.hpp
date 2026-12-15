@@ -3,7 +3,7 @@
 #include "calculator_model.hpp"
 struct CalculatorDialog {
     Session* session=nullptr;std::vector<yieldcalc::Row> rows;
-    struct Fields {HWND mass=0,massUnit=0,amount=0,amountUnit=0,amountLabel=0,coefficient=0,role=0,result=0,include=0,reference=0;bool massSource=true;int autoUnit=1;std::shared_ptr<TemplateThumbnail> thumbnail;};
+    struct Fields {HWND density=0,volume=0,volumeUnit=0,mass=0,massUnit=0,amount=0,amountUnit=0,amountLabel=0,coefficient=0,role=0,result=0,include=0,reference=0;bool massSource=true,volumeSource=false;int volumeIndex=0;int autoUnit=1;std::shared_ptr<TemplateThumbnail> thumbnail;};
     std::vector<Fields> fields;std::vector<HWND> inputs,keyButtons;
     HWND hwnd=0,tabs=0,yieldPage=0,cards=0,massPage=0,start=0,startUnit=0,startCoefficient=0,status=0,insertButton=0,annotationUnit=0,massChoice=0,lastInput=0;
     HWND massPreview=0;std::shared_ptr<TemplateThumbnail> massThumbnail;MassCalculatorDialog mass;HFONT font=0,bold=0,keyFont=0;double dpi=1;int offset=0,activeTab=0,previousStartUnit=0;bool quiet=false;
@@ -26,7 +26,7 @@ struct CalculatorDialog {
             if(m==WM_KEYDOWN&&w==VK_RETURN){d->settleMass((id-1000)/20);return 0;}
             if(m==WM_CHAR&&w==VK_RETURN)return 0;
         }
-        if(m==WM_SETFOCUS){d->lastInput=h;for(size_t i=0;i<d->fields.size();++i)if(h==d->fields[i].mass||h==d->fields[i].amount||h==d->fields[i].coefficient){d->ensureVisible(i);break;}}
+        if(m==WM_SETFOCUS){d->lastInput=h;for(size_t i=0;i<d->fields.size();++i)if(h==d->fields[i].density||h==d->fields[i].volume||h==d->fields[i].mass||h==d->fields[i].amount||h==d->fields[i].coefficient){d->ensureVisible(i);break;}}
         if(m==WM_NCDESTROY)RemoveWindowSubclass(h,inputProc,1);return DefSubclassProc(h,m,w,l);
     }
     HWND edit(HWND parent,int id,int x,int y,int w,const std::wstring& value=L""){
@@ -42,11 +42,26 @@ struct CalculatorDialog {
     void moveCards(){
         int maximum=std::max(0,int(rows.size())*236-12-730);offset=std::max(0,std::min(maximum,offset));
         for(size_t i=0;i<fields.size();++i){auto& f=fields[i];int x=int(i)*236-offset;auto move=[&](HWND h,int dx,int y,int w,int height){SetWindowPos(h,0,px(x+dx),px(y),px(w),px(height),SWP_NOZORDER|SWP_NOACTIVATE);};
-            move(f.include,12,8,198,24);move(f.mass,12,218,132,28);move(f.massUnit,150,218,62,220);
+            move(f.include,12,8,198,24);move(f.mass,58,156,86,28);move(f.massUnit,150,156,62,220);
+            move(f.density,58,188,86,28);move(f.volume,58,220,86,28);move(f.volumeUnit,150,220,62,220);
             move(f.amountLabel,12,254,198,22);move(f.amount,12,276,132,28);move(f.amountUnit,150,276,62,220);
             move(f.role,12,318,100,220);move(f.coefficient,166,318,46,28);move(f.result,12,348,200,24);move(f.reference,12,378,200,24);
         }
         SCROLLINFO info={};info.cbSize=sizeof(info);info.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;info.nMin=0;info.nMax=std::max(729,int(rows.size())*236-13);info.nPage=730;info.nPos=offset;SetScrollInfo(cards,SB_HORZ,&info,TRUE);InvalidateRect(cards,nullptr,TRUE);
+    }
+    static double volumeFactor(int unit){return unit==1?.001:unit==2?1000.:1.;}
+    void liquid(size_t i){
+        auto& f=fields[i];auto& row=rows[i];double density=0,volume=0;
+        if(!f.volumeSource){renderRow(i);refreshResults();return;}
+        row.valid=false;row.yieldValid=false;row.problem.clear();f.massSource=true;
+        if(!text(f.volume).empty()){
+            if(!yieldcalc::number(text(f.density),density,true))row.problem="请输入正密度";
+            else if(!yieldcalc::number(text(f.volume),volume))row.problem="请输入非负体积";
+            else if(!row.formula.valid)row.problem="分子量不可用";
+            else if(!(row.valid=yieldcalc::convert(volume*volumeFactor(f.volumeIndex)*density,row.formula.averageMass,true,row.grams,row.mol)))row.problem="数值超出范围";
+        }
+        quiet=true;set(f.mass,row.valid?yieldcalc::compact(row.grams/yieldcalc::massFactor(row.massUnit)):L"");quiet=false;
+        renderRow(i);refreshResults();
     }
     void renderRow(size_t i,bool normalize=false){
         auto& row=rows[i];auto& f=fields[i];bool wasQuiet=quiet;quiet=true;
@@ -57,6 +72,12 @@ struct CalculatorDialog {
             if(f.massSource||normalize)set(f.amount,yieldcalc::compact(row.mol/yieldcalc::amountFactor(unit)));
         }else{if(f.massSource)set(f.amount,L"");else set(f.mass,L"");}
         int unit=row.amountDisplay?row.amountDisplay:f.autoUnit;const wchar_t* names[]={L"",L"mmol",L"mol",L"µmol"};
+        if(!f.volumeSource){
+            double density=0;
+            bool ok=row.valid&&yieldcalc::number(text(f.density),density,true);
+            double amount=ok?row.grams/density/volumeFactor(f.volumeIndex):0;
+            set(f.volume,ok&&std::isfinite(amount)?yieldcalc::compact(amount):L"");
+        }
         set(f.amountLabel,std::wstring(L"物质的量（")+names[unit]+L"）");quiet=wasQuiet;
     }
     void settleMass(size_t i){
@@ -126,13 +147,15 @@ struct CalculatorDialog {
         startUnit=combo(yieldPage,603,234,4,78,{L"mmol",L"mol",L"µmol"},0);
         control(yieldPage,L"STATIC",L"计量系数",0,330,8,68,24);startCoefficient=edit(yieldPage,604,402,4,54,yieldcalc::compact(rememberedCoefficient));
         status=control(yieldPage,L"STATIC",L"",605,8,42,728,24);
-        WNDCLASSW cls={};cls.lpfnWndProc=cardsProc;cls.hInstance=GetModuleHandleW(0);cls.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));cls.hbrBackground=(HBRUSH)GetStockObject(WHITE_BRUSH);cls.lpszClassName=L"MoleculeStudioCalculatorCards";RegisterClassW(&cls);
+        WNDCLASSW cls={};cls.lpfnWndProc=cardsProc;cls.hInstance=GetModuleHandleW(0);cls.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));cls.hbrBackground=nullptr;cls.lpszClassName=L"MoleculeStudioCalculatorCards";RegisterClassW(&cls);
         cards=CreateWindowExW(0,cls.lpszClassName,L"",WS_CHILD|WS_VISIBLE|WS_HSCROLL|WS_CLIPCHILDREN,px(8),px(72),px(730),px(428),yieldPage,(HMENU)610,GetModuleHandleW(0),this);
         SetWindowLongPtrW(cards,GWL_EXSTYLE,GetWindowLongPtrW(cards,GWL_EXSTYLE)|WS_EX_CONTROLPARENT);
         fields.resize(rows.size());
         for(size_t i=0;i<rows.size();++i){auto& f=fields[i];auto& row=rows[i];int base=1000+int(i)*20;
             f.include=control(cards,L"BUTTON",L"化合物 "+std::to_wstring(i+1),base,0,0,198,24,BS_AUTOCHECKBOX|WS_TABSTOP);SendMessageW(f.include,BM_SETCHECK,BST_CHECKED,0);
             f.mass=edit(cards,base+1,0,0,132);f.massUnit=combo(cards,base+2,0,0,62,{L"g",L"mg",L"µg",L"kg"},row.massUnit);
+            f.density=edit(cards,base+10,0,0,86);f.volume=edit(cards,base+11,0,0,86);
+            f.volumeUnit=combo(cards,base+12,0,0,62,{L"mL",L"µL",L"L"},0);
             f.amountLabel=control(cards,L"STATIC",L"物质的量（mmol）",base+3,0,0,198,22);
             f.amount=edit(cards,base+4,0,0,132);f.amountUnit=combo(cards,base+5,0,0,62,{L"自动",L"mmol",L"mol",L"µmol"},0);
             f.role=combo(cards,base+6,0,0,100,{L"反应物",L"试剂",L"产物"},row.role);f.coefficient=edit(cards,base+7,0,0,46,yieldcalc::compact(row.coefficient));
@@ -299,12 +322,43 @@ struct CalculatorDialog {
             for(size_t j=0;j<fields.size();++j)if(j!=i)SendMessageW(fields[j].reference,BM_SETCHECK,BST_UNCHECKED,0);
             refreshResults();return;
         }
-        if((field==1||field==4)&&notification==EN_CHANGE){recalculate(i,field==1);return;}
+        if((field==10||field==11)&&notification==EN_CHANGE){
+            if(field==11)f.volumeSource=true;
+            liquid(i);return;
+        }
+        if(field==12&&notification==CBN_SELCHANGE){
+            double v=0;int next=selection(f.volumeUnit);
+            if(yieldcalc::number(text(f.volume),v)){
+                quiet=true;set(f.volume,yieldcalc::compact(v*volumeFactor(f.volumeIndex)/volumeFactor(next),14));quiet=false;
+            }
+            f.volumeIndex=next;liquid(i);return;
+        }
+        if((field==1||field==4)&&notification==EN_CHANGE){f.volumeSource=false;recalculate(i,field==1);return;}
         if(field==1&&notification==EN_KILLFOCUS){settleMass(i);return;}
         if(field==4&&notification==EN_KILLFOCUS){renderRow(i,true);return;}
         if((field==2||field==5)&&notification==CBN_SELCHANGE){
             row.massUnit=selection(f.massUnit);row.amountDisplay=selection(f.amountUnit);renderRow(i,true);refreshResults();return;}
         if((field==6&&notification==CBN_SELCHANGE)||(field==7&&notification==EN_CHANGE)||(field==0&&notification==BN_CLICKED))refreshResults();
+    }
+    static void paintStructure(Graphics& g,const RectF& box,const std::shared_ptr<TemplateThumbnail>& thumb){
+        auto bg=studio_ui::night()?studio_ui::dialogPalette().frame:white;
+        roundbox(g,box,5.f,bg);
+        if(!thumb)return;
+        if(!studio_ui::night()){thumb->paint(g,box);return;}
+        int w=std::max(1,int(box.Width)),h=std::max(1,int(box.Height));
+        Bitmap preview(w,h,PixelFormat32bppARGB);
+        {Graphics layer(&preview);layer.Clear(white);layer.SetSmoothingMode(SmoothingModeAntiAlias);
+         thumb->paint(layer,RectF(0,0,float(w),float(h)));}
+        auto ink=studio_ui::dialogInk();
+        ColorMatrix matrix={};
+        for(int i=0;i<3;++i){
+            int a=i==0?ink.GetR():i==1?ink.GetG():ink.GetB();
+            int b=i==0?bg.GetR():i==1?bg.GetG():bg.GetB();
+            matrix.m[i][i]=(b-a)/255.f;matrix.m[4][i]=a/255.f;
+        }
+        matrix.m[3][3]=matrix.m[4][4]=1;
+        ImageAttributes attrs;attrs.SetColorMatrix(&matrix);
+        g.DrawImage(&preview,box,0.f,0.f,float(w),float(h),UnitPixel,&attrs);
     }
     static LRESULT CALLBACK pageProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR,DWORD_PTR data){
         auto d=(CalculatorDialog*)data;if(m==WM_LBUTTONDOWN)SetFocus(h);if(m==WM_COMMAND){d->command(LOWORD(w),HIWORD(w));return 0;}if(m==WM_NCDESTROY)RemoveWindowSubclass(h,pageProc,1);return DefSubclassProc(h,m,w,l);
@@ -313,16 +367,19 @@ struct CalculatorDialog {
         auto d=(CalculatorDialog*)GetWindowLongPtrW(h,GWLP_USERDATA);if(m==WM_NCCREATE){d=(CalculatorDialog*)((CREATESTRUCTW*)l)->lpCreateParams;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)d);}if(!d)return DefWindowProcW(h,m,w,l);
         if(m==WM_LBUTTONDOWN)SetFocus(h);
         if(m==WM_COMMAND){d->command(LOWORD(w),HIWORD(w));return 0;}
-        if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){SetBkMode((HDC)w,TRANSPARENT);SetTextColor((HDC)w,RGB(40,52,53));return (LRESULT)GetStockObject(WHITE_BRUSH);}
+        if(m==WM_ERASEBKGND)return 1;
         if(m==WM_HSCROLL){int at=d->offset;switch(LOWORD(w)){case SB_LINELEFT:at-=40;break;case SB_LINERIGHT:at+=40;break;case SB_PAGELEFT:at-=236;break;case SB_PAGERIGHT:at+=236;break;case SB_THUMBTRACK:case SB_THUMBPOSITION:{SCROLLINFO info={};info.cbSize=sizeof(info);info.fMask=SIF_TRACKPOS;GetScrollInfo(h,SB_HORZ,&info);at=info.nTrackPos;break;}}d->offset=at;d->moveCards();return 0;}
         if(m==WM_MOUSEWHEEL){d->offset-=GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*118;d->moveCards();return 0;}
         if(m==WM_PAINT){PAINTSTRUCT paint;HDC dc=BeginPaint(h,&paint);Graphics g(dc);g.Clear(studio_ui::dialogPalette().frame);g.SetSmoothingMode(SmoothingModeAntiAlias);
             for(size_t i=0;i<d->rows.size();++i){float x=float(d->px(int(i)*236-d->offset));auto rect=[&](float a,float b,float c,float e){return RectF(x+float(d->px(a)),float(d->px(b)),float(d->px(c)),float(d->px(e)));};auto& row=d->rows[i];
-                roundbox(g,rect(0,0,224,388),float(d->px(7)),studio_ui::dialogPalette().panel);
-                roundbox(g,rect(12,32,200,108),float(d->px(5)),white);if(d->fields[i].thumbnail)d->fields[i].thumbnail->paint(g,rect(12,32,200,108));
-                txt(g,displayFormula(row.formula.plain),rect(12,144,200,24),float(d->px(16)),studio_ui::dialogPalette().strong,true,true);
-                txt(g,row.formula.valid?U(yieldcalc::compact(row.formula.averageMass,7))+" g/mol":"分子量不可用",rect(12,170,200,22),float(d->px(13)),studio_ui::dialogInk(),false,true);
-                txt(g,"质量",rect(12,196,200,22),float(d->px(13)),studio_ui::dialogInk());txt(g,"系数",rect(120,320,42,22),float(d->px(12)),studio_ui::dialogInk());
+                roundbox(g,rect(0,0,224,406),float(d->px(7)),studio_ui::dialogPalette().panel);
+                paintStructure(g,rect(12,32,200,72),d->fields[i].thumbnail);
+                txt(g,displayFormula(row.formula.plain),rect(12,104,200,24),float(d->px(16)),studio_ui::dialogPalette().strong,true,true);
+                txt(g,row.formula.valid?U(yieldcalc::compact(row.formula.averageMass,7))+" g/mol":"分子量不可用",rect(12,130,200,22),float(d->px(13)),studio_ui::dialogInk(),false,true);
+                txt(g,"质量",rect(12,159,44,22),float(d->px(13)),studio_ui::dialogInk());txt(g,"密度",rect(12,191,44,22),float(d->px(13)),studio_ui::dialogInk());
+                txt(g,"g/mL",rect(154,191,58,22),float(d->px(13)),studio_ui::dialogInk());
+                txt(g,"体积",rect(12,223,44,22),float(d->px(13)),studio_ui::dialogInk());
+                txt(g,"系数",rect(120,320,42,22),float(d->px(12)),studio_ui::dialogInk());
             }
             if(d->rows.empty())txt(g,"请先在画布中选中一个分子，或框选整条反应式。",RectF(18,60,float(d->px(690)),80),float(d->px(16)),muted,false,true);
             EndPaint(h,&paint);return 0;}
@@ -375,13 +432,13 @@ struct CalculatorDialog {
                 L"\r\nJoback + Clausius–Clapeyron ("+tr(L"指定压力沸点")+L")";
             d->control(h,L"STATIC",note,727,22,477,730,76);
             d->control(h,L"BUTTON",L"第三方许可",734,775,506,238,32,WS_TABSTOP);
-            d->quiet=true;d->makeYieldPage();d->createMassPage();d->quiet=false;d->refreshResults();d->switchPage();SetTimer(h,0x4C11,1,nullptr);return FALSE;
+            d->quiet=true;d->makeYieldPage();d->createMassPage();d->quiet=false;d->refreshResults();d->switchPage();studio_ui::styleDialog(h);SetTimer(h,0x4C11,1,nullptr);return FALSE;
         }
         if(!d)return FALSE;
         if(m==WM_COMMAND){int id=LOWORD(w);if(id==IDCANCEL||id==IDOK){EndDialog(h,0);return TRUE;}
             if(id>=9000&&id<9016){d->key(id-9000);return TRUE;}
-            if((id==710||id==711)&&d->rows.size()>1){int count=int(d->rows.size());int next=(d->selection(d->massChoice)+(id==710?-1:1)+count)%count;SendMessageW(d->massChoice,CB_SETCURSEL,next,0);d->createMassPage();d->predictProperties(true);return TRUE;}
-            if(id==701&&HIWORD(w)==CBN_SELCHANGE){d->createMassPage();d->predictProperties(true);return TRUE;}
+            if((id==710||id==711)&&d->rows.size()>1){int count=int(d->rows.size());int next=(d->selection(d->massChoice)+(id==710?-1:1)+count)%count;SendMessageW(d->massChoice,CB_SETCURSEL,next,0);d->createMassPage();studio_ui::styleDialog(h);d->predictProperties(true);return TRUE;}
+            if(id==701&&HIWORD(w)==CBN_SELCHANGE){d->createMassPage();studio_ui::styleDialog(h);d->predictProperties(true);return TRUE;}
             if(id==722||id==732){d->predictProperties();return TRUE;}
             if(id==721&&HIWORD(w)==EN_CHANGE&&d->activeTab==2){propertyCell(GetDlgItem(h,723),d->logDRow,1,L"—");return TRUE;}
             if(id==733&&HIWORD(w)==CBN_SELCHANGE){d->changePressureUnit();return TRUE;}
@@ -402,7 +459,7 @@ struct CalculatorDialog {
                     SetWindowLongPtrW(h,DWLP_MSGRESULT,CDRF_NOTIFYITEMDRAW);return TRUE;
                 }
                 if(draw->nmcd.dwDrawStage==CDDS_ITEMPREPAINT){
-                    auto bg=GetSysColor(COLOR_WINDOW),ink=GetSysColor(COLOR_WINDOWTEXT);
+                    auto bg=studio_ui::nativeColor(studio_ui::dialogPalette().panel),ink=studio_ui::nativeColor(studio_ui::dialogInk());draw->clrText=ink;
                     int alpha=(draw->nmcd.dwItemSpec%2)?21:4;
                     auto mix=[alpha](int a,int b){return (a*(255-alpha)+b*alpha)/255;};
                     draw->clrTextBk=RGB(mix(GetRValue(bg),GetRValue(ink)),mix(GetGValue(bg),GetGValue(ink)),mix(GetBValue(bg),GetBValue(ink)));
@@ -428,7 +485,7 @@ struct CalculatorDialog {
             }
         }
         if(m==WM_NOTIFY&&((NMHDR*)l)->hwndFrom==d->tabs&&((NMHDR*)l)->code==TCN_SELCHANGE){d->switchPage();return TRUE;}
-        if(m==WM_DRAWITEM&&((DRAWITEMSTRUCT*)l)->hwndItem==d->massPreview){auto draw=(DRAWITEMSTRUCT*)l;Graphics g(draw->hDC);g.Clear(white);if(d->massThumbnail){auto rect=draw->rcItem;d->massThumbnail->paint(g,RectF(8,8,float(rect.right-rect.left-16),float(rect.bottom-rect.top-16)));}return TRUE;}
+        if(m==WM_DRAWITEM&&((DRAWITEMSTRUCT*)l)->hwndItem==d->massPreview){auto draw=(DRAWITEMSTRUCT*)l;Graphics g(draw->hDC);g.Clear(studio_ui::dialogPalette().frame);auto rect=draw->rcItem;paintStructure(g,RectF(8,8,float(rect.right-rect.left-16),float(rect.bottom-rect.top-16)),d->massThumbnail);return TRUE;}
         if(m==WM_CLOSE){EndDialog(h,0);return TRUE;}
         if(m==WM_TIMER&&w==0x4C11){KillTimer(h,w);d->predictProperties(true);return TRUE;}
         if(m==WM_TIMER&&w==0x4C10){

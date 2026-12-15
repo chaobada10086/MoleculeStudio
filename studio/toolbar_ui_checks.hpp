@@ -39,7 +39,8 @@ inline void runToolbarUiChecks(App& app,const std::string& dir){
         verifyBoldFront(stereo_projection::haworthScaffold(app.s.doc,true)->doc,5,"five-membered Haworth scaffold");
 
         const auto entries=haworth_picker::buildEntries();
-        require(entries.size()>=10,"Haworth picker has 2 scaffolds plus named sugars");
+        require(entries.size()>=50&&entries[0].isScaffold&&entries[0].furanose&&!entries[0].projected,"flat five-membered sugar is the first choice");
+        require(bioLibraryModel().variants.front().title=="平面式","default sugar variant is planar");
         int scaffoldCount=0,namedCount=0;
         for(const auto& e:entries){
             require(e.fullTitle.find("手调")==std::string::npos&&e.key.find("haworth-reference")==std::string::npos,
@@ -48,12 +49,13 @@ inline void runToolbarUiChecks(App& app,const std::string& dir){
                 ++scaffoldCount;
             }else{
                 ++namedCount;
+                if(e.key.find("-haworth.cdxml")==std::string::npos)continue;
                 auto sess=readBioTemplate(e.bioIndex);
                 const bool five=e.key.find("ribose")!=std::string::npos;
                 verifyBoldFront(sess->doc,five?5:6,e.key);
             }
         }
-        require(scaffoldCount==2&&namedCount>=8,"Haworth picker covers pyranose/furanose scaffolds and named sugars");
+        require(scaffoldCount==4&&namedCount>=38,"Haworth picker covers pyranose/furanose scaffolds and named sugars");
 
         // Drive live native visual preview picker + placement + single-step undo.
         struct HaworthDriverGuard { ~HaworthDriverGuard(){ haworth_picker::testDriver()=nullptr; } } guard;
@@ -67,7 +69,7 @@ inline void runToolbarUiChecks(App& app,const std::string& dir){
                 require(thumb&&!thumb->scene.empty(),"Haworth visual preview thumbnail rendered");
             }
             p.moveSelection(VK_RIGHT,false);
-            require(p.selected==1,"Haworth picker keyboard navigation moves to furanose scaffold");
+            require(p.selected==1,"Haworth picker keyboard navigation moves to six-membered scaffold");
             SendMessageW(p.hwnd,WM_KEYDOWN,VK_RETURN,0);
             require(p.chosen==1&&p.finished,"Haworth picker Enter selects active entry");
         };

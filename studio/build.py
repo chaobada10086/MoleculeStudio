@@ -106,7 +106,7 @@ overrides['next/bonds/spec.cpp']=studio/'engine/bonds_spec.cpp'
 overrides['next/graphics/tables.cpp']=studio/'engine/tables.cpp'
 overrides['next/experimental/tools.cpp']=studio/'engine/experimental_tools.cpp'
 overrides['next/experimental/render_bridge.cpp']=studio/'engine/experimental_render_bridge.cpp'
-headers=sorted(list(snap.rglob('*.hpp'))+list(snap.rglob('*.h'))+[studio/'nickname_forms.hpp',studio/'condensed_group.hpp',studio/'center_branches.hpp',studio/'interop.hpp',studio/'clipboard_image.hpp',studio/'arrow_interop.hpp',studio/'compound_catalog.hpp',studio/'polyatomic_ion_entries.hpp']+list((studio/'engine').glob('*.hpp'))+list((studio/'engine').glob('*.inc')))
+headers=sorted(list(snap.rglob('*.hpp'))+list(snap.rglob('*.h'))+[studio/'nickname_forms.hpp',studio/'condensed_group.hpp',studio/'center_branches.hpp',studio/'interop.hpp',studio/'clipboard_image.hpp',studio/'arrow_interop.hpp',studio/'compound_catalog.hpp',studio/'reference_compounds.inc',studio/'polyatomic_ion_entries.hpp',studio/'inorganic_entries.inc']+list((studio/'engine').glob('*.hpp'))+list((studio/'engine').glob('*.inc')))
 hash_headers=hashlib.sha256()
 for p in headers: hash_headers.update(str(p.relative_to(root)).encode());hash_headers.update(p.read_bytes())
 header_digest=hash_headers.hexdigest()

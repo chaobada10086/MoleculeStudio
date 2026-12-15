@@ -70,7 +70,7 @@ std::string App::aiContext(){
     if(!s.selected.empty()){auto bounds=studioio::selectionBounds(s);if(!bounds.empty())aiOrigin=Vec2((bounds.min.x+bounds.max.x)*.5,bounds.max.y+45);}
     if(aiFileCoordinates){auto page=studioio::Page::get(s.doc);aiOrigin=Vec2(page.x,page.y);}
     tinyxml2::XMLDocument xml;auto root=xml.NewElement("request");xml.InsertEndChild(root);aiAttachPlugin(xml,root);auto context=xml.NewElement("context");root->InsertEndChild(context);
-    context->SetAttribute("application_version","1.1.11.0");context->SetAttribute("ai_tools_revision","2026-11-18");context->SetAttribute("native_ring_variants",112);context->SetAttribute("text_size",s.doc.defaultTextSize());
+    context->SetAttribute("application_version","1.1.12.0");context->SetAttribute("ai_tools_revision","2026-11-18");context->SetAttribute("native_ring_variants",112);context->SetAttribute("text_size",s.doc.defaultTextSize());
     context->SetAttribute("selected",int(aiSelection.size()));context->SetAttribute("font",s.doc.defaultFont().c_str());context->SetAttribute("bond_length",s.doc.defaultBondLength());context->SetAttribute("line_width",aiWidth>0?aiWidth:s.doc.defaultLineWidth());context->SetAttribute("color",aiobjects::hexColor(aiColor).c_str());context->SetAttribute("atoms",int(s.doc.stats().aliveAtoms));context->SetAttribute("bonds",int(s.doc.stats().aliveBonds));
     auto page=studioio::Page::get(s.doc);
     context->SetAttribute("coordinate_system",aiFileCoordinates?"cdxml-page-pt":"insertion-relative-pt");
@@ -180,7 +180,7 @@ std::string App::applyAI(const std::string& bytes){
             auto& d=p.molecule->doc;
             for(auto ref:p.molecule->all()){auto ink=static_cast<const Document&>(d).extensions(ref).findValue("studio.color");if(ink&&*ink!="255"){p.sourcePalette=true;break;}}
             if(!d.atoms().size()||d.atoms().size()>400||d.texts().size()||d.arrows().size()||d.paths().size()||d.symbols().size()||d.bioShapes().size()||d.orbitals().size()||d.tables().size()||d.brackets().size())throw std::runtime_error("AI 分子数据含有不支持的对象或超过原子数上限");
-            fitInsertedStructure(*p.molecule,s.doc,true);
+            fitInsertedStructure(*p.molecule,s.doc);
             Box bounds;for(const auto& a:d.atoms().records())if(a.isAlive())bounds.add(a.position);
             const auto offset=p.from-(bounds.min+bounds.max)*.5;
             auto moved=integration::translateDocumentObjects(d,p.molecule->all(),offset);

@@ -117,7 +117,7 @@ static void CALLBACK exerciseBioDialog(HWND owner,UINT,UINT_PTR timer,DWORD){
             if(!picker)throw std::runtime_error("missing picker");
             SetWindowTextW(picker->search,L"葡萄糖");
             UpdateWindow(dialog);
-            const size_t targetSeg=(bioCheckDialogMode==3)?2u:3u;
+            const size_t targetSeg=(bioCheckDialogMode==3)?3u:4u;
             if(picker->variantSegmentRects.size()<=targetSeg)throw std::runtime_error("missing glucose target segment");
             const auto& r=picker->variantSegmentRects[targetSeg];
             LPARAM lp=MAKELPARAM(int((r.X+r.Width*0.5f)*picker->dpi),int((r.Y+r.Height*0.5f)*picker->dpi));
@@ -218,8 +218,8 @@ void App::templateLibraryCheck(const std::string& dir){
         structure_store::reload();
         require(structure_store::isFavorite(wsKey)!=favBefore,"titlebar favorite persists across reload");
 
-        // Switch to Haworth variant (index 2) and activate -> inserts Haworth and saves executed query to history.
-        selectWorkspaceVariant(2);
+        // Switch to Haworth variant (index 3) and activate -> inserts Haworth and saves executed query to history.
+        selectWorkspaceVariant(3);
         activateWorkspaceResult();
         require(bioPlacing&&!customPlacement&&bioComponents().at(size_t(bioIndex)).file.find("-haworth.cdxml")!=std::string::npos,
                 "titlebar search inserts switched Haworth variant");
@@ -426,7 +426,7 @@ void App::templateLibraryCheck(const std::string& dir){
             // 3) Bio template (Glucose Haworth)
             SetWindowTextW(workspaceEdit,L"葡萄糖");
             updateWorkspaceResults(true);
-            selectWorkspaceVariant(2);
+            selectWorkspaceVariant(3);
             auto origHaworth=readBioTemplate(size_t(workspaceResults[0].index));
             const double expectedHaworthMed=medianBondLen(origHaworth->doc)*(22.0/origHaworth->doc.defaultBondLength());
             verifyPreviewStyle("Bio(Glucose Haworth)",expectedHaworthMed);
@@ -533,7 +533,7 @@ void App::templateLibraryCheck(const std::string& dir){
         s.dirty=false;PostQuitMessage(0);return;
     }
     auto savePng=[&](Bitmap& image,const std::string& name){UINT count=0,bytes=0;GetImageEncodersSize(&count,&bytes);std::vector<uint8_t> data(bytes);auto codecs=(ImageCodecInfo*)data.data();GetImageEncoders(count,bytes,codecs);for(UINT i=0;i<count;++i)if(wcscmp(codecs[i].MimeType,L"image/png")==0){require(image.Save(W(dir+"/"+name+".png").c_str(),&codecs[i].Clsid,0)==Ok,"save preview sheet");return;}require(false,"PNG encoder");};
-    auto rings=ringLibraryModel();auto bio=bioLibraryModel();size_t added=0,sugarForms=0;for(const auto& entry:bioComponents())if(entry.file.compare(0,10,"add202611_")==0)++added;for(const auto& variant:bio.variants)if(variant.sugarIndex>=0)++sugarForms;require(added>=50&&bio.parents.size()==122+added&&bio.variants.size()==134+added+sugarForms&&sugarForms>=8&&bio.categories.size()>10,"expanded biomolecules retain all original molecules and sugar Fischer variants");
+    auto rings=ringLibraryModel();auto bio=bioLibraryModel();size_t added=0,sugarForms=0;for(const auto& entry:bioComponents())if(entry.file.compare(0,10,"add202611_")==0)++added;for(const auto& variant:bio.variants)if(variant.sugarIndex>=0)++sugarForms;require(added>=50&&bio.parents.size()==122+added&&bio.variants.size()==142+added+sugarForms&&sugarForms>=8&&bio.categories.size()>10,"expanded biomolecules retain all original molecules and sugar Fischer variants");
     auto parentOfSource=[&](size_t source){for(const auto& variant:bio.variants)if(variant.sourceIndex==int(source))return variant.parent;throw std::runtime_error("missing source variant");};
     for(double factor:{.48,1.,2.}){auto source=readBioTemplate(27);auto before=source->doc;scaleBioTemplate(*source,source->doc.defaultBondLength()*factor);for(const auto& atom:before.atoms().records())if(atom.isAlive()){auto runs=studioatom::runs(before,atom.id),scaled=studioatom::runs(source->doc,atom.id);require(runs.size()==scaled.size(),"scaled ATP labels retained");for(size_t n=0;n<runs.size();++n)require(std::abs(scaled[n].size-runs[n].size*factor)<1e-6,"ATP atom font scales with bond geometry");auto original=before.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("studio.label.offset"),actual=source->doc.extensions(ObjectRef(ObjectKind::Atom,atom.id)).findValue("studio.label.offset");if(original&&actual){Vec2 a,b;std::istringstream x(*original),y(*actual);x>>a.x>>a.y;y>>b.x>>b.y;require(length(b-a*factor)<1e-6,"ATP label anchors scale with geometry");}}}
     for(const auto& sample:std::vector<std::wstring>{L"HEPES",L"Tris",L"DTT",L"IPTG",L"L-Carnitine",L"CoQ10",L"UDP-Glc",L"dATP"}){bool found=false;for(size_t i=0;i<bio.parents.size();++i)found|=bio.matches(int(i),sample);require(found,"new biochemical template search");}

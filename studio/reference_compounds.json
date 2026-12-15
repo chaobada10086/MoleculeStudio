@@ -545,6 +545,7 @@
     "title": "ethyl trimethylsilylacetate"
   },
   "EVE": {
+    "aliases": ["CH2=CHOEt", "EtOCH=CH2", "CH2=CHOC2H5", "C2H5OCH=CH2", "CH2=CHOCH2CH3", "CH3CH2OCH=CH2"],
     "smiles": "CCOC=C",
     "source": "User-supplied abbreviation table, p. 13",
     "title": "ethyl vinyl ether"

@@ -1,4 +1,5 @@
 #ifndef STUDIO_DX11_RENDERER_HPP
+#include "canvas_grid.hpp"
 #define STUDIO_DX11_RENDERER_HPP
 // Direct3D 11 rasterizing backend for Molecule Studio.
 //
@@ -257,6 +258,9 @@ public:
         panOverlayScene_=scene;panOverlayToken_=token;
     }
     // Display-only palette. Keep the mesh color attributes and the document intact.
+    void setGridMode(int mode){
+        if(gridMode_!=mode){gridMode_=mode;localFrameValid_=false;insertionRasterValid_=false;}
+    }
     void setCanvasPalette(bool mode){
         if(mode==canvasPalette_)return;
         canvasPalette_=mode;localFrameValid_=false;insertionRasterValid_=false;
@@ -754,6 +758,12 @@ public:
                 uint32_t c = gpuColor(p.style.fill.rgba);
                 pushQuad(verts, float(a.x), float(a.y), float(b.x), float(b.y), c);
             }
+            canvas_grid::draw(gridMode_,view.transform,w,h,[&](float x,float y,float dx,float dy,unsigned alpha){
+                // The swap chain and screenshot path consume alpha differently.
+                // Preblend the neutral tones, then let the night shader map them.
+                unsigned level=canvasPalette_?(alpha==16?218:alpha==34?207:192):255-alpha;
+                pushQuad(verts,x,y,x+dx,y+dy,0xff000000u|level*0x010101u);
+            });
             if (!verts.empty()) drawVertices(verts);
         }
 
@@ -930,7 +940,7 @@ private:
     D3D_FEATURE_LEVEL featureLevel_;
     ID3D11VertexShader* vs_;
     ID3D11PixelShader* ps_;
-    int canvasPalette_=0;
+    int canvasPalette_=0,gridMode_=0;
     ID3D11VertexShader* texVs_;
     ID3D11PixelShader* texPs_;
     ID3D11InputLayout* layout_;

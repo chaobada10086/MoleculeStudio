@@ -247,4 +247,12 @@ const std::vector<BioComponentEntry>& bioComponents(){static const std::vector<B
 {"棉子糖 · 标准结构","生化糖类","add202611_raffinose-flat.cdxml","Raffinose","C18H32O16","https://pubchem.ncbi.nlm.nih.gov/compound/439242"},
 {"水苏糖 · 标准结构","生化糖类","add202611_stachyose-flat.cdxml","Stachyose","C24H42O21","https://pubchem.ncbi.nlm.nih.gov/compound/439531"},
 {"N-乙酰-D-甘露糖胺 · 标准结构","生化糖类","add202611_n_acetyl_mannosamine-flat.cdxml","N-Acetyl-D-mannosamine ManNAc","C8H15NO6","https://pubchem.ncbi.nlm.nih.gov/compound/439281"},
+{"α-D-吡喃葡萄糖 · 平面式","糖类","alpha_d_glucose-flat.cdxml","alpha-D-glucopyranose glucose","C6H12O6","https://pubchem.ncbi.nlm.nih.gov/compound/79025"},
+{"β-D-吡喃葡萄糖 · 平面式","糖类","beta_d_glucose-flat.cdxml","beta-D-glucopyranose glucose","C6H12O6","https://pubchem.ncbi.nlm.nih.gov/compound/64689"},
+{"α-D-吡喃半乳糖 · 平面式","糖类","alpha_d_galactose-flat.cdxml","alpha-D-galactopyranose galactose","C6H12O6","https://pubchem.ncbi.nlm.nih.gov/compound/439357"},
+{"β-D-吡喃半乳糖 · 平面式","糖类","beta_d_galactose-flat.cdxml","beta-D-galactopyranose galactose","C6H12O6","https://pubchem.ncbi.nlm.nih.gov/compound/439353"},
+{"α-D-吡喃甘露糖 · 平面式","糖类","alpha_d_mannose-flat.cdxml","alpha-D-mannopyranose mannose","C6H12O6","https://pubchem.ncbi.nlm.nih.gov/compound/185698"},
+{"β-D-吡喃甘露糖 · 平面式","糖类","beta_d_mannose-flat.cdxml","beta-D-mannopyranose mannose","C6H12O6","https://pubchem.ncbi.nlm.nih.gov/compound/439680"},
+{"β-D-呋喃核糖 · 平面式","糖类","beta_d_ribose-flat.cdxml","beta-D-ribofuranose ribose","C5H10O5","https://pubchem.ncbi.nlm.nih.gov/compound/447347"},
+{"β-D-2-脱氧呋喃核糖 · 平面式","糖类","beta_d_deoxyribose-flat.cdxml","beta-D-2-deoxyribofuranose deoxyribose","C5H10O4","https://pubchem.ncbi.nlm.nih.gov/compound/439576"},
 };return entries;}

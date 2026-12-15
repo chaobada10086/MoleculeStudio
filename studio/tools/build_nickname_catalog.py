@@ -114,7 +114,8 @@ def main(argv):
     for label,rec in sorted(compounds.items()):
         mol=Chem.MolFromSmiles(rec["smiles"])
         assert mol is not None and all(a.GetAtomicNum() for a in mol.GetAtoms()),label
-        fields=(label,label,rec["title"],rdMolDescriptors.CalcMolFormula(mol),Chem.MolToSmiles(mol))
+        aliases="|".join([label]+rec.get("aliases",[]))
+        fields=(label,aliases,rec["title"],rdMolDescriptors.CalcMolFormula(mol),Chem.MolToSmiles(mol))
         compound_lines.append("{"+",".join(json.dumps(value,ensure_ascii=False) for value in fields)+',R"CMP('+fragment_xml(Chem.Mol(mol))+')CMP",true},')
     (STUDIO/"reference_compounds.inc").write_text("\n".join(compound_lines)+"\n",encoding="utf8")
     choices=json.loads((STUDIO/"group_choice_sources.json").read_text(encoding="utf8"))

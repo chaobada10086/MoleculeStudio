@@ -214,8 +214,9 @@ inline LRESULT CALLBACK separatorProc(HWND owner,UINT msg,WPARAM w,LPARAM l,UINT
     }
     return DefSubclassProc(owner,msg,w,l);
 }
-inline HMENU groupedMenu(Scope scope,HMENU menu){
-    filter(menu,scope);
+inline HMENU groupedMenu(Scope scope,HMENU menu,const std::map<std::wstring,bool>* draftFolds=nullptr){
+    // The settings preview supplies an already filtered, unsaved menu.
+    if(!draftFolds)filter(menu,scope);
     struct Entry{UINT id,state;std::wstring caption;};
     std::vector<std::wstring> order;
     std::map<std::wstring,std::vector<Entry>> sections;
@@ -239,7 +240,7 @@ inline HMENU groupedMenu(Scope scope,HMENU menu){
             InsertMenuItemW(grouped,GetMenuItemCount(grouped),TRUE,&divider);
         }
         HMENU target=grouped;
-        if(folded(category)){
+        if(draftFolds ? (draftFolds->count(category)&&draftFolds->at(category)) : folded(category)){
             target=CreatePopupMenu();studio_i18n::appendMenu(grouped,MF_POPUP,UINT_PTR(target),category.c_str());
         }
         for(const auto& command:sections[category])AppendMenuW(target,MF_STRING|command.state,command.id,command.caption.c_str());

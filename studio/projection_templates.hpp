@@ -73,6 +73,16 @@ inline std::shared_ptr<Session> sugar(const Document& style,int index,bool mirro
     for(int i=0;i<n;++i){auto c=b.core(Vec2(0,first+i*L*1.5),0);b.bond(top,c);top=c;bool right=(item.hydroxyl[i]=='R')!=mirror;b.tip(c,Vec2(-L,first+i*L*1.5),right?"H":"OH");b.tip(c,Vec2(L,first+i*L*1.5),right?"OH":"H");}
     b.tip(top,Vec2(0,last+L),"CH2OH");return b.done();
 }
+inline std::shared_ptr<Session> flatSugarRing(const Document& style,bool five){
+    MoleculeBuilder b(style);int n=five?5:6;double pi=std::acos(-1.),radius=b.L/(2*std::sin(pi/n));
+    std::vector<ObjectId> ring;
+    for(int i=0;i<n;++i){
+        double a=2*pi*i/n-(five?pi/2:pi/3);
+        ring.push_back(b.atom(Vec2(radius*std::cos(a),radius*std::sin(a)),i?"":"O"));
+    }
+    for(int i=0;i<n;++i)b.bond(ring[i],ring[(i+1)%n]);
+    return b.done();
+}
 inline std::shared_ptr<Session> haworthScaffold(const Document& style,bool furanose){
     MoleculeBuilder b(style);
     const auto ring=haworth_style::ringPoints(furanose);

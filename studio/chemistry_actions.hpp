@@ -125,6 +125,14 @@ bool App::prepareStereoLabels(std::string* output){
     *output=stereoCacheOutput;return stereoCacheOk;
 }
 #include "structure_inspection.hpp"
+// Only UI requests opt in to this prefix. Never pass it to CDXML or the clipboard.
+static bool takeCasCandidate(std::string& output){
+    static const std::string prefix="MS-CAS-CANDIDATE\n";
+    if(output.compare(0,prefix.size(),prefix)!=0)return false;
+    output.erase(0,prefix.size());
+    return true;
+}
+
 bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
     if(op=="inspectMenu"){
         auto menu=inspectionMenu();POINT p;GetCursorPos(&p);
@@ -361,7 +369,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         if(localClean){std::map<ObjectId,int> mapped;for(auto f=page->FirstChildElement("fragment");f;f=f->NextSiblingElement("fragment"))for(auto a=f->FirstChildElement("n");a;a=a->NextSiblingElement("n"))if(a->Attribute("MoleculeStudioCleanOriginal"))mapped[ObjectId(std::strtoul(a->Attribute("MoleculeStudioCleanOriginal"),nullptr,10))]=a->IntAttribute("id");fileIds.clear();for(auto id:originals){auto found=mapped.find(id);if(found==mapped.end()){status="整理结构无法建立完整原子对应，已保留原结构";return true;}fileIds.push_back(found->second);}}
     }
     if(!importing){
-        if(op=="nmr1h"||op=="nmr13c"){outMime="text/x-moleculestudio-nmr";action=op;}else if(op=="structureToName")outMime="chemical/x-name";else if(structureToCas){outMime="text/plain";action="structure-to-cas";}else if(copying)outMime=op=="copyInChI"?"chemical/x-inchi":op=="copyInChIKey"?"chemical/x-inchikey":op=="copySMILES"?"chemical/x-daylight-smiles":op=="copyHELM"?"chemical/x-helm":op=="copyMol3000"?"chemical/x-mdl-molfile-v3000":"chemical/x-mdl-molfile";else if(cleaning)action=op=="clean3d"?"clean3d":"clean";else action="expand";
+        if(op=="nmr1h"||op=="nmr13c"){outMime="text/x-moleculestudio-nmr";action=op;}else if(op=="structureToName")outMime="chemical/x-name";else if(structureToCas){outMime="text/plain";action="ui-structure-to-cas";}else if(copying)outMime=op=="copyInChI"?"chemical/x-inchi":op=="copyInChIKey"?"chemical/x-inchikey":op=="copySMILES"?"chemical/x-daylight-smiles":op=="copyHELM"?"chemical/x-helm":op=="copyMol3000"?"chemical/x-mdl-molfile-v3000":"chemical/x-mdl-molfile";else if(cleaning)action=op=="clean3d"?"clean3d":"clean";else action="expand";
     }
     std::vector<ObjectRef> lockedCleanAtoms;
     auto offerUnlock=[&](){
@@ -396,8 +404,9 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             },0);
             if(progress){ShowWindow(progress,SW_SHOWNOACTIVATE);RedrawWindow(progress,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);}
         }
+        if(op=="nameToStructure"&&isCasText(input))action="ui-convert";
         HWND serviceOwner=(op=="structureToName"||structureToCas)?owner:h;
-        const bool reuseWorker=action=="convert"||action=="clean"||structureToCas;
+        const bool reuseWorker=action=="ui-convert"||action=="convert"||action=="clean"||structureToCas;
         bool generated=reuseWorker?chemservice::runDrawing(serviceOwner,input,inMime,outMime,action,&output)
                                   :chemservice::run(serviceOwner,input,inMime,outMime,action,&output);
         if(progress)DestroyWindow(progress);
@@ -405,6 +414,14 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         if(!generated&&(op=="structureToName"||structureToCas)&&output!="已取消化学服务"){namingFailed(output.empty()?"未生成有效的系统名称。":output);return true;}
         if(!generated){if(output!="已取消化学服务")offerUnlock();status=output;invalidate(false);if((op=="nameToStructure"||op=="structureToName"||op=="nmr1h"||op=="nmr13c")&&output!="已取消化学服务")studio_i18n::messageBox(h,W(output).c_str(),L"化学计算未完成",MB_OK|MB_ICONINFORMATION);return true;}}
 
+    if((structureToCas||op=="nameToStructure")&&takeCasCandidate(output)){
+        const wchar_t* tip=structureToCas
+            ?L"此 CAS 号来自扩展库，请核对结构、立体构型和 CAS 号。"
+            :L"此结构来自扩展库，可能由名称推算或缺少立体信息。请核对结构。";
+        if(studio_i18n::messageBox(h,tip,L"扩展库候选结果",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK){
+            status="已取消转换";invalidate(false);return true;
+        }
+    }
     auto copyResult=[&](const std::string& successStatus){
         auto text=W(output);
         if(!OpenClipboard(canvas)){status="无法写入剪贴板";return;}

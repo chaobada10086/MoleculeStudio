@@ -158,6 +158,7 @@ static std::wstring workspaceBadgeText(const WorkspaceResult& result){
 }
 
 static std::wstring workspaceActionText(const WorkspaceResult& result){
+    if(result.casCandidate)return studio_i18n::tr(L"放置候选结构 · 请核对");
     switch(result.kind){
         case WorkspaceResult::Ring:
         case WorkspaceResult::Bio:
@@ -1683,7 +1684,7 @@ void App::updateWorkspaceResults(bool force){
         for(int i=int(trimmed.size())-2;i>=0;--i)if(trimmed[i]!=L'-')sum+=(trimmed[i]-L'0')*weight++;
         if(sum%10==trimmed.back()-L'0'){
             casFailed=false;casQuery=trimmed;
-            casPreview=PendingChemistry::start(U(trimmed),"chemical/x-name","text/xml","workspace-search");
+            casPreview=PendingChemistry::start(U(trimmed),"chemical/x-name","text/xml","ui-workspace-search");
             SetTimer(h,0x4CA5,40,nullptr);
             InvalidateRect(workspacePanel,nullptr,FALSE);
         }
@@ -1699,13 +1700,16 @@ void App::pollCasPreview(){
     KillTimer(h,0x4CA5);
     auto job=casPreview;casPreview.reset();
     auto source=std::make_shared<Session>();
+    const bool candidate=job->ok&&takeCasCandidate(job->output);
     if(!job->ok||!persistence::readCdxml(job->output,source->doc).ok()){
         casFailed=true;InvalidateRect(workspacePanel,nullptr,FALSE);return;
     }
-    fitInsertedStructure(*source,s.doc,true);
+    fitInsertedStructure(*source,s.doc);
     auto result=workspaceResults.front();
     result.kind=WorkspaceResult::Resolved;result.source=source;
     result.title=result.displayTitle=casQuery;result.subtitle.clear();
+    result.casCandidate=candidate;
+    if(candidate)result.subtitle=studio_i18n::tr(L"扩展库 · 请核对结构");
     result.detail=result.badge=result.sourceLabel=studio_i18n::tr(L"放置结构");
     workspaceAllResults={result};
     applyWorkspaceFilter(workspaceActiveFilter);
@@ -1746,18 +1750,20 @@ void App::activateWorkspaceResult(){
         const char* mime=result.kind==WorkspaceResult::Smiles
             ?(workspaceLooksLikeInchi(result.detail)?"chemical/x-inchi":"chemical/x-daylight-smiles")
             :"chemical/x-name";
-        const bool ok=chemservice::runDrawing(h,U(result.detail),mime,"text/xml","workspace-search",&output);
+        const bool ok=chemservice::runDrawing(h,U(result.detail),mime,"text/xml","ui-workspace-search",&output);
         workspaceBusy=false;
         if(s.doc.id()!=document||!s.selected.empty())return;
         auto source=std::make_shared<Session>();
+        result.casCandidate=ok&&takeCasCandidate(output);
         auto error=ok?persistence::readCdxml(output,source->doc):Error(ErrorCode::InvalidArgument,output);
         if(!error.ok()){status=error.message;invalidate(false);SetFocus(workspaceEdit);return;}
-        fitInsertedStructure(*source,s.doc,true);
+        fitInsertedStructure(*source,s.doc);
         result.kind=WorkspaceResult::Resolved;result.source=source;
         result.title=result.detail;result.displayTitle=result.detail;
         result.detail=studio_i18n::tr(L"放置结构");
         result.badge=result.detail;result.sourceLabel=result.detail;
         result.subtitle.clear();result.formulaHint.clear();result.stableKey.clear();
+        if(result.casCandidate)result.subtitle=studio_i18n::tr(L"扩展库 · 请核对结构");
         result.groupHeader.clear();result.multiVariant=false;
         workspaceHistoryMode=false;
         workspaceFilterPills.clear();

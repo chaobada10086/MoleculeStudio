@@ -33,6 +33,7 @@
 #include "next/symbols_orbitals/render_bridge.hpp"
 #include "next/experimental/render_bridge.hpp"
 #include "next/experimental/model.hpp"
+#include "next/render/geometry.hpp"
 #include "next/selection/selection_set.hpp"
 #include "next/selection/transform.hpp"
 #include "next/chemistry/edit.hpp"
@@ -1039,6 +1040,71 @@ ObjectId Session::nearestBond(const Vec2& p,double rad) const{
         if(d<=best){best=d;id=ref.id;}}
     return id;
 }
+// Test actual paths after the bounds check. A box in the empty corner of a
+// diagonal line, or inside a hollow shape, must not count as a crossing.
+static bool crossesMarquee(const render::Primitive& p,const Box& region){
+    if(!render::geom::boxOverlaps(p.bounds,region))return false;
+    const double half=p.style.stroke.enabled?std::max(0.,double(p.style.strokeWidth)*.5):0.;
+    const Vec2 padding(half,half);
+    const Box clip(region.min-padding,region.max+padding);
+    bool filled=false;
+    auto touches=[&](const std::vector<Vec2>& path,bool closed){
+        if(path.empty())return false;
+        for(size_t i=1;i<path.size();++i)
+            if(render::geom::segmentIntersectsBox(path[i-1],path[i],clip))return true;
+        if(closed&&render::geom::segmentIntersectsBox(path.back(),path.front(),clip))return true;
+        if(p.style.fill.enabled&&selection::polygonContainsPoint(path,region.min))filled=!filled;
+        return false;
+    };
+    if(!p.subpaths.empty()){
+        for(const auto& sub:p.subpaths)if(touches(sub.points,sub.closed))return true;
+        return filled;
+    }
+    std::vector<Vec2> path;bool closed=false;
+    if(!render::geom::flattenPath(p,render::geom::FlattenOptions(),&path,&closed))
+        return true; // Non-path objects use their measured visual extent.
+    return touches(path,closed)||filled;
+}
+
+// Each connected molecule and each explicit group behaves as one CAD object.
+// Build connectivity only on release, never in the pointer-move preview.
+static std::vector<ObjectRef> cadSelection(const Session& s,const Box& region,bool crossing){
+    std::map<ObjectRef,std::vector<ObjectRef>> links;
+    auto link=[&](ObjectRef a,ObjectRef b){links[a].push_back(b);links[b].push_back(a);};
+    for(const auto& bond:s.doc.bonds().records())if(bond.isAlive()){
+        ObjectRef edge(ObjectKind::Bond,bond.id);
+        link(edge,ObjectRef(ObjectKind::Atom,bond.beginAtom));
+        link(edge,ObjectRef(ObjectKind::Atom,bond.endAtom));
+    }
+    for(const auto& group:s.doc.groups().records())if(group.isAlive())
+        for(auto member:group.members)link(ObjectRef(ObjectKind::Group,group.id),member);
+    // For window selection a single outside primitive disqualifies the component.
+    // For crossing selection a single touched primitive qualifies it.
+    std::set<ObjectRef> decisive;
+    for(const auto& atom:s.doc.atoms().records())if(atom.isAlive()&&region.contains(atom.position)==crossing)
+        decisive.insert(ObjectRef(ObjectKind::Atom,atom.id));
+    for(const auto& item:s.scene.primitives()){
+        if(!item.source.valid()||item.bounds.empty())continue;
+        if(crossing?crossesMarquee(item,region):
+           (!region.contains(item.bounds.min)||!region.contains(item.bounds.max)))
+            decisive.insert(item.source);
+    }
+    std::set<ObjectRef> visited;
+    std::vector<ObjectRef> chosen;
+    for(auto ref:s.objectsInBox(region)){
+        if(!visited.insert(ref).second)continue;
+        std::vector<ObjectRef> component{ref};
+        bool hit=false;
+        for(size_t i=0;i<component.size();++i){
+            hit=hit||decisive.count(component[i]);
+            auto found=links.find(component[i]);
+            if(found!=links.end())for(auto next:found->second)
+                if(visited.insert(next).second)component.push_back(next);
+        }
+        if(hit==crossing)chosen.insert(chosen.end(),component.begin(),component.end());
+    }
+    return s.topLevelSelection(chosen);
+}
 std::vector<ObjectRef> Session::objectsInBox(const Box& b) const {std::set<ObjectRef> refs;for(size_t k:objectIndex.query(sb(b)))refs.insert(objectRefs[k]);return std::vector<ObjectRef>(refs.begin(),refs.end());}
 std::vector<ObjectRef> Session::objectsInPolygon(const std::vector<Vec2>& pts) const {
     if(pts.empty()){return {};} Box b(pts[0],pts[0]);for(auto p:pts)b.add(p);auto refs=objectsInBox(b);std::vector<ObjectRef> out;
@@ -1138,6 +1204,16 @@ ObjectRef Session::pick(Vec2 p) const {
     // Atom/bond bounds are only a broad-phase box. A diagonal bond's empty
     // rectangle must not become a hit after the precise distance test failed.
     refs.erase(std::remove_if(refs.begin(),refs.end(),[](ObjectRef r){return r.kind==ObjectKind::Atom||r.kind==ObjectKind::Bond;}),refs.end());
+    if(directionalMarquee()&&!refs.empty()){
+        // Empty space inside a hollow outline is also a valid drag origin.
+        const Box probe(p-Vec2(r,r),p+Vec2(r,r));
+        for(auto it=refs.rbegin();it!=refs.rend();++it){
+            if(it->kind!=ObjectKind::Path&&it->kind!=ObjectKind::Arrow)return topLevelRef(*it);
+            for(const auto& primitive:scene.primitives())
+                if(primitive.source==*it&&crossesMarquee(primitive,probe))return topLevelRef(*it);
+        }
+        return ObjectRef();
+    }
     if(!refs.empty())return topLevelRef(refs.back());
     return ObjectRef();
 }
@@ -1486,7 +1562,12 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             }
         }
     } else if(phase==PointerPhase::Move){if(selecting){if(e.command.find("Lasso")==std::string::npos&&lasso.size()>1)lasso.back()=p;else lasso.push_back(p);}ghost.clear();
-        if(selecting){PreviewItem x;x.primitive=PreviewPrimitive::Rect;x.points={press,p};ghost.add(x);}
+        if(selecting){PreviewItem x;x.primitive=PreviewPrimitive::Rect;x.points={press,p};
+            if(directionalMarquee()){
+                x.style.colorRGBA=p.x<press.x?0x00964AFFu:0x176AE6FFu;
+                x.fillEnabled=true;x.fillRGBA=(x.style.colorRGBA&0xffffff00u)|32u;
+            }
+            ghost.add(x);}
         if(moving){Vec2 delta=p-press;if(mods&kModShift){if(std::abs(delta.x)>=std::abs(delta.y))delta.y=0;else delta.x=0;}
             if(dist(p,press)<view().deviceRadiusToDocument(2))delta=Vec2();
             if(dragBaseActive){
@@ -1659,6 +1740,18 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             }
             return Error();
         }return dragFixedLength?moveFixedLength(selected,delta):move(selected,delta);}
+        if(directionalMarquee()){
+            if(p.x!=press.x||p.y!=press.y){
+                // Round-tripping the fitted edge through device coordinates can
+                // put an exactly enclosed object a few ulps outside the window.
+                auto region=box(press,p);
+                const double eps=32*std::numeric_limits<double>::epsilon()*
+                    std::max({1.,std::abs(press.x),std::abs(press.y),std::abs(p.x),std::abs(p.y),region.width(),region.height()});
+                region.min=region.min-Vec2(eps,eps);region.max=region.max+Vec2(eps,eps);
+                addToSelection(cadSelection(*this,region,p.x<press.x));
+            }
+            return Error();
+        }
         lasso.push_back(p);bool polygon=e.command.find("Lasso")!=std::string::npos&&lasso.size()>2;Box region=box(press,p);auto contains=[&](Vec2 pt){return polygon?selection::polygonContainsPoint(lasso,pt):studioio::inside(region,pt);};auto candidates=polygon?objectsInPolygon(lasso):objectsInBox(region);std::vector<ObjectRef> chosen;for(auto r:candidates){if(r.kind==ObjectKind::Atom){if(contains(doc.atoms().get(r.id)->position))chosen.push_back(r);}else if(r.kind==ObjectKind::Bond){auto b=doc.bonds().alive(r.id);if(b&&contains(doc.atoms().get(b->beginAtom)->position)&&contains(doc.atoms().get(b->endAtom)->position))chosen.push_back(r);}else chosen.push_back(r);}addToSelection(topLevelSelection(chosen));
     }return Error();
 }

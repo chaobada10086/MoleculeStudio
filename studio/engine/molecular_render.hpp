@@ -395,6 +395,14 @@ inline Labels labels(const Document& doc,text::GlyphCache& glyphs,const RingGeom
         if(doc.incidentBonds(a.id).size()==1){auto edge=doc.bonds().alive(doc.incidentBonds(a.id).front());auto other=edge->beginAtom==a.id?edge->endAtom:edge->beginAtom;
             if(projection_molecule::kind(doc,other)>=0&&projection_molecule::kind(doc,other)<3){auto ray=a.position-doc.atoms().alive(other)->position;double span=length(ray);if(span>1e-8){ray=ray*(1/span);baseline=a.position;baseline.y+=ray.y<-.65?0:ray.y>.65?size*.72:size*.32;baseline.x-=ray.x>.3?0:ray.x<-.3?measured.metrics.width:measured.metrics.width*.5;native=false;}}
         }
+        // Centre the whole tert-butyl ink above/below a vertical terminal bond.
+        if(!literal && connected!=terminalAny.end() && (label=="tBu"||label=="t-Bu"||label=="tert-Bu")){
+            const auto& bond=*connected->second;
+            auto peer=doc.atoms().alive(bond.beginAtom==a.id?bond.endAtom:bond.beginAtom);
+            const auto& ink=measured.metrics.inkBox;
+            if(peer&&!ink.empty()&&std::abs(peer->position.x-a.position.x)<.15*std::abs(peer->position.y-a.position.y))
+                baseline.x=a.position.x+shift.x-(ink.min.x+ink.max.x)*.5;
+        }
         Vec2 top=baseline-Vec2(0,measured.metrics.firstBaseline);
         Label placed;placed.layout=std::move(measured);placed.layout.anchor=top;
         if(!placed.layout.metrics.inkBox.empty()){placed.layout.metrics.inkBox.min=placed.layout.metrics.inkBox.min+top;placed.layout.metrics.inkBox.max=placed.layout.metrics.inkBox.max+top;}

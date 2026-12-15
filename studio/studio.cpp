@@ -478,7 +478,7 @@ struct WorkspaceResult {
     Kind kind;
     std::wstring title,detail,subtitle,sourceLabel,badge,formulaHint,displayTitle,groupHeader;
     int index=0,rank=0,parentIndex=-1,variantIndex=-1;
-    bool multiVariant=false;
+    bool multiVariant=false,casCandidate=false;
     std::string command,iconName,stableKey,filterGroup;
     std::shared_ptr<Session> source;
     WorkspaceResult(Kind k,std::wstring t,std::wstring d,int i,int r)
@@ -793,7 +793,7 @@ if(rc){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(rc);rc=nullptr;}if(dc){R
     void updateRepeatCaptionDrag(Vec2 pixel,bool finish);
     void cancelRepeatCaptionDrag();
     void expandGroups();void collapseGroups();void collapseRepeat();
-    std::vector<Group> groups=makeTools();std::vector<Button> quick;std::vector<Button> chemistryQuick={Button("quickConvertName","结构 ⇄ 名称","","@convertName"),Button("quickCleanStructure","结构整理","","@clean"),Button("quickExpandGroups","官能团展开","","@expandGroups"),Button("quickCollapseGroups","官能团收起","","@collapseGroups"),Button("quick3D","三维显示","","@open3D"),Button("quickImageToStructure","图片转结构","","@imageToStructure"),Button("quickStereoLabels","构型标注","","@stereoLabels"),Button("quickNMR","预测核磁","","@nmr"),Button("quickInspect","结构分析","","@inspectMenu")};float scale=1;int width=1500,height=920,top=260;bool down=false,pan=false,testing=false;Vec2 panAt;ObjectId textId=kInvalidObjectId,atomId=kInvalidObjectId;
+    std::vector<Group> groups=makeTools();std::vector<Button> quick;std::vector<Button> chemistryQuick={Button("quickConvertName","结构 ⇄ 名称","","@convertName"),Button("quickCleanStructure","结构整理","","@clean"),Button("quickExpandGroups","官能团展开","","@expandGroups"),Button("quickCollapseGroups","官能团收起","","@collapseGroups"),Button("quick3D","三维显示","","@open3D"),Button("quickImageToStructure","图片转结构","","@imageToStructure"),Button("quickStereoLabels","构型标注","","@stereoLabels"),Button("quickNMR","预测核磁","","@nmr"),Button("quickInspect","结构分析","","@inspectMenu")};float scale=1;int width=1500,height=920,top=260;bool down=false,pan=false,testing=false;bool leftPan=false;Vec2 panAt;ObjectId textId=kInvalidObjectId,atomId=kInvalidObjectId;
     // A double-click on a bond endpoint must edit that atom's label, not first
     // sprout a new bond from it. Track the click's history cursor so the sprout
     // committed by the first click can be undone when the second click arrives.
@@ -1037,7 +1037,7 @@ if(rc){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(rc);rc=nullptr;}if(dc){R
         }
     }
     bool arrowButtonAt(float x,float y)const{for(const auto& group:visibleGroups())for(const auto& b:group.items)if((b.id=="chooseArrowTool_Large_Solid"||b.id=="graphics.arrowStyle")&&b.r.Contains(x,y))return true;return false;}
-    uint64_t scrollSerial=~0ull,scrollBoundsSerial=~0ull;double scrollScale=-1,scrollDpiScale=-1;int scrollW=0,scrollH=0;Vec2 scrollCenter;Box scrollBounds;bool scrollValid=false,scrollBoundsValid=false;
+    uint64_t scrollSerial=~0ull,scrollBoundsSerial=~0ull;double scrollScale=-1,scrollDpiScale=-1;int scrollW=0,scrollH=0;Vec2 scrollCenter;Box scrollBounds,scrollRange;bool scrollValid=false,scrollBoundsValid=false;
     bool hScrollActive=false,vScrollActive=false;
     double hScrollPos=0,hScrollMax=0,hScrollPage=0,hScrollContent=0,vScrollPos=0,vScrollMax=0,vScrollPage=0,vScrollContent=0;
     std::vector<Button> windowControls={Button("windowMin","最小化","windowMin","@windowMin"),Button("windowMax","最大化","windowMax","@windowMax"),Button("windowClose","关闭","windowClose","@windowClose")};
@@ -1408,7 +1408,7 @@ void cdxmlColorCheck(const std::string& dir);
         if(activeArrow){arrowPreset=activeArrow->family==arrows::ArrowFamily::Arc&&activeArrow->presetId!=49&&activeArrow->presetId!=57?58:activeArrow->presetId;syncArrowSurfaces();}
         for(auto& gr:templateGroups)for(auto& b:gr.items)if(b.cmd=="@addCustomTemplate")b.enabled=!s.selected.empty();
         updateInfo();syncTextControls();touched();
-        std::string title="Molecule Studio 1.1.11.0  ·  "+fileName+(s.dirty?" *":"");
+        std::string title="Molecule Studio 1.1.12.0  ·  "+fileName+(s.dirty?" *":"");
         if(title!=lastTitle){lastTitle=title;studio_i18n::setWindowText(h,W(title).c_str());if(host)notifyTitleChanged();}
         std::ostringstream key;key<<s.graphicsWidth<<'|'<<s.graphicsColor<<'|'<<ribbonTab<<'|'<<generationArrowStyle<<'|'<<title<<'|'<<s.activeIndex<<'|'<<info.valid<<'|'<<info.plain<<'|'<<info.mass<<'|'<<s.selected.empty()<<'|'<<shortcutContext()<<'|'<<shortcuts.generation<<'|'<<hover;
         if(key.str()!=lastChrome){lastChrome=key.str();RECT r={0,0,width,top};InvalidateRect(h,&r,FALSE);}
@@ -1679,7 +1679,7 @@ void cdxmlColorCheck(const std::string& dir);
         auto v=s.view();
         if(!force&&scrollValid&&scrollSerial==s.serial&&scrollScale==v.scale&&scrollDpiScale==v.dpiScale&&scrollW==w&&scrollH==h&&scrollCenter.x==v.center.x&&scrollCenter.y==v.center.y)return;
         scrollValid=true;scrollSerial=s.serial;scrollScale=v.scale;scrollDpiScale=v.dpiScale;scrollW=w;scrollH=h;scrollCenter=v.center;
-        if(!scrollBoundsValid||scrollBoundsSerial!=s.serial){
+        if(!scrollBoundsValid||scrollBoundsSerial!=s.serial||(force&&GetCapture()!=hbar&&GetCapture()!=vbar)){
             Box b=s.scene.bounds();
             auto page=studioio::Page::get(s.doc);
             if(page.width>0&&page.height>0){b.add(Vec2(page.x,page.y));b.add(Vec2(page.x+page.width*page.across,page.y+page.height*page.down));}
@@ -1702,12 +1702,23 @@ void cdxmlColorCheck(const std::string& dir);
         };
         Box b=scrollBounds;
         if(b.empty()){b.add(v.center);b.add(v.center);}
+        // Remember the entire panned viewport, even outside the page. Keep
+        // that range fixed while dragging so the thumb does not jump.
+        double dx=w*v.docPerDevice(),dy=h*v.docPerDevice();
+        if(GetCapture()!=hbar&&GetCapture()!=vbar){
+            b.add(b.min-Vec2(dx*.5,dy*.5));b.add(b.max+Vec2(dx*.5,dy*.5));
+            b.add(v.center-Vec2(dx*.5,dy*.5));b.add(v.center+Vec2(dx*.5,dy*.5));
+            scrollRange=b;
+        }else if(!scrollRange.empty())b=scrollRange;
         set(true,b.min.x,b.max.x,w,v.center.x,hScrollActive,hScrollPos,hScrollMax,hScrollPage,hScrollContent);
         set(false,b.min.y,b.max.y,h,v.center.y,vScrollActive,vScrollPos,vScrollMax,vScrollPage,vScrollContent);
         auto ctrl=[&](HWND control,double content,double page,double pos){
             if(!control)return;
             SCROLLINFO si={};si.cbSize=sizeof(si);si.fMask=SIF_RANGE|SIF_PAGE|SIF_POS;si.nMin=0;si.nMax=std::max(0,int(std::ceil(content))-1);si.nPage=UINT(std::max(1.0,page));si.nPos=int(std::llround(pos));
+            SCROLLINFO old={};old.cbSize=sizeof(old);old.fMask=si.fMask;
+            if(GetScrollInfo(control,SB_CTL,&old)&&si.nMax==old.nMax&&si.nPage==old.nPage&&si.nPos==old.nPos)return;
             SetScrollInfo(control,SB_CTL,&si,FALSE);InvalidateRect(control,nullptr,FALSE);
+            if(GetCapture()==control)UpdateWindow(control);
         };
         ctrl(hbar,hScrollContent,hScrollPage,hScrollPos);ctrl(vbar,vScrollContent,vScrollPage,vScrollPos);
     }
@@ -1717,13 +1728,18 @@ void cdxmlColorCheck(const std::string& dir);
         if(bar==SB_HORZ){
             if(hScrollMax<=0)return;
             pos=std::max(0.0,std::min(hScrollMax,pos));
-            v.center.x=scrollBounds.min.x+(pos+hScrollPage*.5)*dpd;
+            v.center.x=scrollRange.min.x+(pos+hScrollPage*.5)*dpd;
         }else{
             if(vScrollMax<=0)return;
             pos=std::max(0.0,std::min(vScrollMax,pos));
-            v.center.y=scrollBounds.min.y+(pos+vScrollPage*.5)*dpd;
+            v.center.y=scrollRange.min.y+(pos+vScrollPage*.5)*dpd;
         }
-        s.setView(v);updateScrollbars(true);invalidate();
+        s.setView(v);
+        // A drag only changes the viewport. Avoid recomputing title, selection,
+        // formula and status UI on every mouse packet.
+        updateScrollbars();
+        InvalidateRect(canvas,nullptr,FALSE);
+        if(GetCapture()!=hbar&&GetCapture()!=vbar)invalidate(false);
     }
     // Keep a premultiplied copy at the current DPI. The title strip must
     // reach the screen in a single blit, including partial hover repaints.
@@ -2016,9 +2032,10 @@ void cdxmlColorCheck(const std::string& dir);
         return preview;
     }
     void clonePreviewCheck(const std::string& dir);void performanceAiCheck(const std::string& file,const std::string& dir);
-    MarqueeBackdrop marqueeBackdrop;bool marqueeBuilding=false;size_t marqueeBackgroundBuilds=0,marqueeFastFrames=0;
+    MarqueeBackdrop marqueeBackdrop,marqueeComposite;bool marqueeBuilding=false;size_t marqueeBackgroundBuilds=0,marqueeFastFrames=0;
     bool fastMarquee()const{const char* disabled=std::getenv("MOLECULE_STUDIO_MARQUEE_LEGACY");return !(disabled&&disabled[0]=='1')&&s.selectionDragActive();}
-    bool renderMarquee();
+    bool renderMarquee(HDC target);
+    void invalidateMarquee(Vec2 next);
     bool insertionPreviewPending=false;Vec2 insertionPreviewPixel,insertionPreviewPoint;uint32_t insertionPreviewModifiers=0;size_t insertionPreviewTool=0;
     bool fastGraphicTool()const{
         if(std::getenv("MOLECULE_STUDIO_INSERT_LEGACY"))return false;
@@ -2110,14 +2127,16 @@ void cdxmlColorCheck(const std::string& dir);
         if(movePreviewPending){movePreviewPending=false;if(down&&s.objectDragActive())error(s.gesture(PointerPhase::Move,movePreviewPoint,movePreviewModifiers));}
         if(textEditor.active&&!textBackdropBuilding&&renderTextBackdrop())return;
         if(!textEditor.active)textBackdrop.clear();
-        if(!marqueeBuilding&&fastMarquee()&&renderMarquee())return;
-        if(!s.selectionDragActive())marqueeBackdrop.clear();
+        if(!marqueeBuilding&&fastMarquee()&&renderMarquee(output?output:dc))return;
+        if(!s.selectionDragActive()){marqueeBackdrop.clear();marqueeComposite.clear();}
+        if(compatibleRenderer)compatibleRenderer->setGridMode(studio_ui::currentSkin().canvas.values[7]);
         if(!gl)return;if(rc&&!wglMakeCurrent(dc,rc)){status="无法恢复绘图上下文";return;}
 #ifdef MOLECULE_STUDIO_DX11
         if(dx11Renderer&&!transformDragging&&!s.objectDragActive()){static const std::vector<dx11::Renderer::RotationTarget> empty;dx11Renderer->setRotationPreview(nullptr,empty,nullptr,0);}
         if(dx11Renderer)dx11Renderer->setInsertionPreview((placementPreview||draggingRingOrChain()||patternDragging||(down&&fastGraphicTool()))&&!std::getenv("MOLECULE_STUDIO_INSERT_LEGACY"));
         if(dx11Renderer){
             auto style=studio_ui::skinColors().style;
+            dx11Renderer->setGridMode(studio_ui::currentSkin().canvas.values[7]);
             dx11Renderer->setCanvasPalette(style==studio_ui::SkinStyle::Night);
             dx11Renderer->setSceneRevision(&s.gpuScene,s.serial);
             if(transformDragging&&rotationGpuEligible&&transformHandle==8)
@@ -2201,7 +2220,7 @@ void cdxmlColorCheck(const std::string& dir);
             Graphics screen(target);SolidBrush slate(Color(57,148,179,215));
             screen.FillRectangle(&slate,0,0,w,h);
         }
-        double t4=now();lastPresentMs=t4-t3;canvasGuides(output?output:dc);double t5=now();lastGuidesMs=t5-t4;lastFrameMs=t5-tEnter;
+        double t4=now();lastPresentMs=t4-t3;if(!marqueeBuilding||!crosshairs)canvasGuides(output?output:dc);double t5=now();lastGuidesMs=t5-t4;lastFrameMs=t5-tEnter;
         if(transformDragging||placementPreview||draggingRingOrChain())lastMovePaintMs=t5;
         if(std::getenv("MOLECULE_STUDIO_PERF_TRACE")&&lastFrameMs>100)
             std::fprintf(stderr,"[frame] total=%.1f pre=%.1f ov=%.1f scene=%.1f draw=%.1f pres=%.1f guides=%.1f\n",lastFrameMs,lastPreMs,lastOverlayMs,lastSceneMs,lastDrawMs,lastPresentMs,lastGuidesMs);
@@ -3649,7 +3668,13 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         if(m==WM_KEYDOWN&&wp!=VK_SHIFT&&wp!=VK_CONTROL&&wp!=VK_MENU){a->elements.active=0;a->elements.refresh();}
     }
     switch(m){case WM_SETFOCUS:if(a->textEditor.active&&!a->textEditor.closing){SetFocus(a->edit);return 0;}break;case WM_DESTROY:a->canvasDestroySeen=true;a->shutdownRenderer();return 0;case WM_SIZE:s.renderView.widthPx=std::max(1,int(LOWORD(lp)));s.renderView.heightPx=std::max(1,int(HIWORD(lp)));{auto v=s.view();v.viewportCenter=Vec2(s.renderView.widthPx*.5,s.renderView.heightPx*.5);s.setView(v);}a->updateScrollbars();return 0;
-    case WM_LBUTTONDOWN:if(!a->ribbonPinned&&a->ribbonVisible)a->checkAutoRibbonHide();if(!a->inspectionMarks.empty()){a->inspectionMarks.clear();InvalidateRect(h,nullptr,FALSE);}a->commitTlcClick();a->insertionPreviewPending=false;
+    case WM_LBUTTONDOWN:{
+        int drag=studio_ui::currentSkin().canvas.values[5];
+        if(!a->textEditor.active&&!a->down&&(((drag==2||drag==3)&&(GetKeyState(VK_SPACE)&0x8000))||
+           (drag==4&&(GetKeyState(VK_MENU)&0x8000)))){
+            a->leftPan=a->pan=true;a->panAt=pixel;s.cancel();SetCapture(h);return 0;
+        }
+    }if(!a->ribbonPinned&&a->ribbonVisible)a->checkAutoRibbonHide();if(!a->inspectionMarks.empty()){a->inspectionMarks.clear();InvalidateRect(h,nullptr,FALSE);}a->commitTlcClick();a->insertionPreviewPending=false;
         if(a->perspectiveTool&&a->lockedTargets(s.selected,true)&&studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel))){
             a->lockedDrag=true;a->lockDragNotified=false;a->lockedDragStart=pixel;SetCapture(h);return 0;}
         if(a->beginStructurePerspective(pixel))return 0;
@@ -3707,6 +3732,7 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             auto point=s.view().toDocument(pixel);
             if((pointerModifiers&kModControl)&&(s.pick(point).valid()||studioio::inside(studioio::selectionBounds(s),point)))a->cloneDragging=true;
         }
+        s.cadMarquee=studio_ui::currentSkin().canvas.cadMarquee;
         a->movePreviewPending=false;a->marqueeBackdrop.clear();a->clickHistory=s.history.cursor();a->clickPoint=s.view().toDocument(pixel);a->lastBondClick=false;SetFocus(h);SetCapture(h);a->down=true;a->route(interaction::InputKind::PointerDown,lp);a->error(s.gesture(PointerPhase::Down,s.view().toDocument(pixel),pointerModifiers));
         if(!a->cloneDragging&&s.objectDragActive()&&a->lockedTargets(s.selected,true)){
             s.cancel();a->down=false;a->lockedDrag=true;a->lockDragNotified=false;a->lockedDragStart=pixel;a->invalidate();return 0;}
@@ -3740,7 +3766,14 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         // Coalesce high-rate pointer input; placement changes only the canvas.
         if(a->patternDragging){a->patternEnd=s.view().toDocument(pixel);a->patternPreviewPending=true;}
         SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32515)));
-        if(a->patternDragging||a->crosshairs)InvalidateRect(h,0,FALSE);return 0;}if(a->down&&a->fastMarquee()){a->pointerPixel=pixel;a->error(s.gesture(PointerPhase::Move,s.view().toDocument(pixel),pointerModifiers));SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32512)));InvalidateRect(h,0,FALSE);return 0;}if(a->down&&s.objectDragActive()&&!a->cloneDragging&&!std::getenv("MOLECULE_STUDIO_MOVE_LEGACY")){a->pointerPixel=pixel;a->movePreviewPoint=s.view().toDocument(pixel);a->movePreviewModifiers=pointerModifiers;a->movePreviewPending=true;SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32646)));InvalidateRect(h,0,FALSE);/* Bound paint starvation under continuous mouse input. */if(a->now()-a->lastMovePaintMs>=16.0)UpdateWindow(h);return 0;}if(a->fastGraphicTool()&&!a->wrapDragging&&!a->transformDragging&&!a->tableDragPending&&!a->cloneDragging&&!a->textPlacing){
+        if(a->patternDragging||a->crosshairs)InvalidateRect(h,0,FALSE);return 0;}if(a->down&&a->fastMarquee()){
+            a->invalidateMarquee(pixel);
+            a->pointerPixel=pixel;
+            a->error(s.gesture(PointerPhase::Move,s.view().toDocument(pixel),pointerModifiers));
+            SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32512)));
+            if(a->now()-a->lastMovePaintMs>=16.0)UpdateWindow(h);
+            return 0;
+        }if(a->down&&s.objectDragActive()&&!a->cloneDragging&&!std::getenv("MOLECULE_STUDIO_MOVE_LEGACY")){a->pointerPixel=pixel;a->movePreviewPoint=s.view().toDocument(pixel);a->movePreviewModifiers=pointerModifiers;a->movePreviewPending=true;SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32646)));InvalidateRect(h,0,FALSE);/* Bound paint starvation under continuous mouse input. */if(a->now()-a->lastMovePaintMs>=16.0)UpdateWindow(h);return 0;}if(a->fastGraphicTool()&&!a->wrapDragging&&!a->transformDragging&&!a->tableDragPending&&!a->cloneDragging&&!a->textPlacing){
         if(!a->pointerOverCanvas){TRACKMOUSEEVENT track={sizeof(track),TME_LEAVE,h,0};TrackMouseEvent(&track);}a->pointerPixel=pixel;a->pointerOverCanvas=true;a->hover.clear();a->insertionPreviewPixel=pixel;a->insertionPreviewPoint=s.view().toDocument(pixel);a->insertionPreviewModifiers=pointerModifiers;a->insertionPreviewTool=s.activeIndex;a->insertionPreviewPending=true;
         if(a->down)if(auto pen=dynamic_cast<arrows::DrawCurveTool*>(s.entries[s.activeIndex].tool.get()))pen->sample(a->insertionPreviewPoint);
         if(a->down&&dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get())){
@@ -3772,7 +3805,7 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             if(previousContext!=a->shortcutContext())SetTimer(h,App::captureHintsTimer,100,nullptr);
         }
         return 0;}}
-    case WM_LBUTTONUP:if(a->flowDrag){a->updateFlowDrag(pixel,(wp&MK_SHIFT)!=0,true);return 0;}if(a->placementPreview){a->finishTemplateDrag(s.view().toDocument(pixel));return 0;}if(a->lockedDrag){if(!a->lockDragNotified&&length(pixel-a->lockedDragStart)>=2)a->lockedMoveFeedback();a->lockedDrag=false;ReleaseCapture();return 0;}if(a->repeatDragCaption.valid()){a->updateRepeatCaptionDrag(pixel,true);return 0;}if(a->virtualBondTool){a->virtualBondGesture(PointerPhase::Up,s.view().toDocument(pixel));return 0;}if(a->electronDragAtom!=kInvalidObjectId){a->updateElectronMarkerDrag(pixel,true);return 0;}if(a->down&&a->fastGraphicTool()){a->error(s.gesture(PointerPhase::Move,s.view().toDocument(pixel),pointerModifiers));}a->insertionPreviewPending=false;if(a->patternPlacing){if(a->patternDragging)a->finishPatternPlacement(s.view().toDocument(pixel));return 0;}if(a->wrapDragging){a->finishTextWrap(pixel);return 0;}if(a->transformDragging){a->finishSelectionTransform(pixel,pointerModifiers);return 0;}if(a->tableDragPending){a->finishTableDrag(pixel,pointerModifiers);return 0;}if(a->textPlacing){a->textPlacing=false;ReleaseCapture();s.ghost.clear();auto r=s.pick(a->textPress);double wrap=std::abs(s.view().toDocument(pixel).x-a->textPress.x);if(wrap<s.view().deviceRadiusToDocument(8))wrap=0;if(r.kind==ObjectKind::Text){a->openText(r.id);a->textEditor.pointCaret(pixel);}else{auto endpoint=a->textToolTarget(a->textPress,false);if(endpoint!=kInvalidObjectId)a->openText(kInvalidObjectId,endpoint);else{a->textEditor.begin(kInvalidObjectId,kInvalidObjectId,a->textPress,true,wrap);a->textBackdrop.clear();a->status="文字编辑 · Enter / Esc 保存，Shift+Enter 换行";a->invalidate();}}return 0;}
+    case WM_LBUTTONUP:if(a->leftPan){a->leftPan=a->pan=false;ReleaseCapture();a->invalidate();return 0;}if(a->flowDrag){a->updateFlowDrag(pixel,(wp&MK_SHIFT)!=0,true);return 0;}if(a->placementPreview){a->finishTemplateDrag(s.view().toDocument(pixel));return 0;}if(a->lockedDrag){if(!a->lockDragNotified&&length(pixel-a->lockedDragStart)>=2)a->lockedMoveFeedback();a->lockedDrag=false;ReleaseCapture();return 0;}if(a->repeatDragCaption.valid()){a->updateRepeatCaptionDrag(pixel,true);return 0;}if(a->virtualBondTool){a->virtualBondGesture(PointerPhase::Up,s.view().toDocument(pixel));return 0;}if(a->electronDragAtom!=kInvalidObjectId){a->updateElectronMarkerDrag(pixel,true);return 0;}if(a->down&&a->fastGraphicTool()){a->error(s.gesture(PointerPhase::Move,s.view().toDocument(pixel),pointerModifiers));}a->insertionPreviewPending=false;if(a->patternPlacing){if(a->patternDragging)a->finishPatternPlacement(s.view().toDocument(pixel));return 0;}if(a->wrapDragging){a->finishTextWrap(pixel);return 0;}if(a->transformDragging){a->finishSelectionTransform(pixel,pointerModifiers);return 0;}if(a->tableDragPending){a->finishTableDrag(pixel,pointerModifiers);return 0;}if(a->textPlacing){a->textPlacing=false;ReleaseCapture();s.ghost.clear();auto r=s.pick(a->textPress);double wrap=std::abs(s.view().toDocument(pixel).x-a->textPress.x);if(wrap<s.view().deviceRadiusToDocument(8))wrap=0;if(r.kind==ObjectKind::Text){a->openText(r.id);a->textEditor.pointCaret(pixel);}else{auto endpoint=a->textToolTarget(a->textPress,false);if(endpoint!=kInvalidObjectId)a->openText(kInvalidObjectId,endpoint);else{a->textEditor.begin(kInvalidObjectId,kInvalidObjectId,a->textPress,true,wrap);a->textBackdrop.clear();a->status="文字编辑 · Enter / Esc 保存，Shift+Enter 换行";a->invalidate();}}return 0;}
         if(a->cloneDragging){a->route(interaction::InputKind::PointerUp,lp);a->down=false;a->error(a->finishClone(s.view().toDocument(pixel),pointerModifiers));ReleaseCapture();a->invalidate();return 0;}
         if(a->down){a->route(interaction::InputKind::PointerUp,lp);a->down=false;
             Error result;
@@ -3811,6 +3844,20 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             if(a->selectionArrowEdit){a->selectionArrowEdit=false;s.activateCommand("chooseSelectionTool_Marquee");}if(s.entries[s.activeIndex].owner=="T09"&&s.createdTextId!=kInvalidObjectId){auto created=s.createdTextId;s.createdTextId=kInvalidObjectId;a->openText(created);}}break;
     case WM_LBUTTONDBLCLK:{a->cancelTlcClick();s.cancel();a->down=false;if(GetCapture()==h)ReleaseCapture();a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);
         auto curvePoint=s.view().toDocument(pixel);
+        if(!s.sourcePath.empty()&&s.sourcePath.size()>=6&&_stricmp(s.sourcePath.c_str()+s.sourcePath.size()-6,".cdxml")==0){
+            auto target=s.pick(curvePoint);
+            for(const auto& path:s.doc.paths().records()){
+                if(!path.isAlive()||path.points.size()!=4)continue;
+                ObjectRef ref(ObjectKind::Path,path.id);
+                if(target.id!=kInvalidObjectId&&!(target==ref))continue;
+                auto raw=s.doc.extensions(ref).findValue("studio.cdxml.graphic");
+                if(!raw||raw->find("MoleculeStudioBrushV1=")==std::string::npos)continue;
+                Box bounds;for(auto point:path.points)bounds.add(point);
+                if(curvePoint.x<bounds.min.x||curvePoint.x>bounds.max.x||curvePoint.y<bounds.min.y||curvePoint.y>bounds.max.y)continue;
+                if(s.dirty&&studio_i18n::messageBox(a->h,L"画笔工作区将打开磁盘上已保存的画稿。当前画布的修改会保留在这里。继续吗？",L"编辑笔画",MB_OKCANCEL)!=IDOK)return 0;
+                brushworkspace::open(a->h,W(s.sourcePath));return 0;
+            }
+        }
         if(auto nodes=a->curveNodes()){nodes->insert(s,curvePoint);a->invalidate();return 0;}
         if(s.entries[s.activeIndex].command.find("SelectionTool")!=std::string::npos){
             auto hit=s.pick(curvePoint);
@@ -3838,7 +3885,10 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             }
         }
         if(a->tablePick(s.view().toDocument(pixel),true))return 0;if(a->editProjectionEndpoint(s.view().toDocument(pixel)))return 0;auto r=s.pick(s.view().toDocument(pixel));if(r.kind==ObjectKind::Group){auto point=s.view().toDocument(pixel);double radius=s.view().deviceRadiusToDocument(2);auto hits=s.objectsInBox(Box(point-Vec2(radius,radius),point+Vec2(radius,radius)));for(auto hit:hits)if(hit.kind==ObjectKind::Text&&s.topLevelRef(hit)==r){a->openText(hit.id);a->textEditor.pointCaret(pixel,true);return 0;}}if(r62::experimental::isFigureObject(s.doc,r)){r62::experimental::PlateFigure plate;r62::experimental::PlateFrame frame;uint32_t spot=0;if(r62::experimental::readFigureAndFrame(s.doc,r.id,&plate,&frame,0).ok()){auto element=r62::experimental::pickElement(plate,frame,s.view().toDocument(pixel),s.view().deviceRadiusToDocument(8));if(element.kind==r62::experimental::ElementKind::Spot)spot=element.id;}a->tlcSettings(r.id,spot);return 0;}if(r.kind==ObjectKind::Text){a->openText(r.id);a->textEditor.pointCaret(pixel,true);}if(r.kind==ObjectKind::Atom)a->openText(kInvalidObjectId,r.id);}break;
-    case WM_MBUTTONDOWN:a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);a->pan=true;a->panAt=pixel;s.cancel();SetCapture(h);break;case WM_MBUTTONUP:a->pan=false;ReleaseCapture();break;
+    case WM_MBUTTONDOWN:{
+        int drag=studio_ui::currentSkin().canvas.values[5];
+        if(a->leftPan||drag==2||drag==4||(drag==1&&!(wp&MK_CONTROL)))return 0;
+    }a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);a->pan=true;a->panAt=pixel;s.cancel();SetCapture(h);break;case WM_MBUTTONUP:if(!a->pan||a->leftPan)return 0;a->pan=false;ReleaseCapture();break;
     case WM_CONTEXTMENU:{
         if(a->patternPlacing){a->cancelPatternPlacement();return 0;}
         if(a->down||a->pan)return 0;
@@ -4001,8 +4051,17 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         return 0;
     }
     case WM_MOUSELEAVE:if(!a->down&&s.input.hotspot().valid()&&!s.input.holdingHotspot())a->holdCapture(s.input.hotspot(),true);if(a->virtualBondTool&&!a->down){s.ghost.clear();}if(a->rotationHot){a->rotationHot=false;InvalidateRect(h,0,FALSE);}a->hideNameLinkTip();a->nameLinkTipText.clear();a->pointerOverCanvas=false;if(!a->draggingRingOrChain())a->insertionPreviewPending=false;if(!a->down)if(auto tool=dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get()))if(tool->presetId()==49||tool->presetId()==57){s.ghost.clear();s.ghost.mutableHidden().clear();}a->invalidate(false);return 0;
-    case WM_MOUSEWHEEL:{{POINT bandPoint={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};POINT shellPoint=bandPoint;ScreenToClient(a->h,&shellPoint);float bh=a->tabBandH();float sy=shellPoint.y/a->scale;if(bh>0&&sy>=0.f&&sy<bh){int delta=GET_WHEEL_DELTA_WPARAM(wp);a->host->scrollBy(delta>0?-60.f:60.f);a->layoutTabBand();RECT br={0,0,a->width,int(std::ceil(bh*a->scale))};InvalidateRect(a->h,&br,FALSE);return 0;}if(a->ribbonTabsOverflow&&sy>=App::kTabRowY&&sy<App::kTabRowY+App::kTabRowH){int delta=GET_WHEEL_DELTA_WPARAM(wp);a->scrollRibbonTabsBy(delta>0?-60.f:60.f);a->layout();RECT br={0,int(App::kTabRowY*a->scale),a->width,int(std::ceil((App::kTabRowY+App::kTabRowH)*a->scale))};InvalidateRect(a->h,&br,FALSE);return 0;}}a->cancelTextWrap();a->cancelSelectionTransform();a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);POINT p={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(h,&p);Vec2 pos(p.x,p.y);auto v=s.view();auto anchor=v.toDocument(pos);
-        const double nextScale=std::max(.02,std::min(80.,v.scale*std::pow(1.15,double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA)));
+    case WM_MOUSEHWHEEL:case WM_MOUSEWHEEL:{{POINT bandPoint={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};POINT shellPoint=bandPoint;ScreenToClient(a->h,&shellPoint);float bh=a->tabBandH();float sy=shellPoint.y/a->scale;if(bh>0&&sy>=0.f&&sy<bh){int delta=GET_WHEEL_DELTA_WPARAM(wp);a->host->scrollBy(delta>0?-60.f:60.f);a->layoutTabBand();RECT br={0,0,a->width,int(std::ceil(bh*a->scale))};InvalidateRect(a->h,&br,FALSE);return 0;}if(a->ribbonTabsOverflow&&sy>=App::kTabRowY&&sy<App::kTabRowY+App::kTabRowH){int delta=GET_WHEEL_DELTA_WPARAM(wp);a->scrollRibbonTabsBy(delta>0?-60.f:60.f);a->layout();RECT br={0,int(App::kTabRowY*a->scale),a->width,int(std::ceil((App::kTabRowY+App::kTabRowH)*a->scale))};InvalidateRect(a->h,&br,FALSE);return 0;}}a->cancelTextWrap();a->cancelSelectionTransform();a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);POINT p={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(h,&p);Vec2 pos(p.x,p.y);auto v=s.view();auto anchor=v.toDocument(pos);
+        const auto& controls=studio_ui::currentSkin().canvas.values;
+        const int action=m==WM_MOUSEHWHEEL?2:controls[(GetKeyState(VK_MENU)&0x8000)?4:(wp&MK_CONTROL)?2:(wp&MK_SHIFT)?3:1];
+        const double ticks=double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA;
+        if(action==3)return 0;
+        if(action){
+            const double distance=52*a->scale*v.docPerDevice()*ticks;
+            if(action==1)v.center.y-=distance;else v.center.x+=m==WM_MOUSEHWHEEL?distance:-distance;
+            s.setView(v);a->updateScrollbars();InvalidateRect(h,nullptr,FALSE);return 0;
+        }
+        const double nextScale=std::max(.02,std::min(80.,v.scale*std::pow(1.15,controls[6]?-ticks:ticks)));
         ++a->zoomEvents;
         if(nextScale==v.scale)return 0;
         v.scale=nextScale;v.center=v.center+anchor-v.toDocument(pos);s.setView(v);
@@ -4040,6 +4099,11 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         }
         break;
     case WM_SYSKEYDOWN:case WM_KEYDOWN:
+        if(!a->textEditor.active&&!a->perspectiveTool){
+            int drag=studio_ui::currentSkin().canvas.values[5];
+            if(wp==VK_SPACE&&(drag==2||drag==3))return 0;
+            if(wp==VK_MENU&&drag==4)return 0;
+        }
         if(wp==VK_MENU&&!a->textEditor.active&&!a->perspectiveTool&&!(mods()&kModControl)){
             if(a->temporaryLasso){a->lassoReleasePending=false;return 0;}
             if(GetCapture()==nullptr&&s.entries[s.activeIndex].command=="chooseSelectionTool_Marquee"){
@@ -4104,7 +4168,7 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         else if((mods()&(kModControl|kModAlt))||(wp>=VK_F5&&wp<=VK_F10)){if(m==WM_SYSKEYDOWN&&wp==VK_F4)return DefWindowProcW(h,m,wp,lp);return 0;}
         else a->route(interaction::InputKind::KeyDown,0,uint32_t(wp),(lp&(1<<30))!=0);break;
     case WM_CHAR:if(a->swallowHotkeyChar){a->swallowHotkeyChar=false;return 0;}if(a->textEditor.active){studio_i18n::sendMessage(a->edit,WM_CHAR,wp,lp);return 0;}if(wp>32&&wp!=127&&!(mods()&kModControl)){if(a->pointerOverCanvas&&!a->bioPlacing&&!a->ringPlacing&&!a->patternPlacing&&!a->radicalPlacing&&!a->virtualBondTool&&a->editProjectionEndpoint(s.view().toDocument(a->pointerPixel))){a->textEditor.select(0,-1);studio_i18n::sendMessage(a->edit,WM_CHAR,wp,lp);return 0;}a->route(interaction::InputKind::Character,0,uint32_t(wp),(lp&(1<<30))!=0);if(a->textEditor.active)studio_i18n::sendMessage(a->edit,WM_CHAR,wp,lp);else if(s.entries[s.activeIndex].owner=="T09"){auto atom=a->textToolTarget(s.view().toDocument(a->pointerPixel),true);if(atom!=kInvalidObjectId){a->openText(kInvalidObjectId,atom);studio_i18n::sendMessage(a->edit,WM_CHAR,wp,lp);}}}break;
-    case WM_KILLFOCUS:case WM_CAPTURECHANGED:if(a->flowDrag){a->flowDrag.reset();if(GetCapture()==h)ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}if(a->placementPreview)a->clearTemplateDrag();a->lockedDrag=false;a->cancelRepeatCaptionDrag();if(m==WM_KILLFOCUS)s.input.releaseHotspot();if(m==WM_KILLFOCUS||a->lassoReleasePending)a->releaseTemporaryLasso();a->cancelElectronMarkerDrag();a->insertionPreviewPending=false;if(a->patternDragging)a->cancelPatternPlacement();a->cancelTextWrap();a->cancelSelectionTransform();a->cancelTableDrag();if(a->down||a->pan){s.cancel();a->down=a->pan=a->cloneDragging=a->selectionArrowEdit=false;a->cloneSource.reset();}break;
+    case WM_KILLFOCUS:case WM_CAPTURECHANGED:a->leftPan=false;if(a->flowDrag){a->flowDrag.reset();if(GetCapture()==h)ReleaseCapture();InvalidateRect(h,nullptr,FALSE);}if(a->placementPreview)a->clearTemplateDrag();a->lockedDrag=false;a->cancelRepeatCaptionDrag();if(m==WM_KILLFOCUS)s.input.releaseHotspot();if(m==WM_KILLFOCUS||a->lassoReleasePending)a->releaseTemporaryLasso();a->cancelElectronMarkerDrag();a->insertionPreviewPending=false;if(a->patternDragging)a->cancelPatternPlacement();a->cancelTextWrap();a->cancelSelectionTransform();a->cancelTableDrag();if(a->down||a->pan){s.cancel();a->down=a->pan=a->cloneDragging=a->selectionArrowEdit=false;a->cloneSource.reset();}break;
     case WM_ERASEBKGND:return 1;case WM_PAINT:{double start=App::now();PAINTSTRUCT ps;BeginPaint(h,&ps);bool preview=false;
 #ifdef MOLECULE_STUDIO_DX11
         if(a->liveSizing&&a->dx11Renderer){RECT bounds;GetClientRect(h,&bounds);preview=a->dx11Renderer->presentPreview(ps.hdc,bounds.right,bounds.bottom);if(preview)++a->resizePreviews;}
@@ -4124,7 +4188,7 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             }
         }else if(!a->pageBrush.drag){a->brushBackdrop.clear();a->brushComposite.clear();}
         if(!preview){
-            a->render();
+            a->render(true,a->fastMarquee()?ps.hdc:nullptr);
             if(a->pageBrush.drag)pagebrush::preview(ps.hdc,a->pageBrush,s);
         }
         if(a->down&&s.entries[s.activeIndex].command=="chooseAlkaneTool_Snaking_Chain"){
@@ -4278,6 +4342,8 @@ LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
     case WM_LBUTTONUP:{float x=GET_X_LPARAM(lp)/a->scale,y=GET_Y_LPARAM(lp)/a->scale;float bh=a->tabBandH();bool ringHeld=a->ringHoldFired;a->ringHoldPending=false;a->ringHoldFired=false;KillTimer(h,4);if(ringHeld)return 0;bool arrowHeld=a->arrowHoldFired;a->arrowHoldPending=false;a->arrowHoldFired=false;KillTimer(h,3);if(arrowHeld)return 0;
         if(a->chairButtonAt(x,y)){DWORD now=GetTickCount();if(a->lastChairClick&&now-a->lastChairClick<=GetDoubleClickTime()){a->chairMenu();return 0;}a->lastChairClick=now;}else a->lastChairClick=0;
         if(a->activateArrowPreview(x,y))return 0;if(bh>0&&y<bh&&x>=a->host->tabsLeft&&x<=a->host->tabsRight)return 0;if(a->ribbonTabsOverflow&&a->ribbonTabScrollLeft.Contains(x,y)){a->scrollRibbonTabsBy(-90.f);a->layout();a->invalidate(false);return 0;}if(a->ribbonTabsOverflow&&a->ribbonTabScrollRight.Contains(x,y)){a->scrollRibbonTabsBy(90.f);a->layout();a->invalidate(false);return 0;}for(const auto& item:a->compactMenus)if(item.first.Contains(x,y)){a->showRibbonGroup(item.second);return 0;}for(const auto& tab:a->ribbonTabs){if(tab.arg==3&&!a->aiTabVisible)continue;if(tab.arg!=3&&(x<a->ribbonTabsLeft||x>a->ribbonTabsClipRight))continue;if(tab.r.Contains(x,y)){a->switchTab(tab.arg);return 0;}}for(auto& b:a->windowControls)if(b.r.Contains(x,y)){a->execute(b);return 0;}for(auto& gr:a->visibleGroups())for(auto& b:gr.items)if(b.r.Contains(x,y)){if(b.id=="chooseArrowTool_Large_Solid"){if(x>=b.r.GetRight()-8){a->arrowMenu();a->invalidate();}else a->clickArrowTool();}else if(b.cmd=="chooseTLCPlateTool"&&x>=b.r.GetRight()-12){a->tlcMenu();}else a->execute(b);return 0;}for(auto& b:a->quick)if(b.r.Contains(x,y)){a->execute(b);return 0;}if(!a->ribbonTab)for(auto& b:a->chemistryQuick)if(b.r.Contains(x,y)){a->execute(b);return 0;}if(a->infoCardAt(x,y))a->activateInfoCard();return 0;}
+    case studio_ui::canvasScrollMessage:
+        a->firstSheetPreview=false;a->applyScroll(int(wp),double(lp));return 0;
     case WM_HSCROLL:case WM_VSCROLL:{
         a->firstSheetPreview=false;
         HWND ctrl=(HWND)lp;if(!ctrl)return 0;SCROLLINFO si={};si.cbSize=sizeof(si);si.fMask=SIF_ALL;if(!GetScrollInfo(ctrl,SB_CTL,&si))return 0;int pos=si.nPos;
@@ -4339,8 +4405,11 @@ LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
 }
 void App::screenshot(const std::string& path,bool chrome,bool statusBar){Bitmap bitmap(width,height,PixelFormat32bppARGB);Graphics g(&bitmap);paint(g,chrome,statusBar);g.ResetTransform();if(rc)wglMakeCurrent(dc,rc);auto overlay=(inspectionMarks.empty()||inspectionSerial!=s.serial)?s.overlay():render::OverlayScene();appendElectronMarkerSelection(overlay);appendProjectionCapture(overlay);appendArrowHandleCapture(overlay);appendInspectionMarks(overlay);render::RenderStats stats;
 #ifdef MOLECULE_STUDIO_DX11
-    if(dx11Renderer){dx11Renderer->setCopyPreview(nullptr,Vec2(),0);static const std::vector<dx11::Renderer::RotationTarget> empty;dx11Renderer->setRotationPreview(nullptr,empty,nullptr,0);}
+    if(dx11Renderer){dx11Renderer->setGridMode(studio_ui::currentSkin().canvas.values[7]);
+        dx11Renderer->setCanvasPalette(studio_ui::skinColors().style==studio_ui::SkinStyle::Night);
+        dx11Renderer->setCopyPreview(nullptr,Vec2(),0);static const std::vector<dx11::Renderer::RotationTarget> empty;dx11Renderer->setRotationPreview(nullptr,empty,nullptr,0);}
 #endif
+    if(compatibleRenderer)compatibleRenderer->setGridMode(studio_ui::currentSkin().canvas.values[7]);
     if(transformDragging||repeatDragMoved){const auto& preview=selectionTransformScene();gl->draw(preview,nullptr,s.renderView,&stats);}else if(tableDragPending&&tableDragActive){const auto& preview=tableDragScene();render::OverlayScene controls;appendTableDragControls(controls);gl->draw(preview,&controls.scene(),s.renderView,&stats);}else if(cloneDragging&&cloneSource){auto preview=clonePreviewOverlay(overlay.scene());gl->draw(s.gpuScene,&preview,s.renderView,&stats);}else gl->draw(canvasScene(),&overlay.scene(),s.renderView,&stats);if(rc)glFinish();std::vector<uint8_t> px;gl->readPixels(0,0,s.renderView.widthPx,s.renderView.heightPx,&px);int w=s.renderView.widthPx,hg=s.renderView.heightPx;
     for(size_t i=0;i<px.size();i+=4)std::swap(px[i],px[i+2]);Bitmap cv(w,hg,-w*4,PixelFormat32bppARGB,px.data()+size_t(hg-1)*w*4);
     int cvLeft=leftGutterPx()+(modelPanel.hwnd?int(elementpalette::Palette::width*scale):0),cvTop=top;
@@ -5271,7 +5340,7 @@ static void initializeReviewEditor(App& a,HWND parent){
     studio_i18n::createWindowEx(0,L"MoleculeStudioCanvas",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,100,100,h,nullptr,inst,&a);
     a.hbar=studio_i18n::createWindowEx(0,L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,0,0,10,10,h,nullptr,inst,nullptr);
     a.vbar=studio_i18n::createWindowEx(0,L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_VERT,0,0,10,10,h,nullptr,inst,nullptr);
-    studio_ui::styleScroll(a.hbar);studio_ui::styleScroll(a.vbar);
+    studio_ui::styleCanvasScroll(a.hbar);studio_ui::styleCanvasScroll(a.vbar);
     ImmAssociateContext(a.canvas,nullptr);
     a.textEditor.initialize(h,a.canvas,&a.s,&a);a.edit=a.textEditor.hwnd;wireTextEditor(a);
     a.initializeTextControls();
@@ -5289,7 +5358,7 @@ static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,b
     a.tabChild=true;
     a.quitOnDestroy=false;
     // TabHost shows the child after its document and final layout are ready.
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.11.0",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.12.0",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
     if(!h){delete ap;return nullptr;}
     a.scale=GetDpiForWindow(h)/96.f;
     DragAcceptFiles(h,TRUE);
@@ -5297,7 +5366,7 @@ static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,b
     studio_i18n::createWindowEx(0,L"MoleculeStudioCanvas",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,100,100,h,0,inst,ap);
     a.hbar=studio_i18n::createWindowEx(0,L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,0,0,10,10,h,0,inst,0);
     a.vbar=studio_i18n::createWindowEx(0,L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_VERT,0,0,10,10,h,0,inst,0);
-    studio_ui::styleScroll(a.hbar);studio_ui::styleScroll(a.vbar);
+    studio_ui::styleCanvasScroll(a.hbar);studio_ui::styleCanvasScroll(a.vbar);
     ImmAssociateContext(a.canvas,nullptr); // Drawing shortcuts stay outside IME; begin() restores the context for text.
     a.textEditor.initialize(h,a.canvas,&a.s,&a);a.edit=a.textEditor.hwnd;
     wireTextEditor(a);
@@ -5477,6 +5546,19 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
         sample.doc.addBond(c1,c2,&b);sample.doc.addBond(c2,o,&b);
         auto f=analyze(sample.doc,{ObjectRef(ObjectKind::Atom,c1)});
         bool ok=f.valid&&f.plain=="C2H6O"&&std::abs(f.averageMass-46.069)<.02;
+        for(const char* caption:{"CH₂=CHOEt","CH2=CHOEt","EtOCH=CH₂","CH₂=CHOC₂H₅","CH₂=CHOCH₂CH₃","EVE"}){
+            ObjectId textId;
+            if(!sample.doc.addText(Vec2(),11,caption,&textId).ok()){ok=false;continue;}
+            auto ether=analyze(sample.doc,{ObjectRef(ObjectKind::Text,textId)});
+            ok=ok&&ether.valid&&ether.plain=="C4H8O"&&std::abs(ether.averageMass-72.107)<.02;
+        }
+        ok=ok&&captionFormula("CH₂=CHOEt?").empty();
+        for(const auto& input:std::vector<std::pair<std::string,std::string>>{
+            {"v2o5","V2O5"},{"vo2+","VO2+"},{"VO₂⁺","VO2+"},{"VO²⁺","VO+2"},{"na2s2o3","Na2S2O3"},{"k2cro4","K2CrO4"},{"na3vo4","Na3VO4"}}){
+            auto entry=compounddata::find(input.first);
+            if(!entry||entry->name!=input.second)ok=false;
+        }
+        ok=ok&&chemcompletion::normalize("v2o5",true)=="V2O5"&&chemcompletion::normalize("vo2+",true)=="VO2+";
         if(argc>2){std::ofstream report(U(argv[2]));report<<f.plain<<" "<<f.averageMass<<" "<<(ok?"PASS":"FAIL");}
         LocalFree(argv);if(SUCCEEDED(oleInit))OleUninitialize();GdiplusShutdown(token);return ok?0:3;
     }
@@ -5779,13 +5861,13 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
         return code;
     }
     g_currentApp=&a;
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.11.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.12.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
     a.scale=(a.testing||shotMode||perfMode)?1.f:GetDpiForWindow(h)/96.f;{UINT dpi=GetDpiForWindow(h);olepreview::previewDpi()=dpi?dpi:96;}
     SetWindowPos(h,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);
     studio_i18n::createWindowEx(0,L"MoleculeStudioCanvas",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,100,100,h,0,inst,&a);
     a.hbar=studio_i18n::createWindowEx(0,L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,0,0,10,10,h,0,inst,0);
     a.vbar=studio_i18n::createWindowEx(0,L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_VERT,0,0,10,10,h,0,inst,0);
-    studio_ui::styleScroll(a.hbar);studio_ui::styleScroll(a.vbar);
+    studio_ui::styleCanvasScroll(a.hbar);studio_ui::styleCanvasScroll(a.vbar);
     // Canvas letters are chemistry/tool shortcuts; the sibling RichEdit retains
     // its own IME context for actual Chinese text entry.
     ImmAssociateContext(a.canvas,nullptr); // Drawing shortcuts stay outside IME; begin() restores the context for text.

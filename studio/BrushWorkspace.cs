@@ -46,7 +46,7 @@ class Surface:Panel {
     }
     [DllImport("user32.dll")]static extern bool GetPointerPenInfo(uint id,out PenInfo pen);
     public double Pressure=1;
-    public Surface(){DoubleBuffered=true;ResizeRedraw=true;BackColor=Color.FromArgb(51,55,64);}
+    public Surface(){SetStyle(ControlStyles.Selectable,true);TabStop=true;DoubleBuffered=true;ResizeRedraw=true;BackColor=Color.FromArgb(51,55,64);}
     protected override void WndProc(ref Message msg){
         const int update=0x245,down=0x246,up=0x247;
         if(msg.Msg==update||msg.Msg==down||msg.Msg==up){
@@ -525,12 +525,25 @@ class Editor:Form {
     readonly ComboBox preset=new ComboBox(),tip=new ComboBox(),grain=new ComboBox();readonly CheckBox gradient=new CheckBox(),follow=new CheckBox();
     readonly Dictionary<string,NumericUpDown> numbers=new Dictionary<string,NumericUpDown>();
     readonly Button color=new Button(),end=new Button();readonly Label hint=new Label();readonly PictureBox sample=new PictureBox{Width=224,Height=47,BackColor=Color.White};
-    readonly Stack<Mark> undone=new Stack<Mark>();readonly Random seeds=new Random();
+    class Edit {
+        public int index;public Mark before,after;
+    }
+    readonly Stack<Edit> history=new Stack<Edit>(),undone=new Stack<Edit>();
+    readonly List<Rectangle> bounds=new List<Rectangle>();
+    readonly NumericUpDown number=new NumericUpDown{Minimum=1,Maximum=60000,Width=70};
+    readonly FlowLayoutPanel editBar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=36,WrapContents=false};
+    readonly Label count=new Label{Width=85,Height=26,TextAlign=ContentAlignment.MiddleLeft};
+    Button selectButton,applyButton,removeButton;
+    Settings initial;
+    bool picking,moving;int chosen=-1;
+    Point lastClick=new Point(-100,-100),startDrag;
+    float dx,dy,zoom=1,offsetX,offsetY;
+    readonly Random seeds=new Random();
     readonly string result; bool lasso,drag,axis,dirty;List<double[]> points;double[] from,to;
     readonly Timer previewTimer=new Timer{Interval=45};Bitmap preview;bool needsPreview;int seed;
     static Color C(string hex){return ColorTranslator.FromHtml(hex);}
-    float ScaleFactor{get{return Math.Max(.01f,Math.Min((paper.Width-20f)/painting.width,(paper.Height-20f)/painting.height));}}
-    RectangleF Area{get{float s=ScaleFactor,w=painting.width*s,h=painting.height*s;return new RectangleF((paper.Width-w)/2,(paper.Height-h)/2,w,h);}}
+    float ScaleFactor{get{return zoom*Math.Max(.01f,Math.Min((paper.Width-20f)/painting.width,(paper.Height-20f)/painting.height));}}
+    RectangleF Area{get{float s=ScaleFactor,w=painting.width*s,h=painting.height*s;return new RectangleF((paper.Width-w)/2+offsetX,(paper.Height-h)/2+offsetY,w,h);}}
     double[] PointAt(MouseEventArgs e){return new[]{Math.Max(0,Math.Min(painting.width,(e.X-Area.X)/(double)ScaleFactor)),Math.Max(0,Math.Min(painting.height,(e.Y-Area.Y)/(double)ScaleFactor)),paper.Pressure};}
     Button ActionButton(string label,Action action){var b=new Button{Text=label,AutoSize=true};b.Click+=(o,e)=>Safe(action);return b;}
     void Safe(Action f){try{f();}catch(Exception ex){MessageBox.Show(this,ex.Message,"画笔",MessageBoxButtons.OK,MessageBoxIcon.Error);}}
@@ -601,7 +614,16 @@ class Editor:Form {
         result=output;Text="MoleculeStudio · 画笔工作区";var screen=Screen.FromPoint(Cursor.Position).WorkingArea;Width=Math.Min(1240,screen.Width);Height=Math.Min(830,screen.Height);MinimumSize=new Size(Math.Min(760,screen.Width),Math.Min(540,screen.Height));StartPosition=FormStartPosition.CenterScreen;KeyPreview=true;
         image=Engine.Blank(painting);paper.Dock=DockStyle.Fill;Controls.Add(paper);
         options.Dock=DockStyle.Right;options.Width=255;options.BackColor=Color.WhiteSmoke;options.FlowDirection=FlowDirection.TopDown;options.WrapContents=false;options.AutoScroll=true;options.Padding=new Padding(6);Controls.Add(options);
-        var bar=new FlowLayoutPanel{Dock=DockStyle.Top,Height=38};Controls.Add(bar);hint.Dock=DockStyle.Bottom;hint.Height=26;Controls.Add(hint);
+        Controls.Add(editBar);
+        var bar=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink};Controls.Add(bar);hint.Dock=DockStyle.Bottom;hint.Height=26;Controls.Add(hint);
+        selectButton=ActionButton("选笔",PickMode);bar.Controls.Add(selectButton);
+        editBar.Controls.Add(new Label{Text="第",Width=24,Height=26,TextAlign=ContentAlignment.MiddleRight});
+        editBar.Controls.Add(number);editBar.Controls.Add(count);
+        editBar.Controls.Add(ActionButton("定位",()=>{SelectMark((int)number.Value-1);paper.Focus();}));
+        applyButton=ActionButton("应用到本笔",ChangeBrush);editBar.Controls.Add(applyButton);
+        removeButton=ActionButton("删除本笔",DeleteMark);editBar.Controls.Add(removeButton);
+        editBar.Controls.Add(ActionButton("适合窗口",()=>{zoom=1;offsetX=offsetY=0;paper.Invalidate();}));
+        number.KeyDown+=(o,e)=>{if(e.KeyCode==Keys.Enter){SelectMark((int)number.Value-1);paper.Focus();e.SuppressKeyPress=true;}};
         bar.Controls.Add(ActionButton("画笔",()=>Mode(false)));bar.Controls.Add(ActionButton("套索渐变",()=>Mode(true)));
         bar.Controls.Add(ActionButton("撤销",Undo));bar.Controls.Add(ActionButton("重做",Redo));bar.Controls.Add(ActionButton("打开画稿",Open));
         bar.Controls.Add(ActionButton("保存画稿",Save));bar.Controls.Add(ActionButton("导出 PNG",Export));
@@ -632,27 +654,74 @@ class Editor:Form {
         tip.SelectedIndexChanged+=(o,e)=>refreshSample();grain.SelectedIndexChanged+=(o,e)=>refreshSample();
         gradient.CheckedChanged+=(o,e)=>refreshSample();follow.CheckedChanged+=(o,e)=>refreshSample();
         color.BackColorChanged+=(o,e)=>refreshSample();end.BackColorChanged+=(o,e)=>refreshSample();refreshSample();
-        paper.Paint+=Draw;paper.MouseDown+=Down;paper.MouseMove+=MovePen;paper.MouseUp+=(o,e)=>Safe(()=>Up(e));
-        paper.MouseCaptureChanged+=(o,e)=>{if(drag&&!paper.Capture)Cancel();};
+        paper.PreviewKeyDown+=(o,e)=>{if(picking&&(e.KeyCode==Keys.Left||e.KeyCode==Keys.Right||e.KeyCode==Keys.Up||e.KeyCode==Keys.Down))e.IsInputKey=true;};
+        paper.Paint+=Draw;paper.MouseDown+=(o,e)=>Safe(()=>Down(o,e));
+        paper.MouseWheel+=(o,e)=>{
+            if(drag||moving||!picking||!Area.Contains(e.Location))return;
+            var pt=PointAt(e);zoom=Math.Min(16,Math.Max(1,zoom*(e.Delta>0?1.25f:.8f)));
+            offsetX+=(float)(e.X-Area.Left-pt[0]*ScaleFactor);offsetY+=(float)(e.Y-Area.Top-pt[1]*ScaleFactor);
+            if(zoom<=1)offsetX=offsetY=0;paper.Invalidate();
+        };paper.MouseMove+=MovePen;paper.MouseUp+=(o,e)=>Safe(()=>Up(e));
+        paper.MouseCaptureChanged+=(o,e)=>{if((drag||moving)&&!paper.Capture)Cancel();};
         previewTimer.Tick+=(o,e)=>{if(!needsPreview||!drag||lasso)return;needsPreview=false;Safe(()=>{ClearPreview();preview=(Bitmap)image.Clone();Engine.Apply(preview,Current());paper.Invalidate();});};previewTimer.Start();
-        KeyDown+=(o,e)=>{if(loading)return;if(e.KeyCode==Keys.Escape){Cancel();e.Handled=true;}if(e.Control&&e.KeyCode==Keys.Z)Undo();if(e.Control&&e.KeyCode==Keys.Y)Redo();};
+        KeyDown+=(o,e)=>{if(loading)return;if(e.KeyCode==Keys.Escape){Cancel();if(picking)SelectMark(-1);e.Handled=true;}
+            else if(e.Control&&e.KeyCode==Keys.Z){Safe(Undo);e.SuppressKeyPress=true;}
+            else if(e.Control&&e.KeyCode==Keys.Y){Safe(Redo);e.SuppressKeyPress=true;}
+            else if(picking&&chosen>=0&&paper.Focused&&!moving&&(e.KeyCode==Keys.Left||e.KeyCode==Keys.Right||e.KeyCode==Keys.Up||e.KeyCode==Keys.Down)){
+                int step=e.Shift?10:1;
+                Safe(()=>MoveMark(e.KeyCode==Keys.Left?-step:e.KeyCode==Keys.Right?step:0,e.KeyCode==Keys.Up?-step:e.KeyCode==Keys.Down?step:0));e.SuppressKeyPress=true;
+            }
+            else if(picking&&paper.Focused&&e.KeyCode==Keys.Delete){Safe(DeleteMark);e.SuppressKeyPress=true;}};
         FormClosing+=(o,e)=>{if(dirty&&MessageBox.Show(this,"离开前放弃尚未保存的画稿？","画笔",MessageBoxButtons.YesNo)!=DialogResult.Yes)e.Cancel=true;};
         FormClosed+=(o,e)=>{previewTimer.Dispose();ClearPreview();image.Dispose();};
     }
     [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
     static extern uint GetPrivateProfileString(string section,string key,string fallback,System.Text.StringBuilder value,uint length,string path);
-    static Color BrushAccent(string settingsFile){
-        var palette=new System.Text.StringBuilder(128);
-        GetPrivateProfileString("Skin","Palette","",palette,128,Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile)),"interface.ini"));
+    bool night;
+    Color FrameColor{get{return night?Color.FromArgb(38,46,57):SystemColors.Control;}}
+    Color PanelColor{get{return night?Color.FromArgb(50,60,73):Color.White;}}
+    Color ToolColor{get{return night?Color.FromArgb(58,70,85):SystemColors.Control;}}
+    Color BrushAccent(string settingsFile){
+        var palette=new System.Text.StringBuilder(512);
+        GetPrivateProfileString("Skin","Palette","",palette,512,Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsFile)),"interface.ini"));
         var values=palette.ToString().Split(new[]{' '},StringSplitOptions.RemoveEmptyEntries);
         int index,rgb;
         Color c=Color.FromArgb(64,98,190);
-        if(values.Length==6&&int.TryParse(values[0],out index)&&index>=0&&index<5&&int.TryParse(values[index+1],out rgb))
-            c=ColorTranslator.FromWin32(rgb);
+        if(values.Length>=6&&int.TryParse(values[0],out index)&&index>=0&&index<10&&index+1<values.Length&&int.TryParse(values[index+1],out rgb)){
+            c=ColorTranslator.FromWin32(rgb);night=index==5;
+        }
         Func<int,double> linear=v=>v<=10?v/3294.6:Math.Pow((v/255.0+.055)/1.055,2.4);
         while(.2126*linear(c.R)+.7152*linear(c.G)+.0722*linear(c.B)>.1833)
             c=Color.FromArgb((int)Math.Round(c.R*.93),(int)Math.Round(c.G*.93),(int)Math.Round(c.B*.93));
         return c;
+    }
+    [DllImport("dwmapi.dll")]static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int value,int bytes);
+    void ThemeTools(Control parent){
+        foreach(Control child in parent.Controls){
+            if(child==color||child==end||child==paper||child==sample)continue;
+            if(child is Button){
+                var button=(Button)child;
+                button.FlatStyle=FlatStyle.Flat;button.FlatAppearance.BorderColor=Color.FromArgb(80,96,115);
+                if(button.BackColor!=themeAccent)button.BackColor=ToolColor;
+            }else if(child is NumericUpDown||child is ComboBox||child is TextBox){
+                child.BackColor=ToolColor;
+                if(child is ComboBox)((ComboBox)child).FlatStyle=FlatStyle.Flat;
+            }else child.BackColor=parent.BackColor;
+            child.ForeColor=ForeColor;
+            if(!(child is NumericUpDown))ThemeTools(child);
+        }
+    }
+    protected override void OnShown(EventArgs e){
+        if(!pageSettings){
+            string dir=Environment.GetEnvironmentVariable("MOLECULE_STUDIO_DATA_DIR");
+            if(!String.IsNullOrEmpty(dir))themeAccent=BrushAccent(Path.Combine(dir,"interface.ini"));
+        }
+        if(night&&!SystemInformation.HighContrast){
+            BackColor=FrameColor;ForeColor=Color.FromArgb(229,236,245);
+            ThemeTools(this);
+            int on=1;DwmSetWindowAttribute(Handle,20,ref on,4);
+        }
+        base.OnShown(e);
     }
     static void PanelButton(Button button,Color background,Color foreground){
         button.AutoSize=false;button.FlatStyle=FlatStyle.Flat;button.BackColor=background;button.ForeColor=foreground;
@@ -662,7 +731,7 @@ class Editor:Form {
         pageSettings=true;SuspendLayout();previewTimer.Stop();Text="页面画笔参数";ShowIcon=false;
         FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=MinimizeBox=false;
         AutoScaleMode=AutoScaleMode.None;Font=new Font("Microsoft YaHei UI",9f);
-        var accent=BrushAccent(file);themeAccent=accent;var ink=Color.FromArgb(32,43,61);
+        var accent=BrushAccent(file);themeAccent=accent;var ink=night?Color.FromArgb(229,236,245):Color.FromArgb(32,43,61);
         BackColor=Color.FromArgb(239,242,247);ForeColor=ink;
         var save=options.Controls.OfType<Button>().Single();
         Controls.Clear();MinimumSize=Size.Empty;
@@ -725,26 +794,139 @@ class Editor:Form {
         }else updateSample();
     }
     void ClearPreview(){if(preview!=null){preview.Dispose();preview=null;}}
-    void Cancel(){drag=axis=needsPreview=false;points=null;paper.Capture=false;ClearPreview();paper.Invalidate();}
-    void Mode(bool selected){Cancel();lasso=selected;hint.Text=lasso?"  套索渐变　先圈出区域，松开后拖动确定渐变方向。Esc 取消。":"  画笔　拖动绘画。更改右侧笔尖与颜色可组合出新预设。";}
+    void Cancel(){moving=false;dx=dy=0;drag=axis=needsPreview=false;points=null;paper.Capture=false;ClearPreview();paper.Invalidate();}
+    void Mode(bool selected){Cancel();picking=false;chosen=-1;editBar.Visible=false;selectButton.BackColor=ToolColor;lasso=selected;hint.Text=lasso?"  套索渐变　先圈出区域，松开后拖动确定渐变方向。Esc 取消。":"  画笔　拖动绘画。更改右侧笔尖与颜色可组合出新预设。";}
     Mark Current(){return new Mark{mode=lasso?"gradient":"stroke",brush=Get(),seed=seed,points=points,axis=axis?new[]{from[0],from[1],to[0],to[1]}:null};}
-    void Down(object o,MouseEventArgs e){if(e.Button!=MouseButtons.Left||!Area.Contains(e.Location))return;drag=true;paper.Capture=true;seed=seeds.Next();var pt=PointAt(e);if(axis){from=to=pt;}else points=new List<double[]>{pt};needsPreview=true;}
-    void MovePen(object o,MouseEventArgs e){if(!drag)return;var pt=PointAt(e);if(axis)to=pt;else{var last=points.Last();if(Math.Abs(pt[0]-last[0])+Math.Abs(pt[1]-last[1])<1)return;points.Add(pt);}needsPreview=true;if(lasso)paper.Invalidate();}
-    void Up(MouseEventArgs e){if(!drag)return;MovePen(this,e);drag=false;paper.Capture=false;ClearPreview();
+    void Down(object o,MouseEventArgs e){if(e.Button!=MouseButtons.Left||!Area.Contains(e.Location))return;
+        if(picking){PickAt(e);return;}
+        drag=true;paper.Capture=true;seed=seeds.Next();var pt=PointAt(e);if(axis){from=to=pt;}else points=new List<double[]>{pt};needsPreview=true;}
+    void MovePen(object o,MouseEventArgs e){
+        if(moving){
+            dx=(e.X-startDrag.X)/ScaleFactor;dy=(e.Y-startDrag.Y)/ScaleFactor;
+            paper.Invalidate();return;
+        }
+        if(!drag)return;var pt=PointAt(e);if(axis)to=pt;else{var last=points.Last();if(Math.Abs(pt[0]-last[0])+Math.Abs(pt[1]-last[1])<1)return;points.Add(pt);}needsPreview=true;if(lasso)paper.Invalidate();}
+    void MoveMark(float x,float y){
+        var current=painting.marks[chosen];var next=CopyMark(current);
+        foreach(var p in next.points){p[0]+=x;p[1]+=y;}
+        if(next.axis!=null)for(int i=0;i<next.axis.Length;i+=2){next.axis[i]+=x;next.axis[i+1]+=y;}
+        Commit(chosen,current,next);lastClick=new Point(-100,-100);
+    }
+    void Up(MouseEventArgs e){
+        if(moving){
+            MovePen(this,e);moving=false;paper.Capture=false;float x=dx,y=dy;dx=dy=0;
+            if(Math.Abs(e.X-startDrag.X)+Math.Abs(e.Y-startDrag.Y)>=3){
+                MoveMark(x,y);
+            }
+            paper.Invalidate();return;
+        }
+        if(!drag)return;MovePen(this,e);drag=false;paper.Capture=false;ClearPreview();
         if(lasso&&!axis){if(points.Count<3){Cancel();return;}axis=true;hint.Text="  在圈选区域上拖出一条线，设置渐变起点和终点。";paper.Invalidate();return;}
-        var mark=Current();Engine.Apply(image,mark);painting.marks.Add(mark);dirty=true;undone.Clear();Mode(lasso);}
-    void Draw(object o,PaintEventArgs e){var g=e.Graphics;g.FillRectangle(Brushes.White,Area);g.DrawImage(preview??image,Area);if(!lasso||points==null||points.Count<2)return;
+        var mark=Current();Commit(painting.marks.Count,null,mark);Mode(lasso);}
+    void Draw(object o,PaintEventArgs e){var g=e.Graphics;g.FillRectangle(Brushes.White,Area);g.DrawImage(preview??image,Area);if(picking&&chosen>=0){Highlight(g);return;}if(!lasso||points==null||points.Count<2)return;
         g.TranslateTransform(Area.X,Area.Y);g.ScaleTransform(ScaleFactor,ScaleFactor);
         using(var pen=new Pen(Color.RoyalBlue,1.5f/ScaleFactor)){pen.DashStyle=DashStyle.Dash;var line=points.Select(p=>new PointF((float)p[0],(float)p[1])).ToArray();g.DrawLines(pen,line);if(axis){g.DrawLine(pen,line.Last(),line[0]);if(drag)g.DrawLine(pen,(float)from[0],(float)from[1],(float)to[0],(float)to[1]);}}}
-    void Undo(){Cancel();if(painting.marks.Count==0)return;undone.Push(painting.marks.Last());painting.marks.RemoveAt(painting.marks.Count-1);var next=Engine.Render(painting);image.Dispose();image=next;dirty=true;paper.Invalidate();}
-    void Redo(){Cancel();if(undone.Count==0)return;var mark=undone.Pop();Engine.Apply(image,mark);painting.marks.Add(mark);dirty=true;paper.Invalidate();}
+    static Mark CopyMark(Mark m){
+        return new Mark{mode=m.mode,seed=m.seed,brush=m.brush.Copy(),axis=m.axis==null?null:m.axis.ToArray(),
+            points=m.points.Select(p=>p.ToArray()).ToList()};
+    }
+    void PickMode(){
+        Cancel();picking=true;lasso=false;editBar.Visible=true;selectButton.BackColor=night?themeAccent:Color.LightSkyBlue;
+        lastClick=new Point(-100,-100);SelectMark(-1);
+    }
+    void SelectMark(int index){
+        chosen=index>=0&&index<painting.marks.Count?index:-1;
+        number.Maximum=Math.Max(1,painting.marks.Count);count.Text="笔 / "+painting.marks.Count;
+        applyButton.Enabled=removeButton.Enabled=chosen>=0;
+        if(chosen>=0){
+            number.Value=chosen+1;Set(painting.marks[chosen].brush);initial=Get();
+            hint.Text="  第 "+(chosen+1)+" 笔　拖动或方向键移动 · 再点选下层 · 修改右侧参数后点“应用到本笔” · 滚轮缩放";
+        }else hint.Text="  选笔　点击笔画或输入编号定位 · 重复点击切换下层 · 拖动移动 · 滚轮缩放";
+        paper.Invalidate();
+    }
+    void PickAt(MouseEventArgs e){
+        paper.Focus();var pt=PointAt(e);int x=(int)pt[0],y=(int)pt[1];
+        var pixel=new Rectangle(x,y,1,1);
+        int n=bounds.Count,top=chosen>=0&&Math.Abs(e.X-lastClick.X)<3&&Math.Abs(e.Y-lastClick.Y)<3?chosen-1:n-1;
+        int found=-1;
+        using(var scratch=new Bitmap(image.Width,image.Height,PixelFormat.Format32bppArgb)){
+            for(int k=0;k<n;k++){
+                int i=(n+top-k)%n;
+                if(!bounds[i].Contains(x,y))continue;
+                scratch.SetPixel(x,y,Color.Transparent);Engine.Apply(scratch,painting.marks[i],pixel);
+                if(scratch.GetPixel(x,y).A>0){found=i;break;}
+            }
+        }
+        lastClick=e.Location;SelectMark(found);
+        if(found>=0){startDrag=e.Location;moving=true;paper.Capture=true;}
+    }
+    void Highlight(Graphics g){
+        var m=painting.marks[chosen];float scale=ScaleFactor;var area=Area;
+        var line=m.points.Select(p=>new PointF(area.X+((float)p[0]+dx)*scale,area.Y+((float)p[1]+dy)*scale)).ToArray();
+        g.SmoothingMode=SmoothingMode.AntiAlias;
+        foreach(bool outline in new[]{true,false})using(var pen=new Pen(outline?Color.Black:Color.Cyan,outline?4:2)){
+            pen.LineJoin=LineJoin.Round;
+            if(m.mode=="gradient")g.DrawPolygon(pen,line);else if(line.Length>1)g.DrawLines(pen,line);
+            foreach(var pos in new[]{line.First(),line.Last()})g.DrawEllipse(pen,pos.X-4,pos.Y-4,8,8);
+        }
+    }
+    void ChangeBrush(){
+        if(chosen<0)return;
+        var m=painting.marks[chosen];var next=CopyMark(m);var settings=Get();
+        // Controls round to display precision. Preserve the original values of
+        // every property the user left alone, including fractional diameters.
+        foreach(var f in typeof(Settings).GetFields())
+            if(!object.Equals(f.GetValue(initial),f.GetValue(settings)))f.SetValue(next.brush,f.GetValue(settings));
+        if(!Same(m.brush,next.brush))Commit(chosen,m,next);
+    }
+    void DeleteMark(){if(chosen>=0)Commit(chosen,painting.marks[chosen],null);}
+    void RepaintRegion(Rectangle region){
+        region.Intersect(new Rectangle(0,0,image.Width,image.Height));
+        if(region.Width<=0||region.Height<=0)return;
+        using(var layer=Engine.Blank(painting)){
+            for(int i=0;i<bounds.Count;i++)if(bounds[i].IntersectsWith(region))Engine.Apply(layer,painting.marks[i],region);
+            Engine.CopyPixels(layer,image,region);
+        }
+    }
+    void Replace(int i,Mark old,Mark next){
+        Rectangle before=old==null?Rectangle.Empty:bounds[i];
+        if(next!=null){
+            if(old==null&&painting.marks.Count>=60000)throw new ArgumentException("笔画数已达上限");
+            using(var check=new Bitmap(1,1))Engine.Apply(check,next);
+        }
+        if(old!=null){painting.marks.RemoveAt(i);bounds.RemoveAt(i);}
+        if(next!=null){painting.marks.Insert(i,next);bounds.Insert(i,Engine.Bounds(next));}
+        try{
+            if(old==null&&i==bounds.Count-1)Engine.Apply(image,next);
+            else if(next==null)RepaintRegion(before);
+            else if(old==null)RepaintRegion(bounds[i]);
+            else if(before.IntersectsWith(bounds[i]))RepaintRegion(Rectangle.Union(before,bounds[i]));
+            else{RepaintRegion(before);RepaintRegion(bounds[i]);}
+        }catch{
+            if(next!=null){painting.marks.RemoveAt(i);bounds.RemoveAt(i);}
+            if(old!=null){painting.marks.Insert(i,old);bounds.Insert(i,before);}
+            var restored=Engine.Render(painting);image.Dispose();image=restored;throw;
+        }
+        dirty=true;if(picking)SelectMark(next==null?-1:i);paper.Invalidate();
+    }
+    void Commit(int i,Mark old,Mark next){
+        Replace(i,old,next);history.Push(new Edit{index=i,before=old,after=next});undone.Clear();
+    }
+    void Undo(){
+        Cancel();if(history.Count==0)return;var m=history.Peek();
+        Replace(m.index,m.after,m.before);undone.Push(history.Pop());
+    }
+    void Redo(){
+        Cancel();if(undone.Count==0)return;var m=undone.Peek();
+        Replace(m.index,m.before,m.after);history.Push(undone.Pop());
+    }
     void SetSource(string path){sourcePath=path;Text="MoleculeStudio · 画笔工作区 · "+Path.GetFileName(path);}
     void Save(){
         bool brush=string.Equals(Path.GetExtension(sourcePath),".msbrush",StringComparison.OrdinalIgnoreCase);
         using(var d=new SaveFileDialog{Filter="可编辑 CDXML|*.cdxml|画稿 (*.msbrush)|*.msbrush",DefaultExt=brush?"msbrush":"cdxml",
             FilterIndex=brush?2:1,FileName=Path.GetFileNameWithoutExtension(sourcePath)}){
             if(d.ShowDialog(this)!=DialogResult.OK)return;
-            if(Engine.IsDocument(d.FileName))Engine.VectorInDocument(d.FileName,painting,template,brushIndex);
+            if(Engine.IsDocument(d.FileName))Engine.VectorInDocument(d.FileName,painting,template,brushIndex,image);
             else Store.Write(d.FileName,Engine.Json.Serialize(painting));
             SetSource(d.FileName);dirty=false;
         }
@@ -760,7 +942,7 @@ class Editor:Form {
         if(loading)return;
         Cancel();loading=true;UseWaitCursor=true;
         foreach(Control control in Controls)if(control!=hint)control.Enabled=false;
-        hint.Text="  正在打开画稿…";
+        hint.Text="  正在读取笔画数据…";
         try{
         XDocument doc=null;XElement selected=null;int index=0;
         if(Engine.IsDocument(path)){
@@ -777,18 +959,22 @@ class Editor:Form {
         var loaded=await Task.Run(()=>{
             var p=selected!=null?Engine.ReadBrush(selected):Engine.Json.Deserialize<Painting>(File.ReadAllText(path));
             if(p==null)throw new InvalidDataException("画稿内容为空。");
+            if(!IsDisposed)BeginInvoke((Action)(()=>hint.Text="  正在还原 "+p.marks.Count+" 笔…"));
             return Tuple.Create(p,Engine.Render(p));
         });
         if(IsDisposed){loaded.Item2.Dispose();return;}
         image.Dispose();image=loaded.Item2;painting=loaded.Item1;
-        template=doc;brushIndex=index;undone.Clear();dirty=false;SetSource(path);
+        template=doc;brushIndex=index;undone.Clear();history.Clear();bounds.Clear();
+        bounds.AddRange(painting.marks.Select(Engine.Bounds));zoom=1;offsetX=offsetY=0;
+        dirty=false;SetSource(path);
         }catch(Exception ex){
             if(!IsDisposed)MessageBox.Show(this,ex.Message,"打开画稿失败",MessageBoxButtons.OK,MessageBoxIcon.Error);
         }finally{
             if(!IsDisposed){
-                loading=false;UseWaitCursor=false;
+                UseWaitCursor=false;
                 foreach(Control control in Controls)control.Enabled=true;
-                Mode(lasso);
+                if(painting.marks.Count>0)PickMode();else Mode(lasso);
+                loading=false;
             }
         }
     }

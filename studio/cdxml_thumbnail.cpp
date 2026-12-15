@@ -9,6 +9,7 @@
 #include <cmath>
 #include <sstream>
 #include <vector>
+#include <map>
 #include "third_party/tinyxml2/tinyxml2.h"
 using namespace Gdiplus;
 using tinyxml2::XMLElement;
@@ -43,13 +44,89 @@ static bool raster(const char* hex,Graphics& g,const RectF& bounds){
         }i+=size;
     }return false;
 }
+// Render ordinary CDXML directly. Never execute embedded content or resolve
+// external resources. Fit the first non-empty page to the thumbnail.
+static HRESULT structurePreview(XMLElement* page,UINT cx,HBITMAP* result){
+    struct Node {float x,y;std::wstring label;};
+    struct Bond {int a,b,order;std::string display;};
+    std::map<int,Node> nodes;std::vector<Bond> bonds;
+    std::vector<XMLElement*> pending;
+    if(page)pending.push_back(page);
+    int remaining=100000;
+    float l=1e8f,t=l,r=-l,b=r;
+    const wchar_t* symbols[]= {L"",L"H",L"He",L"Li",L"Be",L"B",L"",L"N",L"O",L"F",L"Ne",L"Na",L"Mg",L"Al",L"Si",L"P",L"S",L"Cl",L"Ar",L"K",L"Ca",L"Sc",L"Ti",L"V",L"Cr",L"Mn",L"Fe",L"Co",L"Ni",L"Cu",L"Zn",L"Ga",L"Ge",L"As",L"Se",L"Br",L"Kr",L"Rb",L"Sr",L"Y",L"Zr",L"Nb",L"Mo",L"Tc",L"Ru",L"Rh",L"Pd",L"Ag",L"Cd",L"In",L"Sn",L"Sb",L"Te",L"I",L"Xe",L"Cs",L"Ba",L"La",L"Ce",L"Pr",L"Nd",L"Pm",L"Sm",L"Eu",L"Gd",L"Tb",L"Dy",L"Ho",L"Er",L"Tm",L"Yb",L"Lu",L"Hf",L"Ta",L"W",L"Re",L"Os",L"Ir",L"Pt",L"Au",L"Hg",L"Tl",L"Pb",L"Bi",L"Po",L"At",L"Rn",L"Fr",L"Ra",L"Ac",L"Th",L"Pa",L"U"};
+    while(!pending.empty()){
+        auto parent=pending.back();pending.pop_back();
+        for(auto e=parent->FirstChildElement();e;e=e->NextSiblingElement()){
+            if(--remaining<0)return E_FAIL;
+            if(!strcmp(e->Name(),"fragment")||!strcmp(e->Name(),"group"))pending.push_back(e);
+            if(!strcmp(e->Name(),"b"))bonds.push_back({e->IntAttribute("B"),e->IntAttribute("E"),e->IntAttribute("Order",1),e->Attribute("Display")?e->Attribute("Display"):""});
+            if(strcmp(e->Name(),"n")||!e->Attribute("p"))continue;
+            int id=e->IntAttribute("id"),z=e->IntAttribute("Element",6);
+            float x,y;std::istringstream xy(e->Attribute("p"));xy.imbue(std::locale::classic());
+            if(!id||!(xy>>x>>y)||!(std::abs(x)<1e7&&std::abs(y)<1e7))continue;
+            std::wstring name=z>=0&&size_t(z)<sizeof(symbols)/sizeof(*symbols)?symbols[z]:L"?";
+            if(auto text=e->FirstChildElement("t")){
+                std::string utf;
+                for(auto run=text->FirstChildElement("s");run&&utf.size()<80;run=run->NextSiblingElement("s"))
+                    if(run->GetText())utf.append(run->GetText(),std::min<size_t>(80,strlen(run->GetText())));
+                wchar_t buf[96]={};if(!utf.empty()&&MultiByteToWideChar(CP_UTF8,0,utf.c_str(),-1,buf,96))name=buf;
+            }else if(z!=6){
+                int nh=e->IntAttribute("NumHydrogens");
+                if(nh>0){name+=L"H";if(nh>1)name+=std::to_wstring(nh);}
+                int q=e->IntAttribute("Charge");
+                if(q&&q>=-9&&q<=9){if(std::abs(q)>1)name+=std::to_wstring(std::abs(q));name+=q>0?L"+":L"-";}
+            }
+            nodes[id]={x,y,name};
+            l=std::min(l,x);r=std::max(r,x);t=std::min(t,y);b=std::max(b,y);
+        }
+    }
+    if(nodes.empty()||(!bonds.size()&&nodes.size()==1&&nodes.begin()->second.label.empty()))return E_FAIL;
+    float side=float(std::min(cx,1024u)),scale=.80f*side/std::max(30.f,std::max(r-l,b-t));
+    auto project=[&](const Node& n){return PointF(side*.5f+(n.x-(l+r)*.5f)*scale,side*.5f+(n.y-(t+b)*.5f)*scale);};
+    Bitmap bitmap(static_cast<int>(side),static_cast<int>(side),PixelFormat32bppRGB);
+    {
+        Graphics g(&bitmap);g.Clear(Color::White);g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.SetTextRenderingHint(TextRenderingHintAntiAliasGridFit);
+        float width=std::max(1.f,std::min(side*.014f,scale*.85f));
+        Pen pen(Color(30,39,48),width);SolidBrush dark(Color(30,39,48)),paper(Color::White);
+        for(auto& bond:bonds){
+            if(!nodes.count(bond.a)||!nodes.count(bond.b))continue;
+            PointF a=project(nodes.at(bond.a)),z=project(nodes.at(bond.b));
+            float dx=z.X-a.X,dy=z.Y-a.Y,len=std::hypot(dx,dy);if(len<.1f)continue;
+            float nx=-dy/len*width*1.55f,ny=dx/len*width*1.55f;
+            if(bond.display.find("Wedge")==0){
+                if(bond.display.find("End")!=std::string::npos)std::swap(a,z);
+                if(bond.display.find("Hash")!=std::string::npos){
+                    for(int i=1;i<=6;++i){float u=i/6.f,x=a.X+u*(z.X-a.X),y=a.Y+u*(z.Y-a.Y);g.DrawLine(&pen,x-u*nx,y-u*ny,x+u*nx,y+u*ny);}
+                }else{PointF tri[]={a,{z.X+nx,z.Y+ny},{z.X-nx,z.Y-ny}};g.FillPolygon(&dark,tri,3);}
+            }else{
+                int order=std::max(1,std::min(3,bond.order));
+                for(int i=1-order;i<order;i+=2)g.DrawLine(&pen,a.X+i*nx,a.Y+i*ny,z.X+i*nx,z.Y+i*ny);
+            }
+        }
+        Font font(L"Arial",std::max(5.f,std::min(side*.092f,scale*9.f)),FontStyleRegular,UnitPixel);
+        StringFormat fmt;fmt.SetAlignment(StringAlignmentCenter);fmt.SetLineAlignment(StringAlignmentCenter);
+        for(auto& kv:nodes)if(!kv.second.label.empty()){
+            auto p=project(kv.second);auto str=kv.second.label.c_str();RectF bounds;
+            g.MeasureString(str,-1,&font,p,&fmt,&bounds);g.FillRectangle(&paper,bounds);
+            g.DrawString(str,-1,&font,p,&fmt,&dark);
+        }
+    }
+    return bitmap.GetHBITMAP(Color::White,result)==Ok?S_OK:E_FAIL;
+}
 static HRESULT render(IStream* stream,UINT cx,HBITMAP* result){
     STATSTG st={};if(FAILED(stream->Stat(&st,STATFLAG_NONAME))||st.cbSize.QuadPart>128*1024*1024||!cx)return E_FAIL;
     std::vector<char> bytes(size_t(st.cbSize.QuadPart)+1);ULONG got=0;
     if(FAILED(stream->Read(bytes.data(),ULONG(bytes.size()-1),&got))||got+1!=bytes.size())return E_FAIL;
     tinyxml2::XMLDocument doc;if(doc.Parse(bytes.data(),got)!=tinyxml2::XML_SUCCESS)return E_FAIL;
     auto root=doc.FirstChildElement("CDXML");auto page=root?root->FirstChildElement("page"):nullptr;
-    std::vector<XMLElement*> items;if(!page||page->NextSiblingElement("page")||!collect(page->FirstChildElement(),items)||items.empty())return E_FAIL;
+    std::vector<XMLElement*> items;
+    if(!page||page->NextSiblingElement("page")||!collect(page->FirstChildElement(),items)||items.empty()){
+        for(int i=0;page&&i<8;++i,page=page->NextSiblingElement("page"))
+            if(SUCCEEDED(structurePreview(page,cx,result)))return S_OK;
+        return E_FAIL;
+    }
     double l,t,r,b;std::istringstream box(root->Attribute("BoundingBox")?root->Attribute("BoundingBox"):page->Attribute("BoundingBox")?page->Attribute("BoundingBox"):"");
     if(!(box>>l>>t>>r>>b)||!(r>l&&b>t))return E_FAIL;
     double scale=std::min(cx,2048u)/std::max(r-l,b-t);

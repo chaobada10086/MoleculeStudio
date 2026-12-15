@@ -35,7 +35,8 @@ void App::haworthProjectionMenu(){
     if(picker.entries.empty())return;
     Document styleDoc=s.doc;
     picker.loader=[styleDoc](const haworth_picker::Entry& entry)->std::shared_ptr<Session>{
-        if(entry.isScaffold)return stereo_projection::haworthScaffold(styleDoc,entry.furanose);
+        if(entry.isScaffold)return entry.projected?stereo_projection::haworthScaffold(styleDoc,entry.furanose):stereo_projection::flatSugarRing(styleDoc,entry.furanose);
+        if(entry.fischer>=0)return stereo_projection::sugar(styleDoc,entry.fischer,false);
         return readBioTemplate(entry.bioIndex);
     };
     POINT anchor={};GetCursorPos(&anchor);
@@ -55,13 +56,11 @@ void App::haworthProjectionMenu(){
     lastHaworthChoice=picked;
     const auto& entry=picker.entries[size_t(picked)];
     try{
-        auto source=entry.isScaffold
-            ?stereo_projection::haworthScaffold(s.doc,entry.furanose)
-            :readBioTemplate(entry.bioIndex);
+        auto source=picker.loader(entry);
         if(bioPlacing)cancelBioPlacement();
         s.cancel();patternPlacing=ringPlacing=radicalPlacing=reagentPlacing=false;
-        bioSource=source;bioPlacing=true;customPlacement=entry.isScaffold;
-        if(entry.isScaffold)customPlacementName=entry.fullTitle;
+        bioSource=source;bioPlacing=true;customPlacement=entry.isScaffold||entry.fischer>=0;
+        if(customPlacement)customPlacementName=entry.fullTitle;
         else bioIndex=int(entry.bioIndex);
         status=entry.fullTitle+"：点击画布放置，Esc 取消";
         SetFocus(canvas);updateCanvasCursor();invalidate();

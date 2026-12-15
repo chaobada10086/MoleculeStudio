@@ -55,7 +55,30 @@ public static class Engine {
     }
     public static Bitmap Render(Painting p){var image=Blank(p);try{foreach(var mark in p.marks)Apply(image,mark);return image;}catch{image.Dispose();throw;}}
     static bool Valid(double[] p){return p!=null&&p.Length>=2&&p.All(v=>!double.IsNaN(v)&&Math.Abs(v)<=16384);}
-    public static void Apply(Bitmap canvas,Mark mark){
+    // Copy straight-alpha pixels verbatim. A GDI+ SourceCopy round-trip can
+    // change semi-transparent edge pixels even when a brush is unchanged.
+    public static void CopyPixels(Bitmap src,Bitmap dst,Rectangle area){
+        area.Intersect(new Rectangle(0,0,src.Width,src.Height));
+        if(area.Width<=0||area.Height<=0)return;
+        var a=src.LockBits(area,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+        try{
+            var b=dst.LockBits(area,ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
+            try{
+                byte[] row=new byte[area.Width*4];
+                for(int y=0;y<area.Height;y++){
+                    Marshal.Copy(IntPtr.Add(a.Scan0,a.Stride*y),row,0,row.Length);
+                    Marshal.Copy(row,0,IntPtr.Add(b.Scan0,b.Stride*y),row.Length);
+                }
+            }finally{dst.UnlockBits(b);}
+        }finally{src.UnlockBits(a);}
+    }
+    public static Rectangle Bounds(Mark mark){
+        var pts=mark.points;
+        int pad=mark.mode=="gradient"?2:(int)Math.Ceiling(mark.brush.size*(1+mark.brush.scatter))+3;
+        return Rectangle.FromLTRB((int)Math.Floor(pts.Min(p=>p[0]))-pad,(int)Math.Floor(pts.Min(p=>p[1]))-pad,
+            (int)Math.Ceiling(pts.Max(p=>p[0]))+pad+1,(int)Math.Ceiling(pts.Max(p=>p[1]))+pad+1);
+    }
+    public static void Apply(Bitmap canvas,Mark mark,Rectangle? clip=null){
         var b=mark.brush;b.Validate();var pts=mark.points;
         if(pts==null||pts.Count==0||pts.Count>50000||!pts.All(Valid))throw new ArgumentException("无效的笔画坐标");
         Color start=ColorTranslator.FromHtml(b.color),end=ColorTranslator.FromHtml(b.end);
@@ -73,13 +96,17 @@ public static class Engine {
                 start=Color.FromArgb((int)(255*b.opacity),start);end=Color.FromArgb(start.A,end);
                 using(var grad=new LinearGradientBrush(left,right,start,end)){
                     grad.InterpolationColors=new ColorBlend(4){Colors=new[]{start,start,end,end},Positions=new[]{0f,(float)(-low/(high-low)),(float)((1-low)/(high-low)),1f}};
-                    g.SmoothingMode=SmoothingMode.AntiAlias;g.FillPath(grad,path);
+                    if(clip.HasValue)g.SetClip(clip.Value);g.SmoothingMode=SmoothingMode.AntiAlias;g.FillPath(grad,path);
                 }
             }return;
         }
         if(mark.mode!="stroke")throw new ArgumentException("未知笔画类型");
-        int pad=(int)Math.Ceiling(b.size*(1+b.scatter))+3;
-        var rect=Rectangle.Intersect(new Rectangle(0,0,canvas.Width,canvas.Height),Rectangle.FromLTRB((int)Math.Floor(pts.Min(p=>p[0]))-pad,(int)Math.Floor(pts.Min(p=>p[1]))-pad,(int)Math.Ceiling(pts.Max(p=>p[0]))+pad+1,(int)Math.Ceiling(pts.Max(p=>p[1]))+pad+1));
+        var rect=Rectangle.Intersect(new Rectangle(0,0,canvas.Width,canvas.Height),Bounds(mark));
+        // Preserve the original dab origin so clipping never changes
+        // floating point rounding in pigment accumulation.
+        var origin=rect.Location;
+        if(clip.HasValue)rect=Rectangle.Intersect(rect,clip.Value);
+        int ox=rect.X-origin.X,oy=rect.Y-origin.Y;
         if(rect.IsEmpty||rect.Width<1||rect.Height<1)return;
         int w=rect.Width,h=rect.Height;byte[] layer=new byte[w*h*4];var rng=new Random(mark.seed);
         double[] lengths=new double[pts.Count];for(int i=1;i<pts.Count;i++)lengths[i]=lengths[i-1]+Math.Sqrt(Math.Pow(pts[i][0]-pts[i-1][0],2)+Math.Pow(pts[i][1]-pts[i-1][1],2));
@@ -92,15 +119,15 @@ public static class Engine {
             double t=pts.Count==1?0:(distance-lengths[seg-1])/Math.Max(.00001,lengths[seg]-lengths[seg-1]);
             double pressure=(p.Length>2?p[2]:1)*(1-t)+(q.Length>2?q[2]:1)*t;
             double radius=Math.Max(.5,b.size*.5*(1-b.dynamics+b.dynamics*Math.Max(.02,Math.Min(1,pressure))*(.5+.5*rng.NextDouble())));
-            double cx=p[0]+(q[0]-p[0])*t-rect.X+(rng.NextDouble()*2-1)*b.scatter*b.size;
-            double cy=p[1]+(q[1]-p[1])*t-rect.Y+(rng.NextDouble()*2-1)*b.scatter*b.size;
+            double cx=p[0]+(q[0]-p[0])*t-origin.X+(rng.NextDouble()*2-1)*b.scatter*b.size;
+            double cy=p[1]+(q[1]-p[1])*t-origin.Y+(rng.NextDouble()*2-1)*b.scatter*b.size;
             double theta=b.angle*Math.PI/180+(b.angleJitter>0?(rng.NextDouble()*2-1)*Math.PI*b.angleJitter:0)+(b.follow?Math.Atan2(q[1]-p[1],q[0]-p[0]):0);
             double cs=Math.Cos(theta),sn=Math.Sin(theta),ry=Math.Max(.5,radius*b.roundness*(b.shape=="flat"?.32:1));
             double amount=b.flow*(1-b.transfer+b.transfer*rng.NextDouble()*Math.Max(0,Math.Min(1,pressure)));
             Color color=b.gradient?Mix(start,end,total==0?0:distance/total):start;
             double box=radius*1.42+1;
-            for(int y=Math.Max(0,(int)(cy-box));y<h&&y<=cy+box;y++)for(int x=Math.Max(0,(int)(cx-box));x<w&&x<=cx+box;x++){
-                double dx=x+.5-cx,dy=y+.5-cy,u=(cs*dx+sn*dy)/radius,v=(-sn*dx+cs*dy)/ry;
+            for(int y=Math.Max(0,(int)(cy-box)-oy);y<h&&y+oy<=cy+box;y++)for(int x=Math.Max(0,(int)(cx-box)-ox);x<w&&x+ox<=cx+box;x++){
+                double dx=x+ox+.5-cx,dy=y+oy+.5-cy,u=(cs*dx+sn*dy)/radius,v=(-sn*dx+cs*dy)/ry;
                 double r=b.shape=="square"?Math.Max(Math.Abs(u),Math.Abs(v)):Math.Sqrt(u*u+v*v);
                 double coverage=Math.Min(1,Math.Max(0,(1-r)*ry+.5))*Math.Min(1,Math.Max(0,(1-r)/Math.Max(.001,1-b.hardness)));
                 if(coverage<=0)continue;
@@ -193,7 +220,16 @@ public static class Engine {
         }finally{File.Delete(plan);if(File.Exists(stage))File.Delete(stage);}
     }
     // Replace just the chosen painting, preserving page contents, object IDs and presentation order.
-    public static void VectorInDocument(string path,Painting painting,XDocument template,int index){
+    public static void VectorInDocument(string path,Painting painting,XDocument template,int index,Bitmap preview=null){
+        painting.Validate();
+        // Large textured strokes expand to thousands of outline coordinates each.
+        // Keep a single display object and the original, lossless brush program.
+        if(painting.marks.Count>=2000 || painting.marks.Sum(m=>(long)m.points.Count)>=50000 ||
+           (template!=null && BrushObjects(template)[index].Name=="embeddedobject")){
+            if(preview!=null)Document(preview,path,painting,template,index);
+            else using(var rendered=Render(painting))Document(rendered,path,painting,template,index);
+            return;
+        }
         if(template==null){VectorDocument(path,painting);return;}
         var doc=new XDocument(template);var target=BrushObjects(doc)[index];
         string part=Path.GetTempFileName();
@@ -241,6 +277,12 @@ public static class Engine {
                         new XAttribute("Width",image.Width),new XAttribute("Height",image.Height),
                         new XElement("embeddedobject",new XAttribute("id",1),new XAttribute("BoundingBox",bounds))))):new XDocument(template);
                     var obj=template==null?doc.Descendants("embeddedobject").First():BrushObjects(doc)[index];
+                    if(obj.Name=="page"){
+                        var page=obj;
+                        int last=doc.Descendants().Attributes("id").Select(a=>{int key;return int.TryParse(a.Value,out key)?key:0;}).DefaultIfEmpty().Max();
+                        obj=new XElement("embeddedobject",new XAttribute("id",checked(last+1)),new XAttribute("BoundingBox",bounds));
+                        page.ReplaceNodes(obj);
+                    }
                     obj.SetAttributeValue("MoleculeStudioRaster","yes");
                     obj.SetAttributeValue("EnhancedMetafile",BitConverter.ToString(buf).Replace("-",""));
                     obj.SetAttributeValue("CompressedEnhancedMetafile",null);

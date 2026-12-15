@@ -17,7 +17,8 @@ struct Entry {
     std::string subtitle;
     std::string fullTitle;
     bool isScaffold=false;
-    bool furanose=false;
+    bool furanose=false,projected=false;
+    int fischer=-1;
     size_t bioIndex=0;
     Gdiplus::RectF cardRect;
     Gdiplus::RectF thumbRect;
@@ -35,9 +36,9 @@ inline std::vector<Entry> buildEntries(){
     {
         Entry pyranose;
         pyranose.key="scaffold:pyranose";
-        pyranose.label="六元糖环骨架";
+        pyranose.label="平面六元环";
         pyranose.subtitle="吡喃环";
-        pyranose.fullTitle="六元糖环骨架";
+        pyranose.fullTitle="平面六元环";
         pyranose.isScaffold=true;
         pyranose.furanose=false;
         items.push_back(pyranose);
@@ -45,26 +46,35 @@ inline std::vector<Entry> buildEntries(){
     {
         Entry furanose;
         furanose.key="scaffold:furanose";
-        furanose.label="五元糖环骨架";
+        furanose.label="平面五元环";
         furanose.subtitle="呋喃环";
-        furanose.fullTitle="五元糖环骨架";
+        furanose.fullTitle="平面五元环";
         furanose.isScaffold=true;
         furanose.furanose=true;
         items.push_back(furanose);
     }
-    const std::string suffix="-haworth.cdxml";
+    std::swap(items[0],items[1]);
+    for(int i=0;i<2;++i){
+        Entry e=items[i];e.projected=true;e.key+=":haworth";
+        e.fullTitle=e.label=e.furanose?"Haworth 五元环":"Haworth 六元环";items.push_back(e);
+    }
     const auto& catalog=bioComponents();
-    for(size_t i=0;i<catalog.size();++i){
-        const auto& file=catalog[i].file;
-        if(file.size()<suffix.size()||file.compare(file.size()-suffix.size(),suffix.size(),suffix)!=0)continue;
-        Entry entry;
-        entry.key="bio:"+file;
-        entry.label=compactNamedTitle(catalog[i].title);
-        entry.subtitle=catalog[i].formula;
-        entry.fullTitle=catalog[i].title;
-        entry.isScaffold=false;
-        entry.bioIndex=i;
-        items.push_back(entry);
+    for(const char* suffix:{"-flat.cdxml","-haworth.cdxml","-chair_4c1.cdxml","-chair_1c4.cdxml"}){
+        for(size_t i=0;i<catalog.size();++i){
+            const auto& item=catalog[i];
+            if(item.category!="糖类"||item.file.find(suffix)==std::string::npos||
+               (item.file.find("alpha_d_")!=0&&item.file.find("beta_d_")!=0))continue;
+            Entry e;e.key="bio:"+item.file;e.label=compactNamedTitle(item.title);
+            e.fullTitle=item.title;e.bioIndex=i;
+            e.subtitle=item.title.substr(item.title.find(" · ")+4);
+            items.push_back(e);
+        }
+    }
+    const auto& sugars=stereo_projection::sugars();
+    for(size_t i=0;i<sugars.size();++i){
+        Entry e;e.fischer=int(i);e.key="fischer:"+std::to_string(i);
+        e.label=std::string("D-")+sugars[i].title;e.subtitle="Fischer 投影";
+        e.fullTitle=e.label+" · "+e.subtitle;items.push_back(e);
     }
     return items;
 }
@@ -267,7 +277,7 @@ struct Picker {
         SolidBrush headerBg(Color(255,248,249,252));
         g.FillRectangle(&headerBg,0.f,0.f,logicalW,headerH);
         txt(g,"糖环投影",RectF(kPad,0.f,180.f,headerH),13.f,ink,true,false);
-        txt(g,"Haworth 骨架与常见单糖",RectF(logicalW-210.f,0.f,210.f-kPad,headerH),10.5f,muted,false,false);
+        txt(g,"平面 · Haworth · 椅式 · Fischer",RectF(logicalW-210.f,0.f,210.f-kPad,headerH),10.5f,muted,false,false);
         Pen divider(colors.border,1.f);
         g.DrawLine(&divider,0.f,headerH-0.5f,logicalW,headerH-0.5f);
 
@@ -280,7 +290,7 @@ struct Picker {
         if(namedSectionRect.Height>0.f){
             Pen secLine(Color(255,232,235,242),1.f);
             g.DrawLine(&secLine,kPad,namedSectionRect.Y-4.f,logicalW-kPad,namedSectionRect.Y-4.f);
-            txt(g,"常见单糖 · Haworth 投影",namedSectionRect,11.f,muted,true,false);
+            txt(g,"单糖与投影",namedSectionRect,11.f,muted,true,false);
         }
 
         for(size_t i=0;i<entries.size();++i){
@@ -318,7 +328,7 @@ struct Picker {
                 const std::string displayTitle=compactNamedTitle(U(studio_i18n::tr(W(entry.fullTitle))));
                 rawTxt(g,displayTitle,RectF(textX,card.Y+7.f,textW,22.f),11.5f,isSel?teal:ink,isSel,false);
                 if(!entry.subtitle.empty()){
-                    rawTxt(g,displayFormula(entry.subtitle),RectF(textX,card.Y+29.f,textW,18.f),10.f,muted,false,false);
+                    rawTxt(g,entry.subtitle,RectF(textX,card.Y+29.f,textW,18.f),10.f,muted,false,false);
                 }
             }
         }

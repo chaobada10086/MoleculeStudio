@@ -3,7 +3,7 @@
 void App::bioMenu(bool openFavorites){
     if(textEditor.active&&!finishText(true))return;if(bioPlacing)cancelBioPlacement();loadBioPreferences();
     RingLibraryPicker picker;picker.model=bioLibraryModel();shareTemplateSearch(picker,1,openFavorites);
-    int initial=0;std::vector<int> recent;for(size_t i=0;i<picker.model.variants.size();++i){int source=picker.model.variants[i].sourceIndex;if(source==bioIndex)initial=int(i);if(std::find(bioRecent.begin(),bioRecent.end(),source)!=bioRecent.end())recent.push_back(int(i));}
+    int initial=0;std::vector<int> recent;for(size_t i=0;i<picker.model.variants.size();++i){int source=picker.model.variants[i].sourceIndex;if(source==bioIndex&&(!bioRecent.empty()||bioIndex!=0))initial=int(i);if(std::find(bioRecent.begin(),bioRecent.end(),source)!=bioRecent.end())recent.push_back(int(i));}
     int chosen=picker.show(h,initial,recent);
     if(chosen>=0)try{const auto& v=picker.model.variants.at(size_t(chosen));bioSource=picker.model.load(chosen);s.cancel();patternPlacing=false;ringPlacing=false;radicalPlacing=false;bioPlacing=true;customPlacement=v.sugarIndex>=0;if(customPlacement){customPlacementName=picker.model.parents[v.parent].title+" · 费歇尔投影";status=customPlacementName+"：点击画布放置，Esc 取消";}else{bioIndex=v.sourceIndex;status=bioComponents()[bioIndex].title+"：点击画布放置，Esc 取消";}SetFocus(canvas);updateCanvasCursor();}catch(const std::exception& e){status=e.what();}
     invalidate();

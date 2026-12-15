@@ -1,7 +1,7 @@
 {
   "application": "MoleculeStudio",
   "revision": "2026-12-04",
-  "application_version": "1.1.11.0",
+  "application_version": "1.1.12.0",
   "plugin_version": "1.9.0",
   "count": 82,
   "functions": [
@@ -4011,7 +4011,7 @@
     },
     {
       "name": "draw_biomolecule",
-      "description": "绘制可编辑生物分子组件。六元糖 auto 默认 4C1 椅式，支持环翻转 1C4、Haworth 投影；区分 α/β 和 D 型。可画天然 L 氨基酸、短肽、碱基、核苷、ATP 与脂质。",
+      "description": "绘制可编辑生物分子组件。糖环 auto 默认平面式，支持 4C1 椅式，支持环翻转 1C4、Haworth 投影；区分 α/β 和 D 型。可画天然 L 氨基酸、短肽、碱基、核苷、ATP 与脂质。",
       "parameters": {
         "type": "object",
         "properties": {
