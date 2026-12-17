@@ -7,11 +7,18 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.12.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.12.0/MoleculeStudio-1.1.12.0-Setup-x64.exe)（约 988 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.12.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.12.0/MoleculeStudio-1.1.12.0-win64.zip)（约 987 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.13.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.13.0/MoleculeStudio-1.1.13.0-Setup-x64.exe)（约 988 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.13.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.13.0/MoleculeStudio-1.1.13.0-win64.zip)（约 987 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.12.0 更新说明](updates/v1.1.12.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.12.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.13.0 更新说明](updates/v1.1.13.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.13.0)
+
+## 1.1.13.0 更新亮点
+
+- 在 **设置 → 操作习惯** 中新增 **光标** 样式选项（默认、十字光标带方框、十字光标），采用原生硬件/DWM 合成光标，自适应高 DPI 与深浅画布，并补齐 15 种语言界面文案。
+- 支持悬停在已有化学键上按单键快捷键，在单键、双键与三键之间快速循环切换；优化设置窗口打开体验与自动保存选项读取。
+- 增强单电子（鱼钩箭头）机理推导，支持两支自由鱼钩箭头在空白处会合及自由基步骤生成。
+- 改进三维构象与核磁共振自旋耦合计算的构象嵌入策略，提升张力较大非平面多环芳烃的构象生成成功率。
 
 ## 1.1.12.0 更新亮点
 
