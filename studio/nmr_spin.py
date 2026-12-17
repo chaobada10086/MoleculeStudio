@@ -3,7 +3,95 @@ import math
 from collections import defaultdict
 import numpy as np
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdMolTransforms
+from rdkit.Chem import AllChem, rdDistGeom, rdMolTransforms
+
+
+def _embed_conformer(work, seed=737, timeout_per_stage=4):
+    ref = Chem.Mol(work)
+    Chem.AssignStereochemistry(ref, cleanIt=False, force=True)
+    expected_chiral = dict(Chem.FindMolChiralCenters(ref, includeUnassigned=False))
+    expected_bonds = {
+        b.GetIdx(): b.GetStereo()
+        for b in ref.GetBonds()
+        if b.GetBondType() == Chem.BondType.DOUBLE
+        and b.GetStereo() in (
+            Chem.BondStereo.STEREOE,
+            Chem.BondStereo.STEREOZ,
+            Chem.BondStereo.STEREOCIS,
+            Chem.BondStereo.STEREOTRANS,
+        )
+    }
+
+    def coords_valid(candidate):
+        if not candidate.GetNumConformers():
+            return False
+        conf = candidate.GetConformer()
+        for i in range(candidate.GetNumAtoms()):
+            pos = conf.GetAtomPosition(i)
+            if not (math.isfinite(pos.x) and math.isfinite(pos.y) and math.isfinite(pos.z)):
+                return False
+        return True
+
+    def preserves_stereo(candidate):
+        if not expected_chiral and not expected_bonds:
+            return True
+        check = Chem.Mol(candidate)
+        Chem.AssignStereochemistryFrom3D(check)
+        if expected_bonds:
+            Chem.rdmolops.DetectBondStereochemistry(check, -1)
+        Chem.AssignStereochemistry(check, cleanIt=False, force=True)
+        if expected_chiral:
+            got_chiral = dict(Chem.FindMolChiralCenters(check, includeUnassigned=False))
+            for idx, label in expected_chiral.items():
+                if got_chiral.get(idx) != label:
+                    return False
+        for bidx, stereo in expected_bonds.items():
+            if check.GetBondWithIdx(bidx).GetStereo() != stereo:
+                return False
+        return True
+
+    def relax(candidate, iters):
+        if AllChem.MMFFHasAllMoleculeParams(candidate):
+            AllChem.MMFFOptimizeMolecule(candidate, maxIters=iters)
+        else:
+            AllChem.UFFOptimizeMolecule(candidate, maxIters=iters)
+
+    def make_params(use_random_coords=False, use_basic_knowledge=True):
+        p = AllChem.ETKDGv3()
+        p.randomSeed = seed
+        p.enforceChirality = True
+        p.useRandomCoords = use_random_coords
+        p.useBasicKnowledge = use_basic_knowledge
+        p.timeout = timeout_per_stage
+        p.trackFailures = True
+        return p
+
+    work.RemoveAllConformers()
+    primary = make_params(use_random_coords=False, use_basic_knowledge=True)
+    if AllChem.EmbedMolecule(work, primary) >= 0:
+        relax(work, 200)
+        if coords_valid(work):
+            return
+
+    counts = primary.GetFailureCounts()
+    etk_idx = int(rdDistGeom.EmbedFailureCauses.ETK_MINIMIZATION)
+    etk_blocked = etk_idx < len(counts) and counts[etk_idx] > 0
+    fallbacks = (
+        [(False, False), (True, False), (True, True)]
+        if etk_blocked
+        else [(True, True), (False, False), (True, False)]
+    )
+    for use_rand, use_bk in fallbacks:
+        work.RemoveAllConformers()
+        params = make_params(use_random_coords=use_rand, use_basic_knowledge=use_bk)
+        if AllChem.EmbedMolecule(work, params) < 0:
+            continue
+        relax(work, 500)
+        if coords_valid(work) and preserves_stereo(work):
+            return
+
+    work.RemoveAllConformers()
+    raise ValueError('无法建立用于估算 J 的三维构象')
 
 
 def transitions(shifts, couplings, rows=None):
@@ -56,9 +144,7 @@ def spectrum(mol, solvent, mhz, flags, predictor):
         for raw in fields[3].split(','):
             parent_shifts[parent_index[int(raw)]].append((float(fields[1]),row))
     work=Chem.AddHs(tagged)
-    params=AllChem.ETKDGv3();params.randomSeed=737
-    if AllChem.EmbedMolecule(work,params)<0: raise ValueError('无法建立用于估算 J 的三维构象')
-    if AllChem.MMFFHasAllMoleculeParams(work): AllChem.MMFFOptimizeMolecule(work)
+    _embed_conformer(work, seed=737)
     conf=work.GetConformer()
     hs=[a for a in work.GetAtoms() if a.GetAtomicNum()==1 and a.GetIsotope() in (0,1) and a.GetDegree()==1]
     if not hs: raise ValueError('结构中没有可观察的氢')

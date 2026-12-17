@@ -106,6 +106,18 @@ inline const std::vector<Option>& options(){
         {Selection,8206,L"menu.inspect5",L"结构分析",L"在旁边生成枚举产物…",true},
     };return rows;
 }
+inline int lookupOption(const std::map<std::wstring,int>& opts,const wchar_t* key,int def){
+    std::wstring k=key?key:L"";
+    for(auto& c:k)c=std::towlower(c);
+    auto it=opts.find(k);
+    return it==opts.end()?def:it->second;
+}
+inline bool visible(const Option& row,const std::map<std::wstring,int>& opts){
+    bool initial=row.initiallyVisible;
+    if(row.scope==Selection&&row.command>=70&&row.command<=74)
+        initial=initial&&(lookupOption(opts,L"menu.projections",1)!=0);
+    return lookupOption(opts,row.key,initial?1:0)!=0;
+}
 inline bool visible(const Option& row){
     auto path=apppaths::dataFile(L"recovery.ini");
     bool initial=row.initiallyVisible;
@@ -146,6 +158,10 @@ inline const wchar_t* foldKey(const std::wstring& category){
         {L"薄层板",L"submenu.tlc"},{L"薄层板点样设置",L"submenu.tlcSpots"}
     };
     auto found=keys.find(category);return found==keys.end()?L"submenu.other":found->second;
+}
+inline bool folded(const std::wstring& category,const std::map<std::wstring,int>& opts){
+    const bool defaultFolded=category==L"反应"||category==L"结构分析"||category==L"导出与标识符";
+    return lookupOption(opts,foldKey(category),defaultFolded?1:0)!=0;
 }
 inline bool folded(const std::wstring& category){
     const bool defaultFolded=category==L"反应"||category==L"结构分析"||category==L"导出与标识符";

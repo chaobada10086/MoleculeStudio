@@ -848,6 +848,18 @@ inline Error generateNextStep(Document& doc,const std::vector<ElectronMove>& mov
         if(m.target==ObjectRef(ObjectKind::Atom,end))return true;
         return m.target==ObjectRef(ObjectKind::Bond,bond.id)&&bond.order!=BondOrder::Single;
     };
+    auto pairedRadicalEdge=[&](const ElectronMove& incoming,const BondRecord& bond,ObjectId end)->Edge{
+        if(incoming.electronCount!=1||incoming.source.kind!=ObjectKind::Atom||!neutralRadical(incoming.source.id))return {};
+        if(incoming.source.id==bond.beginAtom||incoming.source.id==bond.endAtom)return {};
+        if(attacks(incoming,bond,end))return edge(end,incoming.source.id);
+        if(incoming.target.kind==ObjectKind::Bond){
+            const auto* target=doc.bonds().alive(incoming.target.id);
+            if(target&&((target->beginAtom==end&&target->endAtom==incoming.source.id)||
+                        (target->endAtom==end&&target->beginAtom==incoming.source.id)))
+                return edge(target->beginAtom,target->endAtom);
+        }
+        return {};
+    };
     auto otherEnd=[](const BondRecord& bond,ObjectId id){return bond.beginAtom==id?bond.endAtom:bond.beginAtom;};
     std::vector<Change> candidates(1);
     for(const auto& m:moves){
@@ -904,11 +916,15 @@ inline Error generateNextStep(Document& doc,const std::vector<ElectronMove>& mov
                 }
                 if(acceptor!=kInvalidObjectId){
                 const auto& ds=atomRecords[donor].semantics;const auto& ts=atomRecords[acceptor].semantics;
-                // An electron delivered into an empty cation orbital is SET,
-                // not half of an invented covalent bond.
-                if(m.target.kind==ObjectKind::Atom&&ts.charge==1&&!ts.radical&&
-                   ((ds.charge==-1&&!ds.radical)||(ds.charge==0&&ds.radical==uint8_t(Radical::Doublet)))){
-                    transfer(c,donor,acceptor);c.radicals[donor]+=ds.radical?-1:1;++c.radicals[acceptor];
+                // An electron delivered into an empty cation orbital or a neutral
+                // doublet radical from a closed-shell anion is SET, not half of
+                // an invented covalent bond.
+                if(m.target.kind==ObjectKind::Atom&&
+                   ((ts.charge==1&&!ts.radical&&((ds.charge==-1&&!ds.radical)||(ds.charge==0&&ds.radical==uint8_t(Radical::Doublet))))||
+                    (ts.charge==0&&ts.radical==uint8_t(Radical::Doublet)&&ds.charge==-1&&!ds.radical))){
+                    transfer(c,donor,acceptor);
+                    c.radicals[donor]+=ds.radical?-1:1;
+                    c.radicals[acceptor]+=ts.radical?-1:1;
                 }else{++c.halfBonds[edge(donor,acceptor)];--c.radicals[donor];}
                 }
             }else{
@@ -936,24 +952,21 @@ inline Error generateNextStep(Document& doc,const std::vector<ElectronMove>& mov
                     auto t=m.target.id;
                     if(t==b->beginAtom||t==b->endAtom){
                         --c.halfBonds[e];++c.radicals[t];
-                        if(!oneHook)for(const auto& incoming:moves)if(incoming.electronCount==1&&incoming.source.kind==ObjectKind::Atom&&incoming.source.id!=b->beginAtom&&incoming.source.id!=b->endAtom&&attacks(incoming,*b,t)){
-                            Change paired=c;--paired.radicals[t];++paired.halfBonds[edge(t,incoming.source.id)];alternatives.push_back(paired);
+                        if(!oneHook){
+                            alternatives.push_back(c);
+                            for(const auto& incoming:moves){
+                                const auto receiving=pairedRadicalEdge(incoming,*b,t);
+                                if(receiving.first==receiving.second)continue;
+                                Change paired=c;--paired.radicals[t];++paired.halfBonds[receiving];
+                                alternatives.push_back(paired);
+                            }
                         }
                         if(oneHook){
                             const auto donor=otherEnd(*b,t);
                             --c.halfBonds[e];++c.radicals[donor];
                             alternatives.push_back(c);
                             for(const auto& incoming:moves){
-                                Edge receiving;
-                                if(attacks(incoming,*b,donor)&&incoming.source.id!=t&&incoming.source.id!=donor){
-                                    receiving=edge(donor,incoming.source.id);
-                                }else if(incoming.electronCount==1&&incoming.source.kind==ObjectKind::Atom&&
-                                         incoming.target.kind==ObjectKind::Bond&&neutralRadical(incoming.source.id)){
-                                    auto target=doc.bonds().alive(incoming.target.id);
-                                    if((target->beginAtom==donor&&target->endAtom==incoming.source.id)||
-                                       (target->endAtom==donor&&target->beginAtom==incoming.source.id))
-                                        receiving=edge(target->beginAtom,target->endAtom);
-                                }
+                                const auto receiving=pairedRadicalEdge(incoming,*b,donor);
                                 if(receiving.first==receiving.second)continue;
                                 Change paired=c;--paired.radicals[donor];++paired.halfBonds[receiving];
                                 alternatives.push_back(paired);
@@ -964,6 +977,13 @@ inline Error generateNextStep(Document& doc,const std::vector<ElectronMove>& mov
                         if(oneHook)for(const auto& incoming:moves)if(incoming.source==ObjectRef(ObjectKind::Atom,t)&&attacks(incoming,*b,donor)){
                             Change paired=half;--paired.halfBonds[e];++paired.radicals[otherEnd(*b,donor)];
                             alternatives.push_back(paired);break;
+                        }
+                        // Two-hook homolytic coupling shorthand: both electrons of the cleaving
+                        // bond are explicitly drawn, and the second hook points directly to an
+                        // otherwise unspent neutral doublet radical to form the new bond.
+                        if(!oneHook&&neutralRadical(t)&&!sources.count(ObjectRef(ObjectKind::Atom,t))){
+                            Change coupled=half;++coupled.halfBonds[edge(donor,t)];--coupled.radicals[t];
+                            alternatives.push_back(coupled);
                         }
                     }
                 }

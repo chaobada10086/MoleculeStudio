@@ -29,6 +29,7 @@ inline const std::array<SkinPreset,skinCount>& skinPresets(){
 }
 struct CanvasPreferences {
     bool cadMarquee=false;
+    int cursorStyle=0;
     // Preset, plain/Ctrl/Shift/Alt wheel, drag binding, reverse zoom, background.
     std::array<int,8> values={{0,0,0,0,0,0,0,0}};
     void preset(int n){
@@ -40,6 +41,8 @@ struct CanvasPreferences {
     }
     void load(const std::wstring& path){
         cadMarquee=GetPrivateProfileIntW(L"Canvas",L"CadMarquee",0,path.c_str())!=0;
+        int cursor=int(GetPrivateProfileIntW(L"Canvas",L"CursorStyle",0,path.c_str()));
+        cursorStyle=(cursor>=0&&cursor<=2)?cursor:0;
         wchar_t buf[96]={};GetPrivateProfileStringW(L"Canvas",L"Controls",L"",buf,96,path.c_str());
         std::wistringstream in(buf);auto tmp=values;int limits[]={6,3,3,3,3,4,1,2};
         for(size_t i=0;i<tmp.size();++i)if(!(in>>tmp[i])||tmp[i]<0||tmp[i]>limits[i])return;
@@ -47,7 +50,9 @@ struct CanvasPreferences {
     }
     bool save(const std::wstring& path)const{
         std::wstring v;for(int i:values)v+=std::to_wstring(i)+L" ";
+        int cursor=(cursorStyle>=0&&cursorStyle<=2)?cursorStyle:0;
         return WritePrivateProfileStringW(L"Canvas",L"CadMarquee",cadMarquee?L"1":L"0",path.c_str())&&
+               WritePrivateProfileStringW(L"Canvas",L"CursorStyle",std::to_wstring(cursor).c_str(),path.c_str())&&
                WritePrivateProfileStringW(L"Canvas",L"Controls",v.c_str(),path.c_str())!=FALSE;
     }
 };

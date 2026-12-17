@@ -410,7 +410,9 @@ struct PendingChemistry {
 #include "chem_dialog.hpp"
 #include "nmr_2d_dialog.hpp"
 #include "nmr_dialog.hpp"
+#include "engine/single_bond_cycle.hpp"
 #include "rotation_cursor.hpp"
+#include "cad_cursor.hpp"
 #include "chat_transcript.hpp"
 #include "autosave.hpp"
 #include "ai_window.hpp"
@@ -1163,8 +1165,26 @@ void cdxmlColorCheck(const std::string& dir);
     size_t last3DTool=size_t(-1);
     std::vector<ObjectRef> chemicalScope(const std::vector<ObjectRef>* linked=nullptr);
     Error finishClone(Vec2 p,uint32_t pointerModifiers=0);
-    WORD canvasCursorId(Vec2 pixel){if(perspectiveTool)return perspectiveDragging||(!s.selected.empty()&&studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel)))?32649:32512;if(pan&&!std::getenv("MOLECULE_STUDIO_PAN_LEGACY"))return 32646;if(bioPlacing||ringPlacing||phenalenePlacing||partialChargePlacement||equivalencePlacement||virtualBondTool)return 32515;if(patternPlacing)return 32515;if(radicalPlacing||s.entries[s.activeIndex].command=="chooseSymbolTool_Radical")return 32515;const auto& tool=s.entries[s.activeIndex];bool selection=tool.owner=="T05"&&tool.command.find("Eraser")==std::string::npos;if(down&&s.selectionDragActive())return 32512;if(down&&s.objectDragActive()&&!std::getenv("MOLECULE_STUDIO_MOVE_LEGACY"))return 32646;if(wrapDragging)return 32644;if(transformDragging)return transformHandle==8?32649:32646;Vec2 arrowHandlePoint;if((down&&arrowHandleFeedback(&arrowHandlePoint))||arrowHandleAt(pixel)!=kInvalidObjectId)return 32646;if(projectionCapture(pixel))return 32513;if(selection){int hit=selectionHandleAt(pixel);if(s.selected.size()==1&&s.selected.front().kind==ObjectKind::Bond&&(hit==8||studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel),s.view().deviceRadiusToDocument(3))))return 32649;if(hit>=0){if(s.dragFixedLength){auto refs=studioio::expanded(s.doc,s.selected);for(auto r:refs)if(r.kind==ObjectKind::Atom&&(hit!=8||s.nearestAtom(s.view().toDocument(pixel),8)!=kInvalidObjectId))return 32646;}return hit==8?32649:(hit==1||hit==6)?32645:(hit==3||hit==4)?32644:(hit==0||hit==7)?32642:32643;}}if(tableDragPending||((ribbonTab==4||selection)&&tableAt(s.view().toDocument(pixel))!=kInvalidObjectId))return 32646;if(selection&&selectionCursorReset)return 32512;if(pan||cloneDragging||(down&&selection&&!s.selected.empty()))return 32646;if(tool.owner=="T09")return 32513;if(selection&&!s.selected.empty()&&studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel),s.view().deviceRadiusToDocument(3)))return 32646;return 32512;}
-    bool rotationHot=false;HCURSOR canvasCursor(WORD id){if(perspectiveTool)return LoadCursorW(0,MAKEINTRESOURCEW(id));return id==32649?rotationPointer(GetDpiForWindow(canvas)):LoadCursorW(0,MAKEINTRESOURCEW(id));}
+    WORD canvasCursorId(Vec2 pixel){if(perspectiveTool)return perspectiveDragging||(!s.selected.empty()&&studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel)))?32649:32512;if(pan&&!std::getenv("MOLECULE_STUDIO_PAN_LEGACY"))return 32646;if(allenePlacing||elements.active||bioPlacing||ringPlacing||phenalenePlacing||partialChargePlacement||equivalencePlacement||virtualBondTool)return 32515;if(patternPlacing)return 32515;if(radicalPlacing||s.entries[s.activeIndex].command=="chooseSymbolTool_Radical")return 32515;const auto& tool=s.entries[s.activeIndex];bool selection=tool.owner=="T05"&&tool.command.find("Eraser")==std::string::npos;if(down&&s.selectionDragActive())return 32512;if(down&&s.objectDragActive()&&!std::getenv("MOLECULE_STUDIO_MOVE_LEGACY"))return 32646;if(wrapDragging)return 32644;if(transformDragging)return transformHandle==8?32649:32646;Vec2 arrowHandlePoint;if((down&&arrowHandleFeedback(&arrowHandlePoint))||arrowHandleAt(pixel)!=kInvalidObjectId)return 32646;if(projectionCapture(pixel))return 32513;if(selection){int hit=selectionHandleAt(pixel);if(s.selected.size()==1&&s.selected.front().kind==ObjectKind::Bond&&(hit==8||studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel),s.view().deviceRadiusToDocument(3))))return 32649;if(hit>=0){if(s.dragFixedLength){auto refs=studioio::expanded(s.doc,s.selected);for(auto r:refs)if(r.kind==ObjectKind::Atom&&(hit!=8||s.nearestAtom(s.view().toDocument(pixel),8)!=kInvalidObjectId))return 32646;}return hit==8?32649:(hit==1||hit==6)?32645:(hit==3||hit==4)?32644:(hit==0||hit==7)?32642:32643;}}if(tableDragPending||((ribbonTab==4||selection)&&tableAt(s.view().toDocument(pixel))!=kInvalidObjectId))return 32646;if(selection&&selectionCursorReset)return 32512;if(pan||cloneDragging||(down&&selection&&!s.selected.empty()))return 32646;if(tool.owner=="T09")return 32513;if(selection&&!s.selected.empty()&&studioio::inside(studioio::selectionBounds(s),s.view().toDocument(pixel),s.view().deviceRadiusToDocument(3)))return 32646;return 32512;}
+    int cadCursorMode()const{int m=studio_ui::currentSkin().canvas.cursorStyle;return (m==1||m==2)?m:0;}
+    bool cadCursorActiveForId(WORD id)const{
+        if(cadCursorMode()==0)return false;
+        if(textEditor.active||pageBrush.active||textPlacing)return false;
+        if(pan||cloneDragging||transformDragging||perspectiveDragging||
+           wrapDragging||tableDragPending||flowDrag||
+           repeatDragCaption.valid()||electronDragAtom!=kInvalidObjectId||lockedDrag)return false;
+        return id==32512||id==32515;
+    }
+    bool rotationHot=false;
+    HCURSOR canvasCursor(WORD id){
+        if(cadCursorActiveForId(id)){
+            const UINT dpi=canvas?GetDpiForWindow(canvas):96;
+            const bool darkCanvas=studio_ui::skinColors().style==studio_ui::SkinStyle::Night;
+            return cadPointer(cadCursorMode(),dpi,darkCanvas);
+        }
+        if(perspectiveTool)return LoadCursorW(0,MAKEINTRESOURCEW(id));
+        return id==32649?rotationPointer(GetDpiForWindow(canvas)):LoadCursorW(0,MAKEINTRESOURCEW(id));
+    }
     HCURSOR cursorAt(Vec2 point){return canvasCursor(canvasCursorId(point));}
     void updateCanvasCursor(bool clientMessage=false){++cursorRequests;POINT point;if(!GetCursorPos(&point))return;if(!clientMessage&&GetCapture()!=canvas&&WindowFromPoint(point)!=canvas)return;ScreenToClient(canvas,&point);const WORD id=canvasCursorId(Vec2(point.x,point.y));bool hot=!perspectiveTool&&!transformDragging&&id==32649&&selectionHandleAt(Vec2(point.x,point.y))==8;if(hot!=rotationHot){rotationHot=hot;InvalidateRect(canvas,0,FALSE);}SetCursor(canvasCursor(id));}
     ULONGLONG captureUntil=0;
@@ -1189,6 +1209,47 @@ void cdxmlColorCheck(const std::string& dir);
         spot.object=ObjectRef(ObjectKind::Atom,tip);
         spot.point=atom->position;
         holdCapture(spot,true);
+    }
+    ObjectId lastCycleBond=kInvalidObjectId;
+    Vec2 lastCyclePixel;
+    ObjectId liveCapturedBond(){
+        if(!pointerOverCanvas||down||pan||textEditor.active)return kInvalidObjectId;
+        if(s.input.holdingHotspot()){
+            const auto spot=s.input.hotspot();
+            if(spot.kind==interaction::HotspotKind::Bond&&spot.object.id==lastCycleBond&&
+               s.doc.bonds().alive(lastCycleBond)&&core::length(pointerPixel-lastCyclePixel)<1.0)
+                return lastCycleBond;
+            return kInvalidObjectId;
+        }
+        s.input.refreshHotspot(&s);
+        const auto spot=s.input.hotspot();
+        if(!spot.valid()||spot.tolerant||spot.kind!=interaction::HotspotKind::Bond)return kInvalidObjectId;
+        return s.doc.bonds().alive(spot.object.id)?spot.object.id:kInvalidObjectId;
+    }
+    bool cycleCapturedBond(ObjectId id){
+        const auto* b=s.doc.bonds().alive(id);
+        if(!b)return false;
+        if(lockedTargets({ObjectRef(ObjectKind::Bond,id)},false)){lockedMoveFeedback();return true;}
+        bonds::BondAxes axes;
+        axes.order=b->order;axes.display=b->display;axes.semantics=b->semantics;axes.stereo=b->stereo;
+        axes.side=bonds::sideOf(static_cast<const Document&>(s.doc).extensions(ObjectRef(ObjectKind::Bond,id)));
+        const auto next=studio_bond_cycle::nextAxes(axes);
+        lastCycleBond=id;lastCyclePixel=pointerPixel;
+        if(studio_bond_cycle::sameAxes(axes,next)){restoreBondCapture(id);return true;}
+        const auto serial=s.serial;
+        auto result=s.submit(bonds::setBondAxesCommand({id},next),"click bond");
+        error(result);
+        if(result.ok()){
+            restoreBondCapture(id);
+            if(s.serial!=serial&&pointerOverCanvas&&!down){
+                if(auto tool=dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get())){
+                    insertionPreviewPending=false;
+                    tool->hoverPreview(s,s.view().toDocument(pointerPixel),mods());
+                }
+            }
+            invalidate();
+        }
+        return true;
     }
     void restoreBondCapture(ObjectId id){
         const auto* bond=s.doc.bonds().alive(id);
@@ -1408,7 +1469,7 @@ void cdxmlColorCheck(const std::string& dir);
         if(activeArrow){arrowPreset=activeArrow->family==arrows::ArrowFamily::Arc&&activeArrow->presetId!=49&&activeArrow->presetId!=57?58:activeArrow->presetId;syncArrowSurfaces();}
         for(auto& gr:templateGroups)for(auto& b:gr.items)if(b.cmd=="@addCustomTemplate")b.enabled=!s.selected.empty();
         updateInfo();syncTextControls();touched();
-        std::string title="Molecule Studio 1.1.12.0  ·  "+fileName+(s.dirty?" *":"");
+        std::string title="Molecule Studio 1.1.13.0  ·  "+fileName+(s.dirty?" *":"");
         if(title!=lastTitle){lastTitle=title;studio_i18n::setWindowText(h,W(title).c_str());if(host)notifyTitleChanged();}
         std::ostringstream key;key<<s.graphicsWidth<<'|'<<s.graphicsColor<<'|'<<ribbonTab<<'|'<<generationArrowStyle<<'|'<<title<<'|'<<s.activeIndex<<'|'<<info.valid<<'|'<<info.plain<<'|'<<info.mass<<'|'<<s.selected.empty()<<'|'<<shortcutContext()<<'|'<<shortcuts.generation<<'|'<<hover;
         if(key.str()!=lastChrome){lastChrome=key.str();RECT r={0,0,width,top};InvalidateRect(h,&r,FALSE);}
@@ -2205,22 +2266,24 @@ void cdxmlColorCheck(const std::string& dir);
             if(!applied){const auto& scene=canvasScene();double t2=now();lastSceneMs=t2-t1;error(gl->draw(scene,&o.scene(),s.renderView,&stats));}
         }
         lastStats=stats;double t3=now();lastOverlayMs=t1-t0;lastDrawMs=t3-(t1+lastSceneMs);
+        HDC presentTarget=output?output:dc;
 #ifdef MOLECULE_STUDIO_DX11
-        if(dx11Renderer)dx11Renderer->present(output?output:dc);else
+        if(dx11Renderer)dx11Renderer->present(presentTarget);else
 #endif
-        if(compatibleRenderer)compatibleRenderer->present(output?output:dc);else {SwapBuffers(dc);if(output)BitBlt(output,0,0,s.renderView.widthPx,s.renderView.heightPx,dc,0,0,SRCCOPY);}
+        if(compatibleRenderer)compatibleRenderer->present(presentTarget);else {SwapBuffers(dc);if(output)BitBlt(output,0,0,s.renderView.widthPx,s.renderView.heightPx,dc,0,0,SRCCOPY);}
         // The legacy backends paint the normal document, then invert the screen copy only.
 #ifdef MOLECULE_STUDIO_DX11
         if(!dx11Renderer)
 #endif
         if(studio_ui::skinColors().style==studio_ui::SkinStyle::Night){
-            auto target=output?output:dc;
+            auto target=presentTarget;
             int w=int(s.renderView.widthPx),h=int(s.renderView.heightPx);
             PatBlt(target,0,0,w,h,DSTINVERT);
             Graphics screen(target);SolidBrush slate(Color(57,148,179,215));
             screen.FillRectangle(&slate,0,0,w,h);
         }
-        double t4=now();lastPresentMs=t4-t3;if(!marqueeBuilding||!crosshairs)canvasGuides(output?output:dc);double t5=now();lastGuidesMs=t5-t4;lastFrameMs=t5-tEnter;
+        double t4=now();lastPresentMs=t4-t3;if(!marqueeBuilding||!crosshairs)canvasGuides(presentTarget);
+        double t5=now();lastGuidesMs=t5-t4;lastFrameMs=t5-tEnter;
         if(transformDragging||placementPreview||draggingRingOrChain())lastMovePaintMs=t5;
         if(std::getenv("MOLECULE_STUDIO_PERF_TRACE")&&lastFrameMs>100)
             std::fprintf(stderr,"[frame] total=%.1f pre=%.1f ov=%.1f scene=%.1f draw=%.1f pres=%.1f guides=%.1f\n",lastFrameMs,lastPreMs,lastOverlayMs,lastSceneMs,lastDrawMs,lastPresentMs,lastGuidesMs);
@@ -3144,7 +3207,7 @@ void App::execute(const Button& b){
     if(b.cmd=="@plain"){if(textEditor.active){CHARFORMAT2W f={};f.cbSize=sizeof(f);f.dwMask=CFM_BOLD|CFM_ITALIC|CFM_UNDERLINE|CFM_SUBSCRIPT|CFM_SUPERSCRIPT;studio_i18n::sendMessage(edit,EM_SETCHARFORMAT,SCF_SELECTION,(LPARAM)&f);textEditor.resize();SetFocus(edit);}else{auto refs=s.selected;error(s.submit(Command("常规文字",kInvalidateAppearance,[refs](CommandContext& c){for(auto r:refs)if(r.kind==ObjectKind::Text){auto runs=c.document.runs(r.id);for(auto& run:runs)run.flags=0;c.document.setTextRuns(r.id,runs);}return CommandResult::success();}),"常规文字"));}invalidate();return;}
     if(b.cmd=="@otherRings"){ringMenu();return;}
     if(b.cmd=="@ringLibrary"){ringMenu();return;}
-    if(b.cmd=="@phenalene"){if(textEditor.active&&!finishText(true))return;phenalenePlacing=true;status="3a1H-菲烯：点击画布放置，Esc 取消";SetFocus(canvas);SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32515)));invalidate();return;}
+    if(b.cmd=="@phenalene"){if(textEditor.active&&!finishText(true))return;phenalenePlacing=true;status="3a1H-菲烯：点击画布放置，Esc 取消";SetFocus(canvas);updateCanvasCursor();invalidate();return;}
     if(b.cmd=="@radical"){
         std::vector<ObjectId> atoms;
         bool grouped=false;for(auto ref:s.selected)if(ref.kind==ObjectKind::Group)grouped=true;
@@ -3165,6 +3228,10 @@ void App::execute(const Button& b){
     if(convertingName)for(auto& text:s.doc.texts().records())if(text.isAlive()&&text.position==nameAnchor&&fullText(s.doc,text.id)==pendingName)s.selected={ObjectRef(ObjectKind::Text,text.id)};
     if(!b.enabled){status="该功能尚未接通："+b.label;invalidate();return;}status=b.label;
     hideToolTip();if(b.cmd.empty())return;if(b.cmd[0]!='@'){if(insertSelectedRing(b.cmd))return;
+        if(b.cmd=="chooseBondTool_Solid"){
+            const ObjectId captured=liveCapturedBond();
+            if(captured!=kInvalidObjectId){cycleCapturedBond(captured);return;}
+        }
         if(b.cmd=="chooseEdittingTool_Eraser"&&!s.selected.empty()){
             auto result=s.submit(deleteCanvasObjects(s.selected),"删除");error(result);if(result.ok())s.selected.clear();
         }
@@ -3657,13 +3724,13 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
     if(a->allenePlacing){
         if(m==WM_LBUTTONDOWN){SetFocus(h);auto at=s.view().toDocument(pixel);a->insertReactiveCenter(true,&at);return 0;}
         if(m==WM_LBUTTONUP||m==WM_LBUTTONDBLCLK)return 0;
-        if(m==WM_SETCURSOR){SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(32515)));return TRUE;}
+        if(m==WM_SETCURSOR&&LOWORD(lp)==HTCLIENT){a->updateCanvasCursor(true);return TRUE;}
         if(m==WM_KEYDOWN&&wp==VK_ESCAPE){a->allenePlacing=false;a->updateCanvasCursor();a->invalidate();return 0;}
     }
     if(a->elements.active){
         if(m==WM_LBUTTONDOWN){SetFocus(h);a->placeElement(s.view().toDocument(pixel));return 0;}
         if(m==WM_LBUTTONUP||m==WM_LBUTTONDBLCLK)return 0;
-        if(m==WM_SETCURSOR){SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(32515)));return TRUE;}
+        if(m==WM_SETCURSOR&&LOWORD(lp)==HTCLIENT){a->updateCanvasCursor(true);return TRUE;}
         if(m==WM_KEYDOWN&&wp==VK_ESCAPE){a->elements.active=0;a->elements.refresh();a->invalidate();return 0;}
         if(m==WM_KEYDOWN&&wp!=VK_SHIFT&&wp!=VK_CONTROL&&wp!=VK_MENU){a->elements.active=0;a->elements.refresh();}
     }
@@ -3765,12 +3832,12 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         if(std::getenv("MOLECULE_STUDIO_PATTERN_LEGACY")){if(a->patternDragging){a->patternEnd=s.view().toDocument(pixel);a->updatePatternPreview();}a->updateCanvasCursor();a->invalidate();return 0;}
         // Coalesce high-rate pointer input; placement changes only the canvas.
         if(a->patternDragging){a->patternEnd=s.view().toDocument(pixel);a->patternPreviewPending=true;}
-        SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32515)));
+        SetCursor(a->canvasCursor(32515));
         if(a->patternDragging||a->crosshairs)InvalidateRect(h,0,FALSE);return 0;}if(a->down&&a->fastMarquee()){
             a->invalidateMarquee(pixel);
             a->pointerPixel=pixel;
             a->error(s.gesture(PointerPhase::Move,s.view().toDocument(pixel),pointerModifiers));
-            SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32512)));
+            SetCursor(a->canvasCursor(32512));
             if(a->now()-a->lastMovePaintMs>=16.0)UpdateWindow(h);
             return 0;
         }if(a->down&&s.objectDragActive()&&!a->cloneDragging&&!std::getenv("MOLECULE_STUDIO_MOVE_LEGACY")){a->pointerPixel=pixel;a->movePreviewPoint=s.view().toDocument(pixel);a->movePreviewModifiers=pointerModifiers;a->movePreviewPending=true;SetCursor(LoadCursorW(0,MAKEINTRESOURCEW(32646)));InvalidateRect(h,0,FALSE);/* Bound paint starvation under continuous mouse input. */if(a->now()-a->lastMovePaintMs>=16.0)UpdateWindow(h);return 0;}if(a->fastGraphicTool()&&!a->wrapDragging&&!a->transformDragging&&!a->tableDragPending&&!a->cloneDragging&&!a->textPlacing){
@@ -3844,6 +3911,14 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             if(a->selectionArrowEdit){a->selectionArrowEdit=false;s.activateCommand("chooseSelectionTool_Marquee");}if(s.entries[s.activeIndex].owner=="T09"&&s.createdTextId!=kInvalidObjectId){auto created=s.createdTextId;s.createdTextId=kInvalidObjectId;a->openText(created);}}break;
     case WM_LBUTTONDBLCLK:{a->cancelTlcClick();s.cancel();a->down=false;if(GetCapture()==h)ReleaseCapture();a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);
         auto curvePoint=s.view().toDocument(pixel);
+        if(s.entries[s.activeIndex].command=="chooseBondTool_Solid"){
+            auto hit=s.pick(curvePoint);
+            if(hit.kind==ObjectKind::Bond&&s.doc.bonds().alive(hit.id)){
+                a->pointerPixel=pixel;a->pointerOverCanvas=true;
+                a->cycleCapturedBond(hit.id);
+                return 0;
+            }
+        }
         if(!s.sourcePath.empty()&&s.sourcePath.size()>=6&&_stricmp(s.sourcePath.c_str()+s.sourcePath.size()-6,".cdxml")==0){
             auto target=s.pick(curvePoint);
             for(const auto& path:s.doc.paths().records()){
@@ -5358,7 +5433,7 @@ static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,b
     a.tabChild=true;
     a.quitOnDestroy=false;
     // TabHost shows the child after its document and final layout are ready.
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.12.0",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.13.0",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
     if(!h){delete ap;return nullptr;}
     a.scale=GetDpiForWindow(h)/96.f;
     DragAcceptFiles(h,TRUE);
@@ -5861,7 +5936,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
         return code;
     }
     g_currentApp=&a;
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.12.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.13.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
     a.scale=(a.testing||shotMode||perfMode)?1.f:GetDpiForWindow(h)/96.f;{UINT dpi=GetDpiForWindow(h);olepreview::previewDpi()=dpi?dpi:96;}
     SetWindowPos(h,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);
     studio_i18n::createWindowEx(0,L"MoleculeStudioCanvas",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,100,100,h,0,inst,&a);

@@ -43,8 +43,15 @@ struct Palette {
 };
 
 inline bool isHighContrast() {
-    HIGHCONTRASTW hc = { sizeof(hc) };
-    return SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+    static ULONGLONG lastCheck = 0;
+    static bool cached = false;
+    const ULONGLONG now = GetTickCount64();
+    if (!lastCheck || now - lastCheck >= 1000) {
+        HIGHCONTRASTW hc = { sizeof(hc) };
+        cached = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(hc), &hc, 0) && (hc.dwFlags & HCF_HIGHCONTRASTON);
+        lastCheck = now;
+    }
+    return cached;
 }
 
 inline Palette currentPalette() {
@@ -877,6 +884,11 @@ struct DrawingStylePreview {
         return xml.str();
     }
 
+    bool hasRenderable(const DrawingSettings& d) const {
+        if (!d.valid() || !session || !renderer) return false;
+        return makeSignature(d) == signature;
+    }
+
     void update(const DrawingSettings& d) {
         if (!d.valid()) return;
         auto sig = makeSignature(d);
@@ -884,27 +896,28 @@ struct DrawingStylePreview {
         signature = sig;
         error.clear();
         try {
-            std::unique_ptr<Session> next(new Session());
-            auto err = persistence::readCdxml(buildFixtureCdxml(d), next->doc);
+            if (!session) session.reset(new Session());
+            r62::core::Document nextDoc;
+            auto err = persistence::readCdxml(buildFixtureCdxml(d), nextDoc);
             if (!err.ok()) {
                 error = err.message;
-                session.reset();
+                signature.clear();
                 return;
             }
-            d.apply(next->doc);
-            next->refresh();
-            session = std::move(next);
+            session->doc = std::move(nextDoc);
+            d.apply(session->doc);
+            session->refresh();
             if (!renderer) {
                 renderer.reset(new compatible::Renderer());
                 renderer->initialize(nullptr);
             }
         } catch (const std::exception& e) {
             error = e.what();
-            session.reset();
+            signature.clear();
         }
     }
 
-    void draw(HDC dc, RECT rect, float dpi, const DrawingSettings& d, const Palette& p) {
+    void draw(HDC dc, RECT rect, float dpi, const DrawingSettings& d, const Palette& p, bool deferUpdate = false) {
         int w = rect.right - rect.left;
         int h = rect.bottom - rect.top;
         if (w <= 20 || h <= 20) return;
@@ -935,8 +948,8 @@ struct DrawingStylePreview {
         int vw = w - padPx * 2;
         int vh = h - headerPx - footerPx - int(std::lround(4 * dpi));
         if (vw > 16 && vh > 16) {
-            update(d);
-            if (session && renderer) {
+            if (!deferUpdate) update(d);
+            if (session && renderer && makeSignature(d) == signature) {
                 auto bounds = session->scene.bounds();
                 if (!bounds.empty()) {
                     auto view = session->renderView;
@@ -956,6 +969,15 @@ struct DrawingStylePreview {
                         RestoreDC(dc, saved);
                     }
                 }
+            } else if (deferUpdate) {
+                Gdiplus::Graphics g(dc);
+                g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+                g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
+                g.ScaleTransform(dpi, dpi);
+                studio_ui::label(g, L"正在加载样式预览…",
+                                 Gdiplus::RectF((rect.left + padPx) / dpi, (rect.top + headerPx) / dpi,
+                                                vw / dpi, vh / dpi),
+                                 11.5f, p.muted, false, true);
             }
         }
 

@@ -116,12 +116,34 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor,bool repeated){
                 if(hasAtom){swallowHotkeyChar=true;editorHotkey(chargeKey->arg);invalidate();return true;}
             }
         }
+        auto isSingleBondShortcut=[](const ShortcutRow* row){
+            if(!row)return false;
+            if(row->command=="chooseBondTool_Solid")return true;
+            if(row->command=="@defaultHotkey"&&row->arg>=0&&size_t(row->arg)<sizeof(keymap::hotkeys)/sizeof(keymap::hotkeys[0])){
+                const auto& binding=keymap::hotkeys[row->arg];
+                return std::string(binding.command)=="TOOLMODE"&&std::string(binding.value)=="SOLIDBOND";
+            }
+            return false;
+        };
         if(r&&r->command=="@delete"&&s.selected.empty())r=nullptr;
+        if(r&&isSingleBondShortcut(r)){
+            const ObjectId captured=liveCapturedBond();
+            if(captured!=kInvalidObjectId){
+                if(key>=32&&key<127&&(mask&(kModControl|kModAlt))==0)swallowHotkeyChar=true;
+                if(!repeated)cycleCapturedBond(captured);
+                return true;
+            }
+        }
         if(!r){s.input.refreshHotspot(&s);auto context=shortcutSpot().context();int scope=context==interaction::HotspotContext::Atom?2:context==interaction::HotspotContext::Bond?3:1;r=shortcuts.match(key,mask,scope);if(!r)r=shortcuts.match(key,mask,1);
-            if(r&&scope!=1&&r->id.compare(0,7,"canvas.")==0)r=nullptr;
+            const ObjectId capturedBond=(scope==3&&isSingleBondShortcut(r))?liveCapturedBond():kInvalidObjectId;
+            if(r&&scope!=1&&r->id.compare(0,7,"canvas.")==0&&capturedBond==kInvalidObjectId)r=nullptr;
             // TranslateMessage also posts WM_CHAR for a handled letter key;
             // do not reopen a projection label editor with that character.
             if(r&&key>=32&&key<127&&(mask&(kModControl|kModAlt))==0)swallowHotkeyChar=true;
+            if(capturedBond!=kInvalidObjectId){
+                if(!repeated)cycleCapturedBond(capturedBond);
+                return true;
+            }
             if(r&&r->command=="@cycleHydrogen"){swallowHotkeyChar=true;const auto target=shortcutSpot().object;editAtCapture(target,[&]{if(!cycleAtomHydrogens(target.id))editorHotkey(r->arg);});invalidate();return true;}
             if(r&&r->command=="@defaultHotkey"){
                 const auto& binding=keymap::hotkeys[r->arg];
@@ -152,7 +174,8 @@ bool App::shortcut(UINT key,uint32_t mask,bool editor,bool repeated){
 void App::settingsMenu(){showSettings(0);}
 void App::showSettings(int category){
     ai.context=[this](){return aiContext();};ai.apply=[this](const std::string& bytes){return applyAI(bytes);};ai.capture=[this](const std::wstring& path){screenshot(U(path),false,false);return true;};
-    ai.openSettings=[this](){showSettings(1);};ai.dockChanged=[this](){if(IsWindow(h)&&canvas){layout();invalidate();}};ai.show(h,"",false,false);
+    ai.openSettings=[this](){showSettings(1);};ai.dockChanged=[this](){if(IsWindow(h)&&canvas){layout();invalidate();}};
+    settingsWindow.ensureAi=[this](){if(!IsWindow(ai.hwnd))ai.show(h,"",false,false);};
     settingsWindow.drawing=&drawingSettings;settingsWindow.ai=&ai;settingsWindow.getPage=[this](){return studioio::Page::get(s.doc);};settingsWindow.getDocument=[this](){return s.doc.id();};
     settingsWindow.applyDrawing=[this](const DrawingSettings& settings,bool apply){
         textEditor.nextFamily=U(settings.captionFontName);textEditor.nextSize=settings.captionFontSize;

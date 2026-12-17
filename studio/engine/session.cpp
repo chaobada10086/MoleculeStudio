@@ -2,6 +2,7 @@
 #include "engine/projection_export.hpp"
 #include "projection_molecule.hpp"
 #include "session.hpp"
+#include "engine/single_bond_cycle.hpp"
 #include "engine/projection_interop.hpp"
 #include "interop.hpp"
 #include "charge_table.hpp"
@@ -1066,6 +1067,30 @@ static bool crossesMarquee(const render::Primitive& p,const Box& region){
     return touches(path,closed)||filled;
 }
 
+static bool arrowGeometryCrossesMarquee(const arrows::ArrowGeometry& g,const Box& region){
+    if(!g.valid)return false;
+    const double strokeW=g.strokeWidth>0.?g.strokeWidth:0.6;
+    const double half=strokeW*.5;
+    const Box strokeClip(region.min-Vec2(half,half),region.max+Vec2(half,half));
+    for(const auto& shaft:g.shafts){
+        for(size_t i=1;i<shaft.size();++i)
+            if(render::geom::segmentIntersectsBox(shaft[i-1],shaft[i],strokeClip))return true;
+    }
+    for(const auto& head:g.heads){
+        if(head.outline.size()>=3){
+            const bool filled=head.filled&&!g.hollow;
+            const Box& headClip=filled?region:strokeClip;
+            for(size_t i=1;i<head.outline.size();++i)
+                if(render::geom::segmentIntersectsBox(head.outline[i-1],head.outline[i],headClip))return true;
+            if(render::geom::segmentIntersectsBox(head.outline.back(),head.outline.front(),headClip))return true;
+            if(filled&&selection::polygonContainsPoint(head.outline,region.min))return true;
+        }
+        for(size_t k=0;k+1<head.strokes.size();k+=2)
+            if(render::geom::segmentIntersectsBox(head.strokes[k],head.strokes[k+1],strokeClip))return true;
+    }
+    return false;
+}
+
 // Each connected molecule and each explicit group behaves as one CAD object.
 // Build connectivity only on release, never in the pointer-move preview.
 static std::vector<ObjectRef> cadSelection(const Session& s,const Box& region,bool crossing){
@@ -1089,9 +1114,41 @@ static std::vector<ObjectRef> cadSelection(const Session& s,const Box& region,bo
            (!region.contains(item.bounds.min)||!region.contains(item.bounds.max)))
             decisive.insert(item.source);
     }
+    std::vector<ObjectRef> candidates=s.objectsInBox(region);
+    if(crossing){
+        const auto& docRef=static_cast<const Document&>(s.doc);
+        auto checkPush=[&](ObjectRef ref){
+            if(decisive.count(ref))return;
+            if(!docRef.extensions(ref).find("so.push.params.1"))return;
+            symbols::PushParams push;bool ok=false;
+            if(!symbols::readPush(s.doc,ref.id,&push,&ok).ok()||!ok)return;
+            arrows::ArrowGeometry g;
+            if(arrows::buildArrowGeometry(symbols::pushToArrowParams(push,s.doc.defaultLineWidth()),s.doc.defaultLineWidth(),arrows::Tessellation(),&g).ok()&&
+               arrowGeometryCrossesMarquee(g,region)){
+                decisive.insert(ref);candidates.push_back(ref);
+            }
+        };
+        for(const auto& arrow:s.doc.arrows().records())if(arrow.isAlive()){
+            ObjectRef ref(ObjectKind::Arrow,arrow.id);
+            if(decisive.count(ref))continue;
+            const auto& ex=docRef.extensions(ref);
+            if(ex.find("so.push.params.1")){checkPush(ref);continue;}
+            if(ex.find("gfx.shape.params.1"))continue;
+            arrows::ArrowParams params;bool ok=false;
+            if(!arrows::readArrow(s.doc,arrow.id,&params,&ok).ok()||!ok)continue;
+            if(!arrows::isMechanismArrow(params)||params.virtualBond)continue;
+            arrows::ArrowGeometry g;
+            if(arrows::buildArrowGeometry(params,s.doc.defaultLineWidth(),arrows::Tessellation(),&g).ok()&&
+               arrowGeometryCrossesMarquee(g,region)){
+                decisive.insert(ref);candidates.push_back(ref);
+            }
+        }
+        for(const auto& sym:s.doc.symbols().records())if(sym.isAlive())
+            checkPush(ObjectRef(ObjectKind::Symbol,sym.id));
+    }
     std::set<ObjectRef> visited;
     std::vector<ObjectRef> chosen;
-    for(auto ref:s.objectsInBox(region)){
+    for(auto ref:candidates){
         if(!visited.insert(ref).second)continue;
         std::vector<ObjectRef> component{ref};
         bool hit=false;
@@ -1285,7 +1342,9 @@ Error Session::gesture(PointerPhase phase,Vec2 p,uint32_t mods,ObjectId* created
             if(editedBond)*editedBond=clickBond;
             if(e.command=="chooseBondTool_Solid"){
                 const auto& b=*doc.bonds().alive(clickBond);bonds::BondAxes axes;axes.order=b.order;axes.display=b.display;axes.semantics=b.semantics;axes.stereo=b.stereo;axes.side=bonds::sideOf(static_cast<const Document&>(doc).extensions(ObjectRef(ObjectKind::Bond,b.id)));
-                return submit(bonds::setBondAxesCommand({clickBond},bonds::nextClickAxes(axes)),"click bond");
+                const auto next=studio_bond_cycle::nextAxes(axes);
+                if(studio_bond_cycle::sameAxes(axes,next))return Error();
+                return submit(bonds::setBondAxesCommand({clickBond},next),"click bond");
             }
             return submit(bonds::applyBondPresetCommand({clickBond},e.command),"apply bond preset");
         }

@@ -132,19 +132,70 @@ inline Error prepare(const Document& sourceInput,const std::vector<ObjectRef>& s
     studio_mechanism::correctRingMigrationTarget(sourceInput,arrowsIn);
     Document normalized=sourceInput;studio_mechanism::resolveHaloformCenter(normalized,arrowsIn);studio_carbon_hydrides::normalize(normalized,arrowsIn);const Document& source=normalized;
     moves.clear();made.clear();std::vector<ObjectRef> refs=selected;
+    std::vector<ObjectRef> froms(arrowsIn.size()),tos(arrowsIn.size());
+    std::vector<bool> isHook(arrowsIn.size(),false),sharedTargets(arrowsIn.size(),false);
+    for(size_t i=0;i<arrowsIn.size();++i){
+        froms[i]=contact(source,arrowsIn[i],false);
+        tos[i]=contact(source,arrowsIn[i],true);
+        isHook[i]=arrowsIn[i].head.sides==arrows::HeadSides::Left||arrowsIn[i].head.sides==arrows::HeadSides::Right;
+    }
+    auto isDoubletAtom=[&](ObjectRef ref){
+        const auto* a=ref.kind==ObjectKind::Atom?source.atoms().alive(ref.id):nullptr;
+        return a&&a->semantics.radical==uint8_t(Radical::Doublet)&&!a->semantics.charge;
+    };
+    std::vector<std::vector<size_t>> hookPartners(arrowsIn.size());
+    for(size_t i=0;i<arrowsIn.size();++i){
+        if(!isHook[i]||arrowsIn[i].electronTarget.valid()||!froms[i].valid())continue;
+        for(size_t j=i+1;j<arrowsIn.size();++j){
+            if(!isHook[j]||arrowsIn[j].electronTarget.valid()||!froms[j].valid()||froms[i]==froms[j])continue;
+            const bool aBond=froms[i].kind==ObjectKind::Bond,bBond=froms[j].kind==ObjectKind::Bond;
+            if(!((isDoubletAtom(froms[i])&&(isDoubletAtom(froms[j])||bBond))||
+                 (isDoubletAtom(froms[j])&&aBond)||(aBond&&bBond)))continue;
+            const auto mid=(arrowsIn[i].end+arrowsIn[j].end)*.5;
+            const double unit=mechanism::infer_detail::localUnit(source,mid);
+            if(length(arrowsIn[i].end-arrowsIn[j].end)>std::max(4.,unit*.55))continue;
+            hookPartners[i].push_back(j);hookPartners[j].push_back(i);
+        }
+    }
+    for(size_t i=0;i<arrowsIn.size();++i){
+        if(hookPartners[i].size()!=1||hookPartners[hookPartners[i].front()].size()!=1)continue;
+        const size_t j=hookPartners[i].front();
+        const auto other=froms[j];
+        if(other.kind==ObjectKind::Bond){
+            const auto& b=*source.bonds().alive(other.id);
+            ObjectId taken=kInvalidObjectId;bool conflict=false;
+            auto markTaken=[&](ObjectId id){if(taken!=kInvalidObjectId&&taken!=id)conflict=true;taken=id;};
+            for(size_t k=0;k<arrowsIn.size();++k){
+                if(k==i||k==j||!isHook[k]||froms[k]!=other||!tos[k].valid())continue;
+                if(tos[k].kind==ObjectKind::Atom&&(tos[k].id==b.beginAtom||tos[k].id==b.endAtom))markTaken(tos[k].id);
+                else if(tos[k].kind==ObjectKind::Bond){
+                    const auto* tb=source.bonds().alive(tos[k].id);
+                    if(tb)for(auto id:{b.beginAtom,b.endAtom})if(id==tb->beginAtom||id==tb->endAtom)markTaken(id);
+                }
+            }
+            ObjectId endId=kInvalidObjectId;
+            if(taken!=kInvalidObjectId&&!conflict)endId=taken==b.beginAtom?b.endAtom:b.beginAtom;
+            else{
+                const auto mid=(arrowsIn[i].end+arrowsIn[j].end)*.5;
+                endId=length(source.atoms().alive(b.beginAtom)->position-mid)<=length(source.atoms().alive(b.endAtom)->position-mid)?b.beginAtom:b.endAtom;
+            }
+            if(froms[i].kind!=ObjectKind::Atom||endId!=froms[i].id){tos[i]=ObjectRef(ObjectKind::Atom,endId);sharedTargets[i]=true;}
+        }else{tos[i]=other;sharedTargets[i]=true;}
+    }
     std::set<std::pair<ObjectRef,ObjectRef>> used;
     std::map<ObjectRef,int> electronsFrom;
-    for(const auto& arrow:arrowsIn){
-        const auto from=contact(source,arrow,false),to=contact(source,arrow,true);
+    for(size_t i=0;i<arrowsIn.size();++i){
+        const auto& arrow=arrowsIn[i];
+        const auto from=froms[i],to=tos[i];
         if(!from.valid()||!to.valid())return fail("箭头端点附近没有可关联的原子或化学键，请把端点靠近要编辑的位置。");
-        const bool single=arrow.head.sides==arrows::HeadSides::Left||arrow.head.sides==arrows::HeadSides::Right;
+        const bool single=isHook[i];
         if(!used.insert({from,to}).second)return fail("有重复的机理箭头，请只保留一次电子转移。");
         const int electrons=single?1:2;
         electronsFrom[from]+=electrons;
-        const mechanism::ElectronMove next(from,to,electrons);
+        const mechanism::ElectronMove next(from,to,electrons,sharedTargets[i]);
         bool split=electronsFrom[from]==4 && std::any_of(moves.begin(),moves.end(),[&](const mechanism::ElectronMove& old){return separatesDoubleBond(source,old,next);});
         if(electronsFrom[from]>2&&!split)return fail("同一电子来源超过两个电子，请检查重复的箭头。");
-        moves.emplace_back(from,to,electrons);
+        moves.push_back(next);
         for(auto id:participants(source,arrow))refs.emplace_back(ObjectKind::Atom,id);
     }
     auto error=studio_mechanism_products::cloneStage(source,refs,doc,made);if(!error.ok())return error;
@@ -174,7 +225,32 @@ inline Error prepare(const Document& sourceInput,const std::vector<ObjectRef>& s
                 const auto& b=*source.bonds().alive(move.source.id);auto broken=edge(b.beginAtom,b.endAtom);
                 if(move.target.kind==ObjectKind::Bond){const auto& t=*source.bonds().alive(move.target.id);ObjectId shared=kInvalidObjectId;for(auto id:{b.beginAtom,b.endAtom})if(id==t.beginAtom||id==t.endAtom)shared=id;if(shared==kInvalidObjectId)return fail("鱼钩的键到键转移需要共享原子。");
                     --halfBonds[broken];++halfBonds[edge(t.beginAtom,t.endAtom)];if(singleUses[move.source]==1){--halfBonds[broken];radicalDelta(b.beginAtom==shared?b.endAtom:b.beginAtom,1);}
-                }else{auto target=move.target.id;if(target!=b.beginAtom&&target!=b.endAtom)return fail("请把断键鱼钩指向该键的端点，或明确完整的成键电子来源。");--halfBonds[broken];radicalDelta(target,1);if(singleUses[move.source]==1){--halfBonds[broken];radicalDelta(b.beginAtom==target?b.endAtom:b.beginAtom,1);}}
+                }else{
+                    auto target=move.target.id;
+                    if(target==b.beginAtom||target==b.endAtom){
+                        --halfBonds[broken];radicalDelta(target,1);
+                        if(singleUses[move.source]==1){--halfBonds[broken];radicalDelta(b.beginAtom==target?b.endAtom:b.beginAtom,1);}
+                    }else{
+                        ObjectId taken=kInvalidObjectId;bool conflict=false;
+                        auto markTaken=[&](ObjectId id){if(taken!=kInvalidObjectId&&taken!=id)conflict=true;taken=id;};
+                        for(size_t k=0;k<moves.size();++k){
+                            if(k==index||moves[k].electronCount!=1||moves[k].source!=move.source)continue;
+                            if(moves[k].target.kind==ObjectKind::Atom&&(moves[k].target.id==b.beginAtom||moves[k].target.id==b.endAtom))markTaken(moves[k].target.id);
+                            else if(moves[k].target.kind==ObjectKind::Bond){
+                                const auto* tb=source.bonds().alive(moves[k].target.id);
+                                if(tb)for(auto id:{b.beginAtom,b.endAtom})if(id==tb->beginAtom||id==tb->endAtom)markTaken(id);
+                            }
+                        }
+                        if(taken==kInvalidObjectId||conflict)return fail("请把断键鱼钩指向该键的端点，或明确完整的成键电子来源。");
+                        const auto donor=b.beginAtom==taken?b.endAtom:b.beginAtom;
+                        const auto targetRef=ObjectRef(ObjectKind::Atom,target);
+                        if(move.sharedTarget||singleUses[targetRef]==1){
+                            --halfBonds[broken];++halfBonds[edge(donor,target)];
+                        }else if(singleUses[move.source]==2&&isDoubletAtom(targetRef)&&!singleUses[targetRef]){
+                            --halfBonds[broken];halfBonds[edge(donor,target)]+=2;radicalDelta(target,-1);
+                        }else return fail("请把断键鱼钩指向该键的端点，或明确完整的成键电子来源。");
+                    }
+                }
             }
             continue;
         }
@@ -268,7 +344,7 @@ inline Error prepare(const Document& sourceInput,const std::vector<ObjectRef>& s
             }
         }
     }
-    for(const auto& item:halfBonds){if(item.second%2)return fail("鱼钩成键的单电子尚未配对，请补齐对应的电子来源。");changes[item.first]+=item.second/2;}
+    for(const auto& item:halfBonds){if(item.second%2)return fail("鱼钩成键的单电子尚未配对，请补齐对应的电子来源。");changes[item.first]+=item.second/2;if(item.second>0&&source.bondBetween(item.first.first,item.first.second)==kInvalidObjectId)additions.push_back(item.first);}
     for(const auto& item:radicals)if(item.second<0||item.second>1)return fail("鱼钩电子来源或自由基计数不完整，请检查箭头起点及重叠的重复箭头。");
     bool changed=!radicals.empty();
     for(const auto& bond:changes)changed|=bond.second!=0;

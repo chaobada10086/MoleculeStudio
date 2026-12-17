@@ -876,6 +876,105 @@ def nmr_sample(source, mime):
     raise ValueError('请仅选中一个完整分子后重试；当前选区包含多个组分')
 
 
+def embed_3d_conformer(mol, seed, num_threads=2, opt_iters=200, timeout_per_stage=4, error_message='无法为该分子生成有效的三维构象'):
+    """Embed and force-field relax a 3D conformer while preserving chemistry and stereochemistry.
+
+    Standard ETKDGv3 enforces strict flat-sp2 BasicKnowledge improper-torsion gates that
+    reject strained non-planar polycyclic aromatics (e.g. helicenes). When standard ETKDGv3
+    cannot embed, fall back through random coordinates and relaxed BasicKnowledge while
+    keeping enforceChirality=True, full MMFF/UFF relaxation, and stereo verification.
+    """
+    from rdkit.Chem import AllChem, rdDistGeom
+
+    ref = Chem.Mol(mol)
+    Chem.AssignStereochemistry(ref, cleanIt=False, force=True)
+    expected_chiral = dict(Chem.FindMolChiralCenters(ref, includeUnassigned=False))
+    expected_bonds = {
+        b.GetIdx(): b.GetStereo()
+        for b in ref.GetBonds()
+        if b.GetBondType() == Chem.BondType.DOUBLE
+        and b.GetStereo() in (
+            Chem.BondStereo.STEREOE,
+            Chem.BondStereo.STEREOZ,
+            Chem.BondStereo.STEREOCIS,
+            Chem.BondStereo.STEREOTRANS,
+        )
+    }
+
+    def coords_valid(candidate):
+        if not candidate.GetNumConformers():
+            return False
+        conf = candidate.GetConformer()
+        for i in range(candidate.GetNumAtoms()):
+            pos = conf.GetAtomPosition(i)
+            if not (math.isfinite(pos.x) and math.isfinite(pos.y) and math.isfinite(pos.z)):
+                return False
+        return True
+
+    def preserves_stereo(candidate):
+        if not expected_chiral and not expected_bonds:
+            return True
+        check = Chem.Mol(candidate)
+        Chem.AssignStereochemistryFrom3D(check)
+        if expected_bonds:
+            Chem.rdmolops.DetectBondStereochemistry(check, -1)
+        Chem.AssignStereochemistry(check, cleanIt=False, force=True)
+        if expected_chiral:
+            got_chiral = dict(Chem.FindMolChiralCenters(check, includeUnassigned=False))
+            for idx, label in expected_chiral.items():
+                if got_chiral.get(idx) != label:
+                    return False
+        for bidx, stereo in expected_bonds.items():
+            if check.GetBondWithIdx(bidx).GetStereo() != stereo:
+                return False
+        return True
+
+    def relax(candidate, iters):
+        if AllChem.MMFFHasAllMoleculeParams(candidate):
+            AllChem.MMFFOptimizeMolecule(candidate, maxIters=iters)
+        else:
+            AllChem.UFFOptimizeMolecule(candidate, maxIters=iters)
+
+    def make_params(use_random_coords=False, use_basic_knowledge=True):
+        p = AllChem.ETKDGv3()
+        p.randomSeed = seed
+        p.numThreads = num_threads
+        p.enforceChirality = True
+        p.useRandomCoords = use_random_coords
+        p.useBasicKnowledge = use_basic_knowledge
+        p.timeout = timeout_per_stage
+        p.trackFailures = True
+        return p
+
+    mol.RemoveAllConformers()
+    primary = make_params(use_random_coords=False, use_basic_knowledge=True)
+    if AllChem.EmbedMolecule(mol, primary) >= 0:
+        relax(mol, opt_iters)
+        if coords_valid(mol):
+            return
+
+    counts = primary.GetFailureCounts()
+    etk_idx = int(rdDistGeom.EmbedFailureCauses.ETK_MINIMIZATION)
+    etk_blocked = etk_idx < len(counts) and counts[etk_idx] > 0
+    fallbacks = (
+        [(False, False), (True, False), (True, True)]
+        if etk_blocked
+        else [(True, True), (False, False), (True, False)]
+    )
+    fallback_iters = max(opt_iters, 500)
+    for use_rand, use_bk in fallbacks:
+        mol.RemoveAllConformers()
+        params = make_params(use_random_coords=use_rand, use_basic_knowledge=use_bk)
+        if AllChem.EmbedMolecule(mol, params) < 0:
+            continue
+        relax(mol, fallback_iters)
+        if coords_valid(mol) and preserves_stereo(mol):
+            return
+
+    mol.RemoveAllConformers()
+    raise ValueError(error_message)
+
+
 def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
     if solvent in (None, "", "unknown"):
         solvent = "cdcl3"
@@ -913,11 +1012,7 @@ def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
     if solvent is not None and solvent not in spec.solvent_vocab:
         raise ValueError('当前模型不支持所选溶剂：'+str(solvent))
     if not spec.weights_path.exists(): raise ValueError('缺少本地模型：'+model+'，请修复核磁运行时')
-    explicit.RemoveAllConformers()
-    params = AllChem.ETKDGv3(); params.randomSeed=20261020; params.numThreads=2
-    if AllChem.EmbedMolecule(explicit, params) < 0: raise ValueError('无法为该分子生成有效的三维构象')
-    if AllChem.MMFFHasAllMoleculeParams(explicit): AllChem.MMFFOptimizeMolecule(explicit,maxIters=200)
-    else: AllChem.UFFOptimizeMolecule(explicit,maxIters=200)
+    embed_3d_conformer(explicit, seed=20261020, num_threads=2, opt_iters=200, error_message='无法为该分子生成有效的三维构象')
     result = predict_mols([explicit], nucleus=nucleus, model_name=model, device='cpu', solvent=solvent)
     if solvent is not None and result.solvent_key != solvent:
         raise ValueError('预测模型未使用所选溶剂，已拒绝返回不匹配的结果')
@@ -1269,12 +1364,7 @@ def correlation_map(mol, experiment, solvent, *, structured=False, salt=None):
     contacts = set()
     if experiment == 'NOESY':
         explicit = Chem.AddHs(mol)
-        params = AllChem.ETKDGv3()
-        params.randomSeed = 42
-        if AllChem.EmbedMolecule(explicit, params) < 0:
-            raise ValueError('无法生成 NOESY 示意图所需构象')
-        if AllChem.MMFFHasAllMoleculeParams(explicit):
-            AllChem.MMFFOptimizeMolecule(explicit)
+        embed_3d_conformer(explicit, seed=42, num_threads=2, opt_iters=200, error_message='无法生成 NOESY 示意图所需构象')
         coordinates = Chem.Get3DDistanceMatrix(explicit)
         hydrogen = [(a.GetIdx(), a.GetNeighbors()[0].GetIdx()) for a in explicit.GetAtoms() if a.GetAtomicNum()==1]
         contacts = {(a,b) for i,a in hydrogen for j,b in hydrogen if a!=b and coordinates[i,j]<3.5}

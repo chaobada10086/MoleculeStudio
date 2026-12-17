@@ -6,7 +6,7 @@ bool App::paintCaptureMove(){
     const auto& tool=s.entries[s.activeIndex];
     if(!dx11Renderer||!gl||!dc||down||pan||!pointerOverCanvas||textEditor.active||
        (tool.owner!="T05"&&tool.command.find("chooseBondTool_")!=0)||
-       crosshairs||splitter||!s.ghost.items().empty()||
+       crosshairs||cadCursorMode()!=0||splitter||!s.ghost.items().empty()||
        !inspectionMarks.empty()||electronMarkerSelected()||rotationHot||
        perspectiveTool||attachedProtonPreview||viewportZoomPending||liveSizing||
        GetUpdateRect(canvas,nullptr,FALSE))return false;

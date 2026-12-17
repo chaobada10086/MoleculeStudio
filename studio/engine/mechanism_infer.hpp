@@ -231,16 +231,21 @@ inline core::Error inferElectronMoves(const core::Document& graph,const std::vec
         return params[index].head.sides==arrows::HeadSides::Left||params[index].head.sides==arrows::HeadSides::Right;
     };
     // A free target can describe a prospective bond if exactly two hooks meet.
-    // Both sources must be known. The endpoints stay free in the drawing.
+    // Both sources must be known. The endpoints stay free in the drawing, even
+    // when the meeting point happens to lie within a spectator bond's search radius.
     std::vector<std::vector<size_t>> partners(params.size());
+    auto validMeetingPair=[&](core::ObjectRef a,core::ObjectRef b){
+        if(a==b)return false;
+        const bool aBond=a.kind==core::ObjectKind::Bond,bBond=b.kind==core::ObjectKind::Bond;
+        return (isDoublet(a)&&(isDoublet(b)||bBond))||(isDoublet(b)&&aBond)||(aBond&&bBond);
+    };
     for(size_t i=0;i<params.size();++i){
-        if(!hook(i)||!contacts[i].targets.empty()||contacts[i].sources.size()!=1)continue;
+        if(!hook(i)||params[i].electronTarget.valid()||contacts[i].sources.size()!=1)continue;
         auto a=contacts[i].sources.front().ref;
         for(size_t j=i+1;j<params.size();++j){
-            if(!hook(j)||!contacts[j].targets.empty()||contacts[j].sources.size()!=1)continue;
+            if(!hook(j)||params[j].electronTarget.valid()||contacts[j].sources.size()!=1)continue;
             auto b=contacts[j].sources.front().ref;
-            if(a==b||!(isDoublet(a)&&(isDoublet(b)||b.kind==core::ObjectKind::Bond)||
-                       isDoublet(b)&&a.kind==core::ObjectKind::Bond))continue;
+            if(!validMeetingPair(a,b))continue;
             const double unit=localUnit(doc,(params[i].end+params[j].end)*.5);
             if(core::length(params[i].end-params[j].end)>std::max(4.,unit*.55))continue;
             partners[i].push_back(j);partners[j].push_back(i);
@@ -251,22 +256,54 @@ inline core::Error inferElectronMoves(const core::Document& graph,const std::vec
     for(size_t i=0;i<params.size();++i){
         const auto& p=params[i];const auto& contact=contacts[i];
         std::vector<ElectronMove> choices;
-        if(contact.targets.empty()){
-            if(!hook(i))return fail("双电子机理箭头的终点未捕捉到原子或键。质子化时请用「插入 H⁺」创建质子，再把箭头指向 H 或正号。");
-            if(partners[i].size()!=1||partners[partners[i].front()].size()!=1)
-                return fail("空白处的鱼钩终点需与另一支鱼钩明确会合，或直接指向原子或键。");
+        const bool pairedFreeHook=hook(i)&&!p.electronTarget.valid()&&
+            partners[i].size()==1&&partners[partners[i].front()].size()==1;
+        if(pairedFreeHook){
             auto source=contact.sources.front().ref;
             auto other=contacts[partners[i].front()].sources.front().ref;
             if(other.kind==core::ObjectKind::Bond){
                 auto b=doc.bonds().alive(other.id);
-                const auto meeting=(params[i].end+params[partners[i].front()].end)*.5;
-                const double first=core::length(doc.atoms().alive(b->beginAtom)->position-meeting),last=core::length(doc.atoms().alive(b->endAtom)->position-meeting);
-                const double margin=localUnit(doc,meeting)*.12;
-                for(auto id:{b->beginAtom,b->endAtom})if(id!=source.id){
-                    if(std::abs(first-last)>margin&&id!=(first<last?b->beginAtom:b->endAtom))continue;
-                    choices.emplace_back(source,core::ObjectRef(core::ObjectKind::Atom,id),1,true);
+                core::ObjectId takenEnd=core::kInvalidObjectId;
+                bool takenConflict=false;
+                auto recordTaken=[&](core::ObjectId tid){
+                    if(takenEnd!=core::kInvalidObjectId&&takenEnd!=tid)takenConflict=true;
+                    takenEnd=tid;
+                };
+                for(size_t k=0;k<params.size();++k){
+                    if(k==i||k==partners[i].front()||!hook(k))continue;
+                    if(contacts[k].sources.size()!=1||contacts[k].sources.front().ref!=other||
+                       contacts[k].targets.size()!=1)continue;
+                    const auto tref=contacts[k].targets.front().ref;
+                    if(tref.kind==core::ObjectKind::Atom){
+                        if(tref.id==b->beginAtom||tref.id==b->endAtom)recordTaken(tref.id);
+                    }else if(tref.kind==core::ObjectKind::Bond){
+                        if(const auto* tb=doc.bonds().alive(tref.id)){
+                            core::ObjectId shared=core::kInvalidObjectId;
+                            for(auto id:{b->beginAtom,b->endAtom})
+                                if(id==tb->beginAtom||id==tb->endAtom)shared=id;
+                            if(shared!=core::kInvalidObjectId)recordTaken(shared);
+                        }
+                    }
+                }
+                if(takenEnd!=core::kInvalidObjectId&&!takenConflict){
+                    const auto id=takenEnd==b->beginAtom?b->endAtom:b->beginAtom;
+                    if(source.kind!=core::ObjectKind::Atom||id!=source.id)
+                        choices.emplace_back(source,core::ObjectRef(core::ObjectKind::Atom,id),1,true);
+                }else{
+                    const auto meeting=(params[i].end+params[partners[i].front()].end)*.5;
+                    const double first=core::length(doc.atoms().alive(b->beginAtom)->position-meeting),last=core::length(doc.atoms().alive(b->endAtom)->position-meeting);
+                    const double margin=localUnit(doc,meeting)*.12;
+                    for(auto id:{b->beginAtom,b->endAtom})if(source.kind!=core::ObjectKind::Atom||id!=source.id){
+                        if(std::abs(first-last)>margin&&id!=(first<last?b->beginAtom:b->endAtom))continue;
+                        choices.emplace_back(source,core::ObjectRef(core::ObjectKind::Atom,id),1,true);
+                    }
                 }
             }else choices.emplace_back(source,other,1,true);
+        }
+        if(contact.targets.empty()){
+            if(!hook(i))return fail("双电子机理箭头的终点未捕捉到原子或键。质子化时请用「插入 H⁺」创建质子，再把箭头指向 H 或正号。");
+            if(!pairedFreeHook)
+                return fail("空白处的鱼钩终点需与另一支鱼钩明确会合，或直接指向原子或键。");
         }else for(auto s:contact.sources)for(auto t:contact.targets)
             if(s.ref!=t.ref){
                 if(!hook(i)&&s.ref.kind==core::ObjectKind::Atom&&t.ref.kind==core::ObjectKind::Bond){
@@ -280,7 +317,12 @@ inline core::Error inferElectronMoves(const core::Document& graph,const std::vec
                         continue;
                     }
                 }
-                choices.emplace_back(s.ref,t.ref,hook(i)?1:2);
+                const ElectronMove nextMove(s.ref,t.ref,hook(i)?1:2);
+                const bool duplicate=std::any_of(choices.begin(),choices.end(),[&](const ElectronMove& existing){
+                    return existing.source==nextMove.source&&existing.target==nextMove.target&&existing.electronCount==nextMove.electronCount;
+                });
+                if(duplicate)continue;
+                choices.push_back(nextMove);
                 if(!hook(i)&&s.ref.kind==core::ObjectKind::Atom&&p.sourceVisualAnchor==3){
                     const auto& boxes=arrows::mechanismVisualBoxes(doc);
                     auto host=boxes.find(s.ref.id);

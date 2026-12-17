@@ -3,6 +3,31 @@
 namespace recovery {
 inline std::wstring folder(){return apppaths::dataFile(L"AutoSave");}
 inline int get(const wchar_t* key,int def){return GetPrivateProfileIntW(L"Options",key,def,apppaths::dataFile(L"recovery.ini").c_str());}
+inline std::map<std::wstring,int> readOptions(){
+    std::map<std::wstring,int> values;
+    auto path=apppaths::dataFile(L"recovery.ini");
+    std::vector<wchar_t> buf(8192,L'\0');
+    for(;;){
+        DWORD n=GetPrivateProfileSectionW(L"Options",buf.data(),DWORD(buf.size()),path.c_str());
+        if(n==0)return values;
+        if(n<buf.size()-2||buf.size()>=262144)break;
+        buf.resize(buf.size()*2,L'\0');
+    }
+    for(const wchar_t* p=buf.data();*p;p+=wcslen(p)+1){
+        const wchar_t* eq=wcschr(p,L'=');
+        if(!eq||eq==p)continue;
+        std::wstring k(p,eq);
+        for(auto& c:k)c=std::towlower(c);
+        values[std::move(k)]=_wtoi(eq+1);
+    }
+    return values;
+}
+inline int getFrom(const std::map<std::wstring,int>& opts,const wchar_t* key,int def){
+    std::wstring k=key?key:L"";
+    for(auto& c:k)c=std::towlower(c);
+    auto it=opts.find(k);
+    return it==opts.end()?def:it->second;
+}
 inline void put(const wchar_t* key,int value){
     if(!WritePrivateProfileStringW(L"Options",key,std::to_wstring(value).c_str(),apppaths::dataFile(L"recovery.ini").c_str()))throw std::runtime_error("无法写入设置");
 }

@@ -128,13 +128,42 @@ def run(source, deadline=None, notify_large=None):
     if refine:
         ids = [0]
     else:
-        params = AllChem.ETKDGv3()
-        params.randomSeed = 0x52CD
-        params.numThreads = 1
-        if optimize:
-            params.timeout = max(1, math.ceil(deadline - monotonic()))
+        from rdkit.Chem import rdDistGeom
         count = 6 if n <= 50 and mol.GetRingInfo().NumRings() else 1
+        def make_embed_params(use_random_coords=False, use_basic_knowledge=True, stage_cap=6):
+            p = AllChem.ETKDGv3()
+            p.randomSeed = 0x52CD
+            p.numThreads = 1
+            p.enforceChirality = True
+            p.useRandomCoords = use_random_coords
+            p.useBasicKnowledge = use_basic_knowledge
+            p.trackFailures = True
+            if optimize:
+                remaining = max(1, math.ceil(deadline - monotonic()))
+                p.timeout = min(stage_cap, remaining)
+            else:
+                p.timeout = stage_cap
+            return p
+
+        params = make_embed_params(use_random_coords=False, use_basic_knowledge=True)
         ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=params))
+        if not ids and not (optimize and monotonic() >= deadline):
+            counts = params.GetFailureCounts()
+            etk_idx = int(rdDistGeom.EmbedFailureCauses.ETK_MINIMIZATION)
+            etk_blocked = etk_idx < len(counts) and counts[etk_idx] > 0
+            fallbacks = (
+                [(False, False), (True, False), (True, True)]
+                if etk_blocked
+                else [(True, True), (False, False), (True, False)]
+            )
+            for use_rand, use_bk in fallbacks:
+                if optimize and monotonic() >= deadline:
+                    break
+                work.RemoveAllConformers()
+                fb = make_embed_params(use_random_coords=use_rand, use_basic_knowledge=use_bk)
+                ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=fb))
+                if ids:
+                    break
         if not ids:
             if optimize and monotonic() >= deadline:
                 raise ValueError("三维计算达到 30 秒时限")
