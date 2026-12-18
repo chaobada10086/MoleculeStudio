@@ -1,0 +1,2792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>MoleculeStudio · 数据库</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%;overflow:hidden;-webkit-font-smoothing:antialiased}
+:root{
+  --bg:#f6f7fb;--panel:#ffffff;--line:#e8eaf2;--txt:#0f172a;--mut:#64748b;--soft:#f1f3f9;
+  --pri:#4f46e5;--pri-s:#eef2ff;--ok:#10b981;--ok-s:#ecfdf5;--warn:#f59e0b;--warn-s:#fffbeb;
+  --sky:#0ea5e9;--sky-s:#f0f9ff;--rose:#f43f5e;--rose-s:#fff1f2;--shadow:0 8px 30px rgba(15,23,42,.08);
+}
+.dark{
+  --bg:#0b0f1a;--panel:#121826;--line:#232b3d;--txt:#e5e9f5;--mut:#8a94ab;--soft:#1a2132;
+  --pri:#818cf8;--pri-s:#1e1b4b;--ok:#34d399;--ok-s:#06281f;--warn:#fbbf24;--warn-s:#2a1f05;
+  --sky:#38bdf8;--sky-s:#072536;--rose:#fb7185;--rose-s:#2d0a12;--shadow:0 12px 36px rgba(0,0,0,.45);
+}
+body{background:var(--bg);color:var(--txt);font-family:"Inter","PingFang SC","Microsoft YaHei UI",system-ui,-apple-system,sans-serif;font-size:13px;line-height:1.45}
+button,input,select,textarea{font-family:inherit;color:inherit}
+button{cursor:pointer;background:none;border:none;padding:0}
+input,select,textarea{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13px;outline:none;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri-s)}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line);border-radius:99px}
+::-webkit-scrollbar-thumb:hover{background:var(--mut)}
+
+.app{display:flex;flex-direction:column;height:100vh;height:100dvh;background:var(--bg)}
+.topbar{height:46px;flex-shrink:0;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 14px;gap:8px;z-index:20}
+.brand{display:flex;align-items:center;gap:8px;font-size:13.5px;min-width:0;white-space:nowrap}
+.brand-logo{width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#6366f1,#06b6d4);flex-shrink:0}
+.topbar-right{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.lan-badge{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:999px;background:var(--ok-s);color:var(--ok);font-size:12px;font-weight:600;white-space:nowrap;flex-shrink:0}
+.lan-badge:hover{filter:brightness(.96)}
+.lan-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0}
+.menu-btn{display:none;width:32px;height:32px;border-radius:9px;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel);font-size:15px;flex-shrink:0}
+
+.body-wrap{display:flex;flex:1;min-height:0;position:relative;overflow:hidden}
+.sidebar{width:244px;flex-shrink:0;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:12px;gap:14px;overflow-y:auto;z-index:25;transition:transform .22s ease}
+.lib-card{background:var(--soft);border-radius:12px;padding:11px 12px}
+.section-lbl{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;padding:0 8px;margin-bottom:4px;font-weight:600}
+.lib-select{width:100%;margin-top:4px;padding:6px 8px;border-radius:9px;font-weight:600;font-size:13px;background:var(--panel);border:1px solid var(--line)}
+.sync-line{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:12px;color:var(--ok)}
+.nav-group{display:flex;flex-direction:column;gap:2px}
+.nav-i{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:10px;color:var(--mut);cursor:pointer;font-size:13px;transition:background .12s,color .12s;user-select:none}
+.nav-i:hover{background:var(--soft);color:var(--txt)}
+.nav-i.on{background:var(--pri-s);color:var(--pri);font-weight:600}
+.nav-i .cnt{margin-left:auto;font-size:11.5px;opacity:.85}
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.sidebar-foot{margin-top:auto;display:flex;flex-direction:column;gap:3px;padding-top:8px;border-top:1px solid var(--line)}
+.user-card{display:flex;align-items:center;gap:9px;padding:8px 9px;margin-top:6px;border-radius:12px;background:var(--soft);cursor:pointer;transition:filter .12s}
+.user-card:hover{filter:brightness(.97)}
+.avatar{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;background:linear-gradient(135deg,#f472b6,#8b5cf6);flex-shrink:0}
+.avatar-sm{width:20px;height:20px;font-size:9px}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;padding:16px 20px;gap:12px;overflow:hidden}
+.main-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.crumb{font-size:12px;color:var(--mut)}
+.page-title{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:2px 0 0}
+.head-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:34px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:500;border:1px solid var(--line);background:var(--panel);color:var(--txt);white-space:nowrap;transition:background .12s,filter .12s}
+.btn:hover{background:var(--soft)}
+.btn-sm{height:30px;padding:0 10px;font-size:12px;border-radius:8px}
+.btn-icon{width:32px;height:32px;padding:0}
+.btn-p{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn-p:hover{background:var(--pri);filter:brightness(1.08)}
+.btn-danger{color:var(--rose)}
+.btn-danger:hover{background:var(--rose-s)}
+
+.search-bar{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.search-input-wrap{flex:1;min-width:160px;display:flex;align-items:center;gap:7px;padding:0 4px}
+.search-input-wrap input{border:none;box-shadow:none;background:transparent;flex:1;padding:4px 2px;font-size:13.5px;min-width:0}
+.kbd{font-size:11px;color:var(--mut);padding:2px 6px;border-radius:6px;border:1px solid var(--line);font-family:ui-monospace,Consolas,monospace}
+.vdiv{width:1px;height:22px;background:var(--line)}
+.filter-controls{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.filter-sel{height:30px;padding:0 8px;border-radius:8px;font-size:12.5px;background:var(--panel);border:1px solid var(--line)}
+.mobile-filter-toggle{display:none}
+
+.chips-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:-4px;font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.pill-pri{background:var(--pri-s);color:var(--pri)}
+.pill-ok{background:var(--ok-s);color:var(--ok)}
+.pill-warn{background:var(--warn-s);color:var(--warn)}
+.pill-sky{background:var(--sky-s);color:var(--sky)}
+.pill-rose{background:var(--rose-s);color:var(--rose)}
+.pill-soft{background:var(--soft);color:var(--mut)}
+
+.canvas-banner{background:var(--pri-s);color:var(--pri);border:1px solid var(--pri);border-radius:11px;padding:7px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12.5px}
+
+.data-card{background:var(--panel);border:1px solid var(--line);border-radius:14px;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.data-toolbar{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;border-bottom:1px solid var(--line);gap:8px;flex-shrink:0}
+.tb-actions{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);overflow-x:auto;white-space:nowrap}
+.tb-actions button{font-size:12.5px;color:var(--mut);display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;flex-shrink:0}
+.tb-actions button:hover{color:var(--txt);background:var(--soft)}
+.tb-actions button.danger{color:var(--rose)}
+.seg{display:flex;padding:3px;border-radius:10px;background:var(--soft);flex-shrink:0}
+.seg button{padding:4px 11px;border-radius:7px;font-size:12px;color:var(--mut);font-weight:500;white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--txt);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+
+.table-wrap{overflow:auto;flex:1;min-height:0}
+table{width:100%;border-collapse:collapse}
+thead th{position:sticky;top:0;background:var(--soft);font-weight:600;font-size:12px;color:var(--mut);text-align:left;padding:10px 12px;white-space:nowrap;z-index:2}
+tbody td{padding:11px 12px;font-size:13px;white-space:nowrap;border-top:1px solid var(--line);max-width:240px;overflow:hidden;text-overflow:ellipsis}
+tbody tr.row{cursor:pointer;transition:background .1s}
+tbody tr.row:hover{background:var(--soft)}
+tbody tr.row.sel{background:var(--pri-s)}
+tbody tr.row.sel td:first-child{box-shadow:inset 3px 0 0 var(--pri)}
+tbody tr.row.exact{background:var(--ok-s)}
+tbody tr.row.exact td:first-child{box-shadow:inset 4px 0 0 var(--ok)}
+tbody tr.row.exact:hover{filter:brightness(.97)}
+tbody tr.row.exact.sel{background:var(--ok-s);outline:1.5px solid var(--ok);outline-offset:-1.5px}
+.chk{width:15px;height:15px;border-radius:5px;border:1.5px solid var(--line);display:inline-block;vertical-align:middle}
+tr.row.sel .chk{background:var(--pri);border-color:var(--pri)}
+.yield-bar-wrap{display:flex;align-items:center;gap:7px}
+.yield-track{width:54px;height:6px;border-radius:99px;background:var(--soft);overflow:hidden}
+.yield-fill{height:100%;background:var(--ok);border-radius:99px}
+
+/* Large Tile Card View ("一片一片的大图卡片") */
+.cards-scroll{overflow-y:auto;flex:1;min-height:0;padding:16px;background:var(--bg)}
+.cards-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(275px,1fr));grid-auto-rows:max-content;gap:16px;align-content:start}
+.item-card{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s;display:flex;flex-direction:column;min-height:252px;box-shadow:0 2px 10px rgba(15,23,42,.04)}
+.item-card:hover{border-color:var(--pri);transform:translateY(-2px);box-shadow:var(--shadow)}
+.item-card.sel{border-color:var(--pri);box-shadow:0 0 0 2px var(--pri-s)}
+.item-card.exact{border:2px solid var(--ok);background:var(--ok-s);box-shadow:0 4px 16px rgba(16,185,129,.16)}
+.item-card-exact-tag{position:absolute;top:9px;left:9px}
+.item-card-svg{height:164px;flex-shrink:0;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center;padding:10px 12px;position:relative}
+.dark .item-card-svg{background:#151c2c}
+.item-card-svg img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.item-card-badge{position:absolute;top:9px;right:9px}
+.item-card-body{padding:12px 14px;display:flex;flex-direction:column;gap:7px;flex:1}
+.item-card-title{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item-card-sub{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.load-more-wrap{grid-column:1 / -1;text-align:center;padding:14px 0 6px}
+
+.detail{width:clamp(420px,33vw,540px);flex-shrink:0;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow-y:auto;z-index:26}
+.detail-head{padding:18px 18px 12px;display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.detail-title{font-size:18px;font-weight:700;margin:2px 0 0;word-break:break-word}
+.detail-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.struct-box{margin:0 16px;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.struct-canvas{background:var(--soft);height:220px;display:flex;align-items:center;justify-content:center;padding:6px;cursor:zoom-in}
+.struct-canvas img{width:100%;height:100%;object-fit:contain;display:block}
+.insert-btn{width:100%;padding:10px 14px;font-size:13.5px;font-weight:600;color:#fff;background:linear-gradient(90deg,#4f46e5,#06b6d4);display:flex;align-items:center;justify-content:center;gap:7px;transition:filter .15s}
+.insert-btn:hover{filter:brightness(1.07)}
+.detail-body{padding:16px 18px 24px;display:flex;flex-direction:column;gap:18px}
+.sub-h{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:7px;display:flex;align-items:center;justify-content:space-between}
+.smiles-box{background:var(--soft);border-radius:10px;padding:9px 10px;font-family:ui-monospace,"JetBrains Mono",Consolas,monospace;font-size:11.5px;word-break:break-all;line-height:1.5;display:flex;gap:8px;align-items:flex-start}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin:0}
+.kv dt{font-size:11.5px;color:var(--mut)}
+.kv dd{font-size:13px;font-weight:500;margin:2px 0 0;word-break:break-word}
+.kv .full{grid-column:1 / -1}
+.mut{color:var(--mut)}
+.mono{font-family:ui-monospace,"JetBrains Mono",Consolas,monospace}
+
+.att-list{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.att-item{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:11px;border:1px solid var(--line);cursor:pointer;transition:background .12s}
+.att-item:hover{background:var(--soft)}
+.att-icon{width:36px;height:36px;border-radius:9px;background:var(--ok-s);color:var(--ok);display:grid;place-items:center;flex-shrink:0}
+.att-info{flex:1;min-width:0}
+.att-name{font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.att-sub{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dropzone{border:2px dashed var(--line);border-radius:13px;padding:18px 12px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.dropzone:hover,.dropzone.over{border-color:var(--pri);background:var(--pri-s)}
+
+.linked-box{display:flex;flex-direction:column;gap:7px;margin-top:8px}
+.linked-item{padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:var(--soft);cursor:pointer;font-size:12.5px}
+.linked-item:hover{border-color:var(--pri)}
+
+.empty-state{padding:48px 20px;text-align:center;color:var(--mut)}
+.empty-state .ico{font-size:36px;margin-bottom:8px}
+
+/* Modals */
+.backdrop{position:fixed;inset:0;background:rgba(15,23,42,.52);backdrop-filter:blur(3px);display:none;align-items:center;justify-content:center;padding:14px;z-index:60}
+.backdrop.open{display:flex}
+.modal{background:var(--panel);border:1px solid var(--line);border-radius:16px;width:100%;max-width:650px;max-height:90vh;display:flex;flex-direction:column;box-shadow:var(--shadow);overflow:hidden}
+.modal-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:15px}
+.modal-body{padding:16px 18px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.modal-foot{padding:12px 18px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:11px 12px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field.full{grid-column:1 / -1}
+.field label{font-size:12px;color:var(--mut);font-weight:500}
+.combo-wrap{position:relative;display:flex;align-items:center}
+.combo-wrap input{width:100%;padding-right:26px}
+.combo-arrow{position:absolute;right:9px;pointer-events:none;color:var(--mut);font-size:11px}
+
+.tabs-bar{display:flex;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px;flex-wrap:wrap}
+.tab-pill{padding:6px 12px;border-radius:9px;font-size:12.5px;font-weight:600;color:var(--mut);background:var(--soft)}
+.tab-pill.on{background:var(--pri);color:#fff}
+.chk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:8px}
+.chk-card{display:flex;align-items:center;gap:7px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer;font-size:12.5px;user-select:none}
+.chk-card:hover{background:var(--soft)}
+.qr-wrap{display:flex;gap:18px;align-items:center;background:var(--soft);border-radius:14px;padding:14px;flex-wrap:wrap}
+.qr-box{background:#fff;padding:10px;border-radius:12px;border:1px solid var(--line);flex-shrink:0}
+
+/* Big-button Step-by-Step Intake Wizard (inspired by RFID-Chemical-Inventory APK) */
+.wiz-prog{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut)}
+.wiz-bar{height:5px;border-radius:99px;background:var(--soft);overflow:hidden;margin-top:5px}
+.wiz-bar-fill{height:100%;background:linear-gradient(90deg,#4f46e5,#06b6d4);transition:width .2s ease}
+.wiz-pills{display:flex;flex-wrap:wrap;gap:6px}
+.wiz-pill{padding:3px 9px;border-radius:999px;font-size:11.5px;background:var(--soft);color:var(--txt);border:1px solid var(--line);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wiz-pill:hover{border-color:var(--pri);color:var(--pri)}
+.wiz-pill.cur{background:var(--pri-s);color:var(--pri);border-color:var(--pri);font-weight:600}
+.wiz-step-title{font-size:18px;font-weight:700;letter-spacing:-.01em;margin:2px 0 0}
+.wiz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.big-opt{min-height:54px;padding:10px 12px;border-radius:13px;border:1.5px solid var(--line);background:var(--panel);color:var(--txt);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25;transition:all .12s;user-select:none;word-break:break-word}
+.big-opt:hover{border-color:var(--pri);background:var(--pri-s);color:var(--pri);transform:translateY(-1px)}
+.big-opt:active{transform:scale(.97)}
+.big-opt.on{background:var(--pri);border-color:var(--pri);color:#fff;box-shadow:0 4px 12px rgba(79,70,229,.28)}
+.numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.num-key{height:52px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);font-size:20px;font-weight:700;display:flex;align-items:center;justify-content:center;user-select:none;transition:background .1s,transform .08s}
+.num-key:hover{background:var(--soft);border-color:var(--pri)}
+.num-key:active{transform:scale(.96);background:var(--pri-s)}
+.num-key.fn{font-size:14px;font-weight:600;background:var(--soft);color:var(--mut)}
+.wiz-display{background:var(--soft);border:1.5px solid var(--line);border-radius:13px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:54px}
+.wiz-display-val{font-size:22px;font-weight:700;letter-spacing:.03em;font-family:ui-monospace,"JetBrains Mono",Consolas,monospace}
+.wiz-custom-row{display:flex;gap:8px;margin-top:4px}
+.wiz-custom-row input{flex:1;height:42px;font-size:14px}
+.wiz-unit-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.wiz-unit-btn{height:44px;border-radius:11px;border:1.5px solid var(--line);background:var(--panel);font-size:15px;font-weight:700}
+.wiz-unit-btn:hover,.wiz-unit-btn.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.wiz-summary{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.wiz-sum-item{padding:9px 11px;border-radius:11px;background:var(--soft);border:1px solid var(--line);cursor:pointer}
+.wiz-sum-item:hover{border-color:var(--pri)}
+.loc-path-bar{background:var(--pri-s);border:1.5px solid var(--pri);border-radius:12px;padding:10px 13px;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:46px;flex-wrap:wrap}
+.loc-crumb{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:15px;font-weight:700;color:var(--pri)}
+.loc-crumb-seg{cursor:pointer;padding:2px 6px;border-radius:6px;transition:background .12s}
+.loc-crumb-seg:hover{background:rgba(79,70,229,.12)}
+.preset-list{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;padding-right:2px}
+.preset-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:13px}
+.preset-row:hover{background:var(--soft)}
+.tree-indent{display:inline-block;border-left:1.5px dashed var(--line);height:16px;margin-right:6px}
+@media (max-width:600px){
+  .wiz-grid{grid-template-columns:repeat(2,1fr);gap:9px}
+  .big-opt{min-height:56px;font-size:15px}
+  .wiz-summary{grid-template-columns:1fr}
+}
+
+/* Toast */
+.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(20px);background:#0f172a;color:#fff;padding:9px 16px;border-radius:10px;font-size:13px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;z-index:100;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.dark .toast{background:#e5e9f5;color:#0f172a}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+.mobile-scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:23}
+.mobile-close-detail{display:none}
+
+/* Responsive: tablet & phone */
+@media (max-width:1120px){
+  .detail{position:fixed;top:46px;right:0;bottom:0;width:min(400px,94vw);transform:translateX(105%);transition:transform .22s ease;box-shadow:var(--shadow)}
+  .detail.open{transform:translateX(0)}
+  .mobile-close-detail{display:inline-flex}
+}
+@media (max-width:860px){
+  .menu-btn{display:inline-flex}
+  .brand-sub,.lan-url-txt,.kbd,.vdiv{display:none}
+  .topbar{height:44px;padding:0 10px}
+  .lan-badge{height:28px;padding:0 9px;font-size:11.5px}
+  .sidebar{position:fixed;top:44px;left:0;bottom:0;transform:translateX(-105%);box-shadow:var(--shadow)}
+  .sidebar.open{transform:translateX(0)}
+  .detail{top:44px}
+  .mobile-scrim.open{display:block}
+
+  /* Compact mobile main layout so 75%+ of screen is the scrollable list/cards */
+  .main{padding:8px 10px;gap:7px}
+  .main-head{align-items:center;flex-wrap:nowrap;gap:8px}
+  .crumb{display:none}
+  .page-title{font-size:17px;margin:0;white-space:nowrap}
+  .head-actions{gap:5px;flex-wrap:nowrap}
+  .head-actions .btn{height:30px;padding:0 9px;font-size:12px;border-radius:8px}
+  .head-actions .hide-sm{display:none}
+
+  .search-bar{padding:4px 8px;gap:6px;border-radius:10px}
+  .search-input-wrap{min-width:0;padding:0 2px}
+  .search-input-wrap input{font-size:13px;padding:3px 0}
+  .mobile-filter-toggle{display:inline-flex}
+  .filter-controls{display:none;width:100%;padding-top:6px;border-top:1px solid var(--line)}
+  .filter-controls.open{display:flex}
+
+  .chips-row{margin-top:-2px;font-size:11.5px}
+  .data-card{border-radius:12px}
+  .data-toolbar{padding:6px 10px}
+  .tb-actions .desk-only{display:none}
+  tbody td{padding:9px 10px}
+  .cards-scroll{padding:10px}
+  .cards-grid{grid-template-columns:1fr;gap:12px}
+  .item-card{min-height:238px}
+  .item-card-svg{height:158px}
+  .form-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<div id="app" class="app">
+  <!-- Top bar -->
+  <header class="topbar">
+    <div class="brand">
+      <button class="menu-btn" id="menuBtn" title="菜单">☰</button>
+      <div class="brand-logo"></div>
+      <strong>MoleculeStudio</strong><span class="mut brand-sub">· 数据库</span>
+    </div>
+    <div class="topbar-right">
+      <button class="lan-badge" id="lanBadgeBtn" title="手机扫码或局域网访问">
+        <span class="lan-dot"></span>
+        <span>📱 局域网</span>
+        <span class="lan-url-txt mono" id="lanBadgeUrl"></span>
+      </button>
+      <button class="btn btn-sm" id="topSettingsBtn" title="数据库设置">⚙️</button>
+      <button class="btn btn-sm" id="themeBtn">🌙</button>
+    </div>
+  </header>
+
+  <div class="body-wrap">
+    <div class="mobile-scrim" id="scrim"></div>
+
+    <!-- Left Sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="lib-card">
+        <div class="section-lbl" style="padding:0">当前库</div>
+        <select id="libSelect" class="lib-select"></select>
+        <div class="sync-line" id="syncLine">
+          <span class="dot" style="background:var(--ok)"></span>
+          <span id="syncText">本地库 · 已就绪</span>
+        </div>
+      </div>
+
+      <nav class="nav-group">
+        <div class="section-lbl">库</div>
+        <div class="nav-i on" data-nav="reactions">⚗️ <span>反应库</span><span class="cnt" id="cntReactions">0</span></div>
+        <div class="nav-i" data-nav="reagents">🧪 <span>试剂库</span><span class="cnt" id="cntReagents">0</span></div>
+        <div class="nav-i" data-nav="starred">⭐ <span>收藏</span><span class="cnt" id="cntStarred">0</span></div>
+        <div class="nav-i" data-nav="recent">🕘 <span>最近编辑</span></div>
+      </nav>
+
+      <nav class="nav-group" id="projectNav">
+        <div class="section-lbl" id="subNavTitle">项目</div>
+        <div id="subNavList"></div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="nav-i" id="openSettingsBtn">⚙️ <span>数据库设置</span></div>
+        <div class="nav-i" id="openShareBtn">📱 <span>手机 / 局域网共享</span></div>
+        <div class="nav-i" id="openLibMgrBtn">🗂️ <span>库管理 & 核磁库</span></div>
+        <div class="user-card" id="userCardBtn" title="点击修改当前记录人姓名">
+          <div class="avatar" id="userAvatar">MS</div>
+          <div style="min-width:0;flex:1">
+            <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" id="userName">Researcher</div>
+            <div class="mut" style="font-size:11.5px" id="userRole">点击设置记录人</div>
+          </div>
+          <span class="mut" style="font-size:12px">✎</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main workspace -->
+    <main class="main">
+      <div class="main-head">
+        <div style="min-width:0">
+          <div class="crumb" id="crumb">个人反应库 / 全部项目</div>
+          <h1 class="page-title" id="pageTitle">反应记录</h1>
+        </div>
+        <div class="head-actions" id="headActions"></div>
+      </div>
+
+      <div class="canvas-banner" id="canvasBanner" style="display:none">
+        <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>🔬 画布结构检索：</strong><span id="canvasQueryText" class="mono"></span></div>
+        <button class="btn btn-sm" id="clearCanvasQueryBtn">✕ 清除</button>
+      </div>
+
+      <div class="search-bar">
+        <div class="search-input-wrap">
+          <span class="mut">🔍</span>
+          <input id="searchInput" placeholder="搜索名称、CAS、位置、SMILES…" />
+          <span class="kbd">Ctrl K</span>
+          <button class="btn btn-sm mobile-filter-toggle" id="mobileFilterBtn">筛选 ⌄</button>
+        </div>
+        <div class="vdiv"></div>
+        <div class="filter-controls" id="filterControls"></div>
+      </div>
+
+      <div class="chips-row" id="chipsRow" style="display:none"></div>
+
+      <div class="data-card">
+        <div class="data-toolbar">
+          <div class="tb-actions" id="tbActions"></div>
+          <div class="seg">
+            <button id="viewTableBtn" class="on">表格</button>
+            <button id="viewCardBtn">卡片</button>
+          </div>
+        </div>
+        <div class="table-wrap" id="tableWrap">
+          <table>
+            <thead id="thead"></thead>
+            <tbody id="tbody"></tbody>
+          </table>
+        </div>
+        <div class="cards-scroll" id="cardsScroll" style="display:none">
+          <div class="cards-grid" id="cardsWrap"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Detail Drawer -->
+    <aside class="detail" id="detailPanel">
+      <div id="detailContent" class="empty-state">
+        <div class="ico">🧪</div>
+        <div>选择一条记录查看结构与详情</div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<!-- Hidden file inputs -->
+<input type="file" id="attFileInput" multiple style="display:none" />
+<input type="file" id="importFileInput" accept=".xlsx,.csv,.tsv,.sdf,.txt" style="display:none" />
+
+<!-- Generic Modal Backdrop -->
+<div class="backdrop" id="modalBackdrop">
+  <div class="modal" id="modalBox">
+    <div class="modal-head">
+      <span id="modalTitle">标题</span>
+      <button class="btn btn-icon" id="modalCloseBtn">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// =============================================================================
+// Minimal Pure-JS QR Code Generator (Version 1-5, Byte Mode, Level L) -> SVG
+// =============================================================================
+const MiniQR = (() => {
+  const EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11d; }
+  for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const gfMul = (a, b) => (a && b) ? EXP[LOG[a] + LOG[b]] : 0;
+  function rsPoly(deg) {
+    let p = [1];
+    for (let i = 0; i < deg; i++) {
+      const np = new Array(p.length + 1).fill(0);
+      for (let j = 0; j < p.length; j++) { np[j] ^= p[j]; np[j + 1] ^= gfMul(p[j], EXP[i]); }
+      p = np;
+    }
+    return p;
+  }
+  function rsEncode(data, ecLen) {
+    const gen = rsPoly(ecLen), res = new Uint8Array(data.length + ecLen);
+    res.set(data);
+    for (let i = 0; i < data.length; i++) {
+      const c = res[i];
+      if (c) for (let j = 0; j < gen.length; j++) res[i + j] ^= gfMul(gen[j], c);
+    }
+    return res.slice(data.length);
+  }
+  const VERS = [[1,21,19,7,[]],[2,25,34,10,[6,18]],[3,29,55,15,[6,22]],[4,33,80,20,[6,26]],[5,37,108,26,[6,30]]];
+  function toSvg(text, px = 148) {
+    const bytes = new TextEncoder().encode(text);
+    const vInfo = VERS.find(v => bytes.length + 3 <= v[2]) || VERS[VERS.length - 1];
+    const [ver, N, dataCW, ecCW, aligns] = vInfo;
+    const bits = [];
+    const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1); };
+    pushBits(0b0100, 4); pushBits(bytes.length, 8);
+    bytes.forEach(b => pushBits(b, 8));
+    pushBits(0, Math.min(4, dataCW * 8 - bits.length));
+    while (bits.length % 8) bits.push(0);
+    const dc = [];
+    for (let i = 0; i < bits.length; i += 8) {
+      let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j]; dc.push(b);
+    }
+    const pads = [0xec, 0x11];
+    for (let i = 0; dc.length < dataCW; i++) dc.push(pads[i & 1]);
+    const ec = rsEncode(dc, ecCW);
+    const fullBits = [];
+    [...dc, ...ec].forEach(b => { for (let i = 7; i >= 0; i--) fullBits.push((b >> i) & 1); });
+
+    const M = Array.from({ length: N }, () => new Int8Array(N).fill(-1));
+    const isFunc = Array.from({ length: N }, () => new Uint8Array(N));
+    const setM = (r, c, v, fn = 1) => { if (r >= 0 && c >= 0 && r < N && c < N) { M[r][c] = v; if (fn) isFunc[r][c] = 1; } };
+    const finder = (r0, c0) => {
+      for (let r = -1; r <= 7; r++) for (let c = -1; c <= 7; c++) {
+        const on = (r >= 0 && r <= 6 && c >= 0 && c <= 6) && (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+        setM(r0 + r, c0 + c, on ? 1 : 0);
+      }
+    };
+    finder(0, 0); finder(0, N - 7); finder(N - 7, 0);
+    for (let i = 8; i < N - 8; i++) { setM(6, i, (i + 1) & 1); setM(i, 6, (i + 1) & 1); }
+    for (const r of aligns) for (const c of aligns) {
+      if ((r < 9 && c < 9) || (r < 9 && c > N - 9) || (r > N - 9 && c < 9)) continue;
+      for (let dr = -2; dr <= 2; dr++) for (let dc2 = -2; dc2 <= 2; dc2++) setM(r + dr, c + dc2, (Math.max(Math.abs(dr), Math.abs(dc2)) !== 1) ? 1 : 0);
+    }
+    setM(N - 8, 8, 1);
+    for (let i = 0; i < 9; i++) { if (i !== 6) { isFunc[8][i] = 1; isFunc[i][8] = 1; } }
+    for (let i = 0; i < 8; i++) { isFunc[8][N - 1 - i] = 1; isFunc[N - 1 - i][8] = 1; }
+    let bi = 0;
+    for (let col = N - 1; col >= 1; col -= 2) {
+      if (col === 6) col--;
+      const up = ((N - 1 - col) >> 1) % 2 === 0;
+      for (let idx = 0; idx < N; idx++) {
+        const r = up ? N - 1 - idx : idx;
+        for (let k = 0; k < 2; k++) {
+          const c = col - k;
+          if (!isFunc[r][c]) {
+            const bit = bi < fullBits.length ? fullBits[bi++] : 0;
+            M[r][c] = bit ^ (((r + c) % 2 === 0) ? 1 : 0);
+          }
+        }
+      }
+    }
+    const fmt = 0x77c4;
+    for (let i = 0; i < 15; i++) {
+      const bit = (fmt >> i) & 1;
+      if (i < 6) M[i][8] = bit; else if (i < 8) M[i + 1][8] = bit; else M[N - 15 + i][8] = bit;
+      if (i < 8) M[8][N - 1 - i] = bit; else if (i < 9) M[8][15 - i] = bit; else M[8][14 - i] = bit;
+    }
+    const q = 2, vb = N + q * 2;
+    let d = '';
+    for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (M[r][c] === 1) d += `M${c + q},${r + q}h1v1h-1z`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${vb} ${vb}" shape-rendering="crispEdges"><rect width="${vb}" height="${vb}" fill="#fff"/><path d="${d}" fill="#0f172a"/></svg>`;
+  }
+  return { toSvg };
+})();
+
+// =============================================================================
+// Configurable Column & Intake Field Definitions
+// =============================================================================
+const REAGENT_COLUMNS = [
+  { key: 'name_zh', label: '中文名称', defaultOn: true },
+  { key: 'name_en', label: '英文名称', defaultOn: true },
+  { key: 'cas', label: 'CAS 号', defaultOn: true },
+  { key: 'formula', label: '分子式', defaultOn: true },
+  { key: 'location', label: '存放位置', defaultOn: true },
+  { key: 'spec_qty', label: '规格 / 数量', defaultOn: true },
+  { key: 'purity', label: '纯度', defaultOn: true },
+  { key: 'brand', label: '品牌', defaultOn: true },
+  { key: 'supplier', label: '供应商', defaultOn: false },
+  { key: 'created_date', label: '入库时间', defaultOn: true },
+  { key: 'status', label: '状态', defaultOn: true },
+  { key: 'creator', label: '登记人', defaultOn: false },
+  { key: 'expiry_date', label: '过期时间', defaultOn: false },
+  { key: 'batch_no', label: '批次号', defaultOn: false },
+  { key: 'short_code', label: '瓶号', defaultOn: true },
+  { key: 'notes', label: '备注', defaultOn: false },
+];
+
+const REACTION_COLUMNS = [
+  { key: 'title', label: '反应标题', defaultOn: true },
+  { key: 'project_tag', label: '项目', defaultOn: true },
+  { key: 'catalyst', label: '催化剂', defaultOn: true },
+  { key: 'solvent', label: '溶剂', defaultOn: true },
+  { key: 'conditions', label: '条件 / 气氛', defaultOn: true },
+  { key: 'yield_pct', label: '产率', defaultOn: true },
+  { key: 'attachments', label: '附件', defaultOn: true },
+  { key: 'author', label: '记录人', defaultOn: true },
+  { key: 'created_date', label: '日期', defaultOn: true },
+];
+
+const INTAKE_FIELDS = [
+  { key: 'cas', label: 'CAS 号', defaultOn: true },
+  { key: 'location', label: '存放位置', defaultOn: true, combo: true },
+  { key: 'spec', label: '包装规格', defaultOn: true, combo: true },
+  { key: 'quantity', label: '库存数量', defaultOn: true },
+  { key: 'purity', label: '纯度', defaultOn: true, combo: true },
+  { key: 'brand', label: '品牌', defaultOn: true, combo: true },
+  { key: 'supplier', label: '供应商', defaultOn: true, combo: true },
+  { key: 'status', label: '库存状态', defaultOn: true, select: ['在库', '已用完', '外借'] },
+  { key: 'name_zh', label: '中文名称 (自动生成)', defaultOn: false },
+  { key: 'name_en', label: '英文名称 (自动生成)', defaultOn: false },
+  { key: 'smiles', label: 'SMILES 结构 (自动生成)', defaultOn: false, full: true },
+  { key: 'category', label: '试剂分类', defaultOn: false, combo: true },
+  { key: 'batch_no', label: '批次号', defaultOn: false },
+  { key: 'expiry_date', label: '过期时间', defaultOn: false },
+  { key: 'created_date', label: '入库时间', defaultOn: false },
+  { key: 'price', label: '价格', defaultOn: false },
+  { key: 'barcode', label: '条码', defaultOn: false },
+  { key: 'creator', label: '登记人', defaultOn: false },
+  { key: 'notes', label: '备注', defaultOn: true, full: true, textarea: true },
+];
+
+const DEFAULT_PRESETS = {
+  location: ['A柜-1层', 'A柜-2层', 'B柜-1层', '溶剂柜', '冰箱 4℃', '冰箱 -20℃', '手套箱', '干燥器'],
+  spec: ['1 g', '5 g', '25 g', '100 g', '500 g', '10 mL', '100 mL', '500 mL', '2.5 L'],
+  purity: ['99%', '98%', '97%', '95%', 'AR (分析纯)', 'GR (优级纯)', 'HPLC', '超干 (SuperDry)'],
+  brand: ['毕得医药', '乐研', '安耐吉 (Energy)', '阿拉丁', '麦克林', 'TCI', 'Sigma-Aldrich', 'Alfa Aesar', '国药'],
+  supplier: ['探索平台', '喀斯玛', '西陇科学', '伊诺凯', '百灵威'],
+  category: ['有机试剂', '无机盐', '催化剂/配体', '常用溶剂', '氘代试剂', '自制样品'],
+};
+
+const DEFAULT_LOCATION_TREE = [
+  { name: 'A柜', children: [
+    { name: '1层', children: [] },
+    { name: '2层', children: [] },
+    { name: 'C8盒', children: [{ name: '1号位', children: [] }, { name: '2号位', children: [] }, { name: '3号位', children: [] }] },
+  ]},
+  { name: 'B柜', children: [{ name: '1层', children: [] }, { name: '2层', children: [] }] },
+  { name: '溶剂柜', children: [] },
+  { name: '冰箱 4℃', children: [] },
+  { name: '冰箱 -20℃', children: [] },
+  { name: '手套箱', children: [] },
+  { name: '干燥器', children: [] },
+];
+
+function flattenLocationTree(nodes, prefix = '') {
+  const out = [];
+  (nodes || []).forEach(n => {
+    const p = prefix ? `${prefix}/${n.name}` : n.name;
+    out.push(p);
+    if (n.children && n.children.length) out.push(...flattenLocationTree(n.children, p));
+  });
+  return out;
+}
+
+function defaultUiSettings() {
+  return {
+    reagent_columns: REAGENT_COLUMNS.filter(c => c.defaultOn).map(c => c.key),
+    reaction_columns: REACTION_COLUMNS.filter(c => c.defaultOn).map(c => c.key),
+    intake_fields: INTAKE_FIELDS.filter(f => f.defaultOn).map(f => f.key),
+    presets: JSON.parse(JSON.stringify(DEFAULT_PRESETS)),
+    location_tree: JSON.parse(JSON.stringify(DEFAULT_LOCATION_TREE)),
+  };
+}
+
+// =============================================================================
+// App State & API Helpers
+// =============================================================================
+const S = {
+  client: { is_local: true, can_edit: true, lan_url: '', lan_ip: '', port: 18680, username: 'Researcher', default_db_dir: '' },
+  registry: { libraries: [], active_reagent_lib_id: '', active_reaction_lib_id: '', default_storage_dir: '', nmr_library_dir: '' },
+  ui: defaultUiSettings(),
+  hosts: [],
+  tab: 'reactions',
+  navFilter: 'all',
+  subFilter: '',
+  viewMode: window.innerWidth < 760 ? 'card' : 'table',
+  cardPageSize: 48,
+  dark: localStorage.getItem('msdb_dark') === '1',
+  webPassword: sessionStorage.getItem('msdb_web_pw') || '',
+  customActor: localStorage.getItem('msdb_actor_name') || '',
+  starred: new Set(JSON.parse(localStorage.getItem('msdb_starred') || '[]')),
+  reactions: [],
+  reagents: [],
+  projects: [],
+  locations: [],
+  totalReactions: 0,
+  totalReagents: 0,
+  selectedId: null,
+  searchText: '',
+  rxnRole: 'any',
+  rxnMinYield: '',
+  rgtStatus: '全部',
+  rgtGroupByMol: false,
+  canvasCdxml: '',
+  canvasQuerySummary: '',
+  linkedCache: null,
+  mobileFiltersOpen: false,
+  expandedLocs: new Set(JSON.parse(localStorage.getItem('msdb_exp_locs') || '[]')),
+};
+
+const DOT_COLORS = ['#6366f1', '#10b981', '#f59e0b', '#0ea5e9', '#ec4899', '#8b5cf6', '#14b8a6'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+const dash = '<span class="mut">—</span>';
+
+function currentActor() {
+  if (S.customActor && S.customActor.trim()) return S.customActor.trim();
+  return S.client.is_local ? (S.client.username || 'local') : '局域网访客';
+}
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function authHeaders() {
+  const h = { 'Content-Type': 'application/json' };
+  if (S.webPassword) h['X-MS-Web-Password'] = encodeURIComponent(S.webPassword);
+  return h;
+}
+
+async function apiGet(url) {
+  const r = await fetch(url, { headers: S.webPassword ? { 'X-MS-Web-Password': encodeURIComponent(S.webPassword) } : {} });
+  const d = await r.json();
+  if (r.status === 401) { showAuthModal(d.error || '请输入局域网访问密码'); throw new Error(d.error || '未授权'); }
+  if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+
+async function apiPost(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
+  const d = await r.json();
+  if (r.status === 401) { showAuthModal(d.error || '请输入局域网访问密码'); throw new Error(d.error || '未授权'); }
+  if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+
+const rpc = req => apiPost('/api/rpc', { actor: currentActor(), ...req });
+
+function svgUrl(smiles, w = 340, h = 150) {
+  const pw = S.webPassword ? '&pw=' + encodeURIComponent(S.webPassword) : '';
+  return `/api/render.svg?smiles=${encodeURIComponent(smiles || '')}&w=${w}&h=${h}&dark=${S.dark ? 1 : 0}${pw}`;
+}
+
+function activeLib(kind = S.tab === 'reagents' ? 'reagent' : 'reaction') {
+  const id = kind === 'reagent' ? S.registry.active_reagent_lib_id : S.registry.active_reaction_lib_id;
+  return S.registry.libraries.find(l => l.id === id) || S.registry.libraries.find(l => l.kind === kind) || null;
+}
+
+function starKey(kind, uuid) { return `${kind}:${uuid}`; }
+function saveStars() { localStorage.setItem('msdb_starred', JSON.stringify([...S.starred])); }
+
+function applyTheme() {
+  document.documentElement.classList.toggle('dark', S.dark);
+  const isMob = window.innerWidth <= 860;
+  document.getElementById('themeBtn').textContent = S.dark ? (isMob ? '☀️' : '☀️ 浅色') : (isMob ? '🌙' : '🌙 深色');
+  localStorage.setItem('msdb_dark', S.dark ? '1' : '0');
+}
+
+function updateUserBadge() {
+  const name = currentActor();
+  document.getElementById('userName').textContent = name;
+  document.getElementById('userAvatar').textContent = name.slice(0, 2).toUpperCase();
+  const modeTxt = S.client.is_local ? '本机桌面' : (S.client.can_edit ? '局域网协作' : '局域网只读');
+  document.getElementById('userRole').textContent = `${modeTxt} · 点击改名`;
+}
+
+// =============================================================================
+// Data Loading
+// =============================================================================
+async function loadRegistryAndCounts() {
+  const res = await rpc({ op: 'get_registry' });
+  S.registry = res.registry;
+  S.hosts = res.hosts || [];
+  const savedUi = S.registry.ui_settings || {};
+  const def = defaultUiSettings();
+  let savedRgtCols = Array.isArray(savedUi.reagent_columns) && savedUi.reagent_columns.length ? savedUi.reagent_columns : def.reagent_columns;
+  // Migrate legacy single 'name' column -> ['name_zh', 'name_en']
+  if (savedRgtCols.includes('name')) {
+    savedRgtCols = savedRgtCols.flatMap(k => k === 'name' ? ['name_zh', 'name_en'] : [k]);
+  }
+  S.ui = {
+    reagent_columns: savedRgtCols,
+    reaction_columns: Array.isArray(savedUi.reaction_columns) && savedUi.reaction_columns.length ? savedUi.reaction_columns : def.reaction_columns,
+    intake_fields: Array.isArray(savedUi.intake_fields) && savedUi.intake_fields.length ? savedUi.intake_fields : def.intake_fields,
+    presets: { ...def.presets, ...(savedUi.presets || {}) },
+    location_tree: Array.isArray(savedUi.location_tree) && savedUi.location_tree.length
+      ? savedUi.location_tree
+      : (Array.isArray(savedUi.presets?.location) && savedUi.presets.location.length
+          ? savedUi.presets.location.map(n => ({ name: n, children: [] }))
+          : def.location_tree),
+  };
+  renderSidebarLibs();
+
+  if (!S.registry.libraries.length) {
+    showFirstSetupModal();
+    return false;
+  }
+
+  const rxnLib = activeLib('reaction');
+  const rgtLib = activeLib('reagent');
+  await Promise.all([
+    rxnLib ? rpc({ op: 'search_reactions', lib_id: rxnLib.id, limit: 1 }).then(d => { S.totalReactions = d.total_count || 0; }).catch(() => {}) : Promise.resolve(),
+    rgtLib ? rpc({ op: 'search_reagents', lib_id: rgtLib.id, limit: 1 }).then(d => { S.totalReagents = d.total_count || 0; }).catch(() => {}) : Promise.resolve(),
+  ]);
+  updateCounts();
+  return true;
+}
+
+function updateCounts() {
+  document.getElementById('cntReactions').textContent = S.totalReactions;
+  document.getElementById('cntReagents').textContent = S.totalReagents;
+  document.getElementById('cntStarred').textContent = S.starred.size;
+}
+
+async function loadCurrentList() {
+  const lib = activeLib();
+  if (!lib) {
+    S.reactions = []; S.reagents = [];
+    renderMain();
+    return;
+  }
+  const q = S.searchText.trim();
+  const looksLikeSmiles = q && (/^[A-Za-z0-9@+\-\[\]\(\)\\\/=#$.:>%]+$/.test(q)) && (q.includes('>') || q.includes('=') || q.includes('c1') || q.includes('C1') || q.includes('('));
+
+  if (S.tab === 'reactions') {
+    const req = {
+      op: 'search_reactions',
+      lib_id: lib.id,
+      text: looksLikeSmiles ? '' : q,
+      query_smiles: looksLikeSmiles ? q : '',
+      query_cdxml: S.canvasCdxml || '',
+      project_tag: (S.subFilter && S.subFilter !== '__unfiled__') ? S.subFilter : '',
+      role: S.rxnRole || 'any',
+      limit: 500,
+    };
+    if (S.rxnMinYield !== '') req.min_yield = parseFloat(S.rxnMinYield);
+    const res = await rpc(req);
+    let items = res.items || [];
+    if (S.subFilter === '__unfiled__') items = items.filter(x => !(x.project_tag || '').trim());
+    if (S.navFilter === 'starred') items = items.filter(x => S.starred.has(starKey('reaction', x.uuid)));
+    if (S.navFilter === 'recent') items = [...items].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    S.reactions = items;
+    S.projects = res.projects || [];
+    S.totalReactions = res.total_count ?? items.length;
+    if (res.query_summary) S.canvasQuerySummary = res.query_summary;
+  } else {
+    const req = {
+      op: 'search_reagents',
+      lib_id: lib.id,
+      text: looksLikeSmiles ? '' : q,
+      query_smiles: looksLikeSmiles ? q : '',
+      query_cdxml: S.canvasCdxml || '',
+      location: (S.subFilter && S.subFilter !== '__unfiled__') ? S.subFilter : '',
+      status: S.rgtStatus || '全部',
+      group_by_molecule: S.rgtGroupByMol,
+      limit: 600,
+    };
+    const res = await rpc(req);
+    let items = res.items || [];
+    if (S.subFilter === '__unfiled__') items = items.filter(x => !(x.location || '').trim());
+    if (S.navFilter === 'starred') items = items.filter(x => S.starred.has(starKey('reagent', x.uuid)));
+    if (S.navFilter === 'recent') items = [...items].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+    S.reagents = items;
+    S.locations = res.locations || [];
+    S.totalReagents = res.total_count ?? items.length;
+  }
+
+  S.cardPageSize = 48;
+  const list = currentItems();
+  if (!list.some(x => x.id === S.selectedId)) {
+    S.selectedId = list.length ? list[0].id : null;
+  }
+  S.linkedCache = null;
+  updateCounts();
+  renderSidebarSubNav();
+  renderMain();
+  renderDetail();
+}
+
+function currentItems() { return S.tab === 'reactions' ? S.reactions : S.reagents; }
+function selectedItem() { return currentItems().find(x => x.id === S.selectedId) || null; }
+
+// =============================================================================
+// Render UI
+// =============================================================================
+function renderSidebarLibs() {
+  const kind = S.tab === 'reagents' ? 'reagent' : 'reaction';
+  const libs = S.registry.libraries.filter(l => l.kind === kind);
+  const cur = activeLib(kind);
+  const sel = document.getElementById('libSelect');
+  if (!libs.length) {
+    sel.innerHTML = `<option value="">暂无${kind === 'reagent' ? '试剂' : '反应'}库</option>`;
+  } else {
+    sel.innerHTML = libs.map(l => `<option value="${esc(l.id)}" ${cur && cur.id === l.id ? 'selected' : ''}>${esc(l.name)} (${l.mode === 'remote' ? '共享' : '本地 · ' + l.id})</option>`).join('');
+  }
+  const syncText = document.getElementById('syncText');
+  if (cur && cur.mode === 'remote') syncText.textContent = `局域网共享 · rev ${cur.remote?.last_rev || 0}`;
+  else if (cur) syncText.textContent = `本地 · ${cur.id} · 已就绪`;
+  else syncText.textContent = '尚未配置数据库';
+}
+
+function renderSidebarSubNav() {
+  const titleEl = document.getElementById('subNavTitle');
+  const listEl = document.getElementById('subNavList');
+  if (S.tab === 'reactions') {
+    titleEl.textContent = '项目';
+    const counts = {};
+    let unfiled = 0;
+    S.reactions.forEach(r => {
+      const p = (r.project_tag || '').trim();
+      if (p) counts[p] = (counts[p] || 0) + 1;
+      else unfiled++;
+    });
+    const allProjs = [...new Set([...S.projects, ...Object.keys(counts)])];
+    let html = allProjs.map((p, i) => `
+      <div class="nav-i ${S.subFilter === p ? 'on' : ''}" data-sub="${esc(p)}">
+        <span class="dot" style="background:${DOT_COLORS[i % DOT_COLORS.length]}"></span>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p)}</span>
+        <span class="cnt">${counts[p] || ''}</span>
+      </div>`).join('');
+    html += `<div class="nav-i ${S.subFilter === '__unfiled__' ? 'on' : ''}" data-sub="__unfiled__">
+      <span class="dot" style="background:#94a3b8"></span><span style="flex:1">未归档</span><span class="cnt">${unfiled || ''}</span></div>`;
+    if (S.client.can_edit) html += `<div class="nav-i" id="newProjectNavBtn">＋ <span>新建项目反应</span></div>`;
+    listEl.innerHTML = html;
+    const np = document.getElementById('newProjectNavBtn');
+    if (np) np.onclick = () => {
+      const name = prompt('输入新项目名称（例如：光催化偶联）：');
+      if (name && name.trim()) openReactionModal({ project_tag: name.trim() });
+    };
+  } else {
+    titleEl.textContent = '存放位置';
+    // Build merged tree from S.ui.location_tree + all DB location paths split by '/'
+    const rootMap = new Map();
+    const ensurePath = (parts, addCount = 0) => {
+      let curMap = rootMap;
+      let prefix = '';
+      parts.forEach((rawSeg, depth) => {
+        const seg = rawSeg.trim();
+        if (!seg) return;
+        prefix = prefix ? `${prefix}/${seg}` : seg;
+        if (!curMap.has(seg)) {
+          curMap.set(seg, { name: seg, path: prefix, count: 0, children: new Map(), depth });
+        }
+        const nd = curMap.get(seg);
+        if (addCount) nd.count += addCount;
+        curMap = nd.children;
+      });
+    };
+    const walkConfig = (nodes, prefixParts = []) => {
+      (nodes || []).forEach(n => {
+        const p = [...prefixParts, n.name];
+        ensurePath(p, 0);
+        if (n.children && n.children.length) walkConfig(n.children, p);
+      });
+    };
+    walkConfig(S.ui.location_tree || []);
+    (S.locations || []).forEach(loc => ensurePath(String(loc).split('/'), 0));
+    S.reagents.forEach(r => {
+      const l = (r.location || '').trim();
+      if (l) ensurePath(l.split('/'), 1);
+    });
+
+    // Auto-expand ancestors of currently selected subFilter
+    if (S.subFilter && S.subFilter.includes('/')) {
+      const segs = S.subFilter.split('/');
+      let acc = '';
+      for (let i = 0; i < segs.length - 1; i++) {
+        acc = acc ? `${acc}/${segs[i]}` : segs[i];
+        S.expandedLocs.add(acc);
+      }
+    }
+
+    let colorIdx = 0;
+    const renderNodes = (map, depth = 0) => {
+      let out = '';
+      map.forEach(nd => {
+        const hasKids = nd.children.size > 0;
+        const isOpen = S.expandedLocs.has(nd.path);
+        const padL = 8 + depth * 14;
+        const dotColor = DOT_COLORS[(colorIdx++) % DOT_COLORS.length];
+        out += `<div class="nav-i ${S.subFilter === nd.path ? 'on' : ''}" data-sub="${esc(nd.path)}" style="padding-left:${padL}px;gap:6px">
+          ${hasKids
+            ? `<span data-toggle-loc="${esc(nd.path)}" style="width:16px;height:16px;display:inline-grid;place-items:center;border-radius:4px;font-size:11px;flex-shrink:0" title="展开/收起">${isOpen ? '▾' : '▸'}</span>`
+            : `<span style="width:16px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0"><span class="dot" style="background:${dotColor};width:6px;height:6px"></span></span>`}
+          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(nd.path)}">${esc(nd.name)}</span>
+          <span class="cnt">${nd.count || ''}</span>
+        </div>`;
+        if (hasKids && isOpen) out += renderNodes(nd.children, depth + 1);
+      });
+      return out;
+    };
+    listEl.innerHTML = renderNodes(rootMap) || `<div class="mut" style="padding:4px 10px;font-size:12px">暂无位置分组</div>`;
+
+    listEl.querySelectorAll('[data-toggle-loc]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        const p = btn.dataset.toggleLoc;
+        if (S.expandedLocs.has(p)) S.expandedLocs.delete(p);
+        else S.expandedLocs.add(p);
+        try { localStorage.setItem('msdb_exp_locs', JSON.stringify([...S.expandedLocs])); } catch (err) {}
+        renderSidebarSubNav();
+      };
+    });
+  }
+  listEl.querySelectorAll('.nav-i[data-sub]').forEach(el => {
+    el.onclick = () => {
+      const v = el.dataset.sub;
+      S.subFilter = (S.subFilter === v) ? '' : v;
+      saveLastViewState();
+      closeMobileDrawers();
+      loadCurrentList();
+    };
+  });
+}
+
+function renderMain() {
+  const lib = activeLib();
+  const isRxn = S.tab === 'reactions';
+  const subTxt = S.subFilter === '__unfiled__' ? '未归档' : (S.subFilter || (isRxn ? '全部项目' : '全部位置'));
+  document.getElementById('crumb').textContent = `${lib ? lib.name : '未选择库'} / ${subTxt}`;
+  document.getElementById('pageTitle').textContent = S.navFilter === 'starred' ? (isRxn ? '收藏的反应' : '收藏的试剂')
+    : S.navFilter === 'recent' ? '最近编辑' : (isRxn ? '反应记录' : '试剂库存');
+
+  const ha = document.getElementById('headActions');
+  if (isRxn) {
+    ha.innerHTML = `
+      <button class="btn hide-sm" id="syncBtn">⟳ ${lib?.mode === 'remote' ? '立即同步' : '刷新'}</button>
+      <button class="btn hide-sm" id="exportBtn">⇩ 导出 .xlsx</button>
+      ${S.client.can_edit ? `<button class="btn btn-p" id="addBtn">＋ 录入反应</button>` : ''}`;
+  } else {
+    ha.innerHTML = `
+      <button class="btn hide-sm" id="syncBtn">⟳ ${lib?.mode === 'remote' ? '立即同步' : '刷新'}</button>
+      ${S.client.can_edit ? `<button class="btn hide-sm" id="importBtn">⇧ 导入</button>` : ''}
+      <button class="btn hide-sm" id="exportBtn">⇩ 导出 .xlsx</button>
+      ${S.client.can_edit ? `<button class="btn btn-p" id="addBtn">＋ 录入试剂</button>` : ''}`;
+  }
+  if (document.getElementById('syncBtn')) document.getElementById('syncBtn').onclick = doSyncOrRefresh;
+  if (document.getElementById('exportBtn')) document.getElementById('exportBtn').onclick = doExportXlsx;
+  if (document.getElementById('addBtn')) document.getElementById('addBtn').onclick = () => isRxn ? openReactionModal() : openReagentModal();
+  if (document.getElementById('importBtn')) document.getElementById('importBtn').onclick = () => document.getElementById('importFileInput').click();
+
+  const cb = document.getElementById('canvasBanner');
+  if (S.canvasCdxml) {
+    cb.style.display = 'flex';
+    document.getElementById('canvasQueryText').textContent = S.canvasQuerySummary || '画布选区结构';
+  } else cb.style.display = 'none';
+
+  document.getElementById('searchInput').placeholder = isRxn
+    ? '搜索标题、笔记、催化剂，或 SMILES…'
+    : '搜索名称、CAS、位置、瓶号或 SMILES…';
+
+  const fc = document.getElementById('filterControls');
+  fc.classList.toggle('open', S.mobileFiltersOpen);
+  if (isRxn) {
+    fc.innerHTML = `
+      <select class="filter-sel" id="fProj">
+        <option value="">项目：全部</option>
+        ${S.projects.map(p => `<option value="${esc(p)}" ${S.subFilter === p ? 'selected' : ''}>项目：${esc(p)}</option>`).join('')}
+      </select>
+      <select class="filter-sel" id="fRole">
+        <option value="any" ${S.rxnRole === 'any' ? 'selected' : ''}>角色：任意</option>
+        <option value="reactant" ${S.rxnRole === 'reactant' ? 'selected' : ''}>角色：底物</option>
+        <option value="product" ${S.rxnRole === 'product' ? 'selected' : ''}>角色：产物</option>
+      </select>
+      <select class="filter-sel" id="fYield">
+        <option value="" ${S.rxnMinYield === '' ? 'selected' : ''}>产率 ≥ —</option>
+        <option value="50" ${S.rxnMinYield === '50' ? 'selected' : ''}>产率 ≥ 50%</option>
+        <option value="70" ${S.rxnMinYield === '70' ? 'selected' : ''}>产率 ≥ 70%</option>
+        <option value="85" ${S.rxnMinYield === '85' ? 'selected' : ''}>产率 ≥ 85%</option>
+      </select>`;
+    document.getElementById('fProj').onchange = e => { S.subFilter = e.target.value; loadCurrentList(); };
+    document.getElementById('fRole').onchange = e => { S.rxnRole = e.target.value; loadCurrentList(); };
+    document.getElementById('fYield').onchange = e => { S.rxnMinYield = e.target.value; loadCurrentList(); };
+  } else {
+    fc.innerHTML = `
+      <select class="filter-sel" id="fLoc">
+        <option value="">位置：全部</option>
+        ${S.locations.map(l => `<option value="${esc(l)}" ${S.subFilter === l ? 'selected' : ''}>位置：${esc(l)}</option>`).join('')}
+      </select>
+      <select class="filter-sel" id="fStatus">
+        ${['全部', '在库', '已用完', '外借'].map(st => `<option value="${st}" ${S.rgtStatus === st ? 'selected' : ''}>状态：${st}</option>`).join('')}
+      </select>
+      <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--mut);cursor:pointer;padding:0 4px">
+        <input type="checkbox" id="fGroupMol" ${S.rgtGroupByMol ? 'checked' : ''} /> 按分子合并
+      </label>`;
+    document.getElementById('fLoc').onchange = e => { S.subFilter = e.target.value; loadCurrentList(); };
+    document.getElementById('fStatus').onchange = e => { S.rgtStatus = e.target.value; loadCurrentList(); };
+    document.getElementById('fGroupMol').onchange = e => { S.rgtGroupByMol = e.target.checked; loadCurrentList(); };
+  }
+
+  const chips = [];
+  if (S.subFilter) chips.push({ lbl: (isRxn ? '项目: ' : '位置: ') + (S.subFilter === '__unfiled__' ? '未归档' : S.subFilter), clear: () => { S.subFilter = ''; } });
+  if (isRxn && S.rxnMinYield) chips.push({ lbl: `产率 ≥ ${S.rxnMinYield}%`, clear: () => { S.rxnMinYield = ''; } });
+  if (!isRxn && S.rgtStatus !== '全部') chips.push({ lbl: `状态: ${S.rgtStatus}`, clear: () => { S.rgtStatus = '全部'; } });
+  if (S.searchText.trim()) chips.push({ lbl: `关键词: ${S.searchText.trim()}`, clear: () => { S.searchText = ''; document.getElementById('searchInput').value = ''; } });
+  const chipsRow = document.getElementById('chipsRow');
+  if (chips.length) {
+    chipsRow.style.display = 'flex';
+    chipsRow.innerHTML = chips.map((c, i) => `<span class="pill pill-pri" style="cursor:pointer" data-chip="${i}">${esc(c.lbl)} ✕</span>`).join('')
+      + `<button class="mut" id="clearAllChips" style="text-decoration:underline;font-size:12px">清空</button>`;
+    chipsRow.querySelectorAll('[data-chip]').forEach(el => el.onclick = () => { chips[+el.dataset.chip].clear(); loadCurrentList(); });
+    document.getElementById('clearAllChips').onclick = () => {
+      S.subFilter = ''; S.rxnMinYield = ''; S.rxnRole = 'any'; S.rgtStatus = '全部'; S.searchText = ''; S.canvasCdxml = '';
+      document.getElementById('searchInput').value = '';
+      loadCurrentList();
+    };
+  } else chipsRow.style.display = 'none';
+
+  const item = selectedItem();
+  const tb = document.getElementById('tbActions');
+  tb.innerHTML = `<span>共 ${currentItems().length} 项</span>` + (item ? `
+    <span class="desk-only">·</span>
+    ${S.client.can_edit ? `<button class="desk-only" id="tbEdit">✎ 编辑</button>` : ''}
+    ${S.client.can_edit ? `<button class="desk-only" id="tbAtt">📎 附件</button>` : ''}
+    <button class="desk-only" id="tbLink">${isRxn ? '📦 查库存' : '⚗️ 查反应'}</button>
+    ${S.client.can_edit ? `<button class="desk-only danger" id="tbDel">🗑 删除</button>` : ''}` : '');
+  if (item) {
+    if (document.getElementById('tbEdit')) document.getElementById('tbEdit').onclick = () => isRxn ? openReactionModal(item) : openReagentModal(item);
+    if (document.getElementById('tbAtt')) document.getElementById('tbAtt').onclick = () => document.getElementById('attFileInput').click();
+    if (document.getElementById('tbLink')) document.getElementById('tbLink').onclick = () => { openDetailMobile(); loadLinkedForSelected(); };
+    if (document.getElementById('tbDel')) document.getElementById('tbDel').onclick = () => deleteSelected(item);
+  }
+
+  document.getElementById('viewTableBtn').classList.toggle('on', S.viewMode === 'table');
+  document.getElementById('viewCardBtn').classList.toggle('on', S.viewMode === 'card');
+  document.getElementById('tableWrap').style.display = S.viewMode === 'table' ? 'block' : 'none';
+  document.getElementById('cardsScroll').style.display = S.viewMode === 'card' ? 'block' : 'none';
+
+  if (S.viewMode === 'table') renderTable();
+  else renderCards();
+}
+
+function solvPillClass(s) {
+  const u = (s || '').toUpperCase();
+  if (u.includes('DMF') || u.includes('THF') || u.includes('TOL')) return 'pill-warn';
+  if (u.includes('DCM') || u.includes('MEOH') || u.includes('ETOH')) return 'pill-ok';
+  return 'pill-sky';
+}
+function statusPillClass(st) {
+  if (st === '在库') return 'pill-ok';
+  if (st === '外借') return 'pill-warn';
+  if (st === '已用完') return 'pill-rose';
+  return 'pill-soft';
+}
+
+function renderTable() {
+  const isRxn = S.tab === 'reactions';
+  const items = currentItems();
+  const thead = document.getElementById('thead');
+  const tbody = document.getElementById('tbody');
+
+  if (isRxn) {
+    const colMap = Object.fromEntries(REACTION_COLUMNS.map(c => [c.key, c]));
+    const activeCols = S.ui.reaction_columns.map(k => colMap[k]).filter(Boolean);
+    thead.innerHTML = `<tr><th style="width:32px"></th>${activeCols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>`;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="${activeCols.length + 1}"><div class="empty-state"><div class="ico">⚗️</div><div>暂无匹配的反应记录</div></div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map(r => {
+      const sel = r.id === S.selectedId ? 'sel' : '';
+      const attCnt = (r.attachments || []).length;
+      const cond = [r.temperature, r.time_text, r.atmosphere].filter(Boolean).join(' · ');
+      const auth = r.author || r.updated_by || '—';
+      const cells = activeCols.map(c => {
+        switch (c.key) {
+          case 'title': return `<td style="font-weight:600">${esc(r.title || '(未命名反应)')}</td>`;
+          case 'project_tag': return `<td>${r.project_tag ? `<span class="pill pill-pri">${esc(r.project_tag)}</span>` : dash}</td>`;
+          case 'catalyst': return `<td>${r.catalyst ? esc(r.catalyst) : dash}</td>`;
+          case 'solvent': return `<td>${r.solvent ? `<span class="pill ${solvPillClass(r.solvent)}">${esc(r.solvent)}</span>` : dash}</td>`;
+          case 'conditions': return `<td>${cond ? `<span class="pill pill-soft">${esc(cond)}</span>` : dash}</td>`;
+          case 'yield_pct': return `<td>${r.yield_pct != null && r.yield_pct !== '' ? `<div class="yield-bar-wrap"><div class="yield-track"><div class="yield-fill" style="width:${Math.min(100, Math.max(0, r.yield_pct))}%"></div></div><span style="font-size:12px;font-weight:600">${r.yield_pct}%</span></div>` : dash}</td>`;
+          case 'attachments': return `<td>${attCnt ? `<span class="pill pill-ok">🧲 附件 ×${attCnt}</span>` : dash}</td>`;
+          case 'author': return `<td><div style="display:flex;align-items:center;gap:6px"><span class="avatar avatar-sm">${esc(auth.slice(0,2).toUpperCase())}</span><span style="font-size:12px">${esc(auth)}</span></div></td>`;
+          case 'created_date': return `<td class="mut" style="font-size:12px">${esc((r.created_date || r.updated_at || '').slice(0, 10) || '—')}</td>`;
+          default: return `<td>${dash}</td>`;
+        }
+      }).join('');
+      return `<tr class="row ${sel} ${ex}" data-id="${r.id}"><td><span class="chk"></span></td>${cells}</tr>`;
+    }).join('');
+  } else {
+    const colMap = Object.fromEntries(REAGENT_COLUMNS.map(c => [c.key, c]));
+    const activeCols = S.ui.reagent_columns.map(k => colMap[k]).filter(Boolean);
+    thead.innerHTML = `<tr><th style="width:32px"></th>${activeCols.map(c => `<th>${esc(c.label)}</th>`).join('')}</tr>`;
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="${activeCols.length + 1}"><div class="empty-state"><div class="ico">🧪</div><div>暂无匹配的试剂库存</div></div></td></tr>`;
+      return;
+    }
+    tbody.innerHTML = items.map(r => {
+      const sel = r.id === S.selectedId ? 'sel' : '';
+      const ex = r.exact_match ? 'exact' : '';
+      const exactBadge = r.exact_match ? ` <span class="pill pill-ok" style="font-size:11px;padding:1px 7px;margin-left:4px">✓ 100%匹配</span>` : '';
+      const cells = activeCols.map((c, ci) => {
+        const badge = ci === 0 ? exactBadge : '';
+        switch (c.key) {
+          case 'name_zh': return `<td style="font-weight:600" title="${esc(r.name_zh || '')}">${r.name_zh ? esc(r.name_zh) : dash}${badge}</td>`;
+          case 'name_en': return `<td title="${esc(r.name_en || '')}">${r.name_en ? esc(r.name_en) : dash}${badge}</td>`;
+          case 'cas': return `<td class="mono" style="font-size:12px">${r.cas ? esc(r.cas) : dash}${badge}</td>`;
+          case 'formula': return `<td class="mono" style="font-size:12px">${r.formula ? esc(r.formula) : dash}</td>`;
+          case 'location': return `<td>${r.location ? `<span class="pill pill-sky">${esc(r.location)}</span>` : dash}</td>`;
+          case 'spec_qty': return `<td>${esc([r.spec, r.quantity ? '×' + r.quantity : ''].filter(Boolean).join(' ') || '—')}</td>`;
+          case 'purity': return `<td>${r.purity ? esc(r.purity) : dash}</td>`;
+          case 'brand': return `<td>${r.brand ? esc(r.brand) : dash}</td>`;
+          case 'supplier': return `<td>${r.supplier ? esc(r.supplier) : dash}</td>`;
+          case 'created_date': return `<td class="mut" style="font-size:12px">${esc((r.created_date || r.updated_at || '').slice(0, 10) || '—')}</td>`;
+          case 'status': return `<td><span class="pill ${statusPillClass(r.status)}">${esc(r.status || '在库')}</span></td>`;
+          case 'creator': return `<td>${r.creator ? esc(r.creator) : dash}</td>`;
+          case 'expiry_date': return `<td class="mut" style="font-size:12px">${esc(r.expiry_date || '—')}</td>`;
+          case 'batch_no': return `<td class="mono" style="font-size:12px">${r.batch_no ? esc(r.batch_no) : dash}</td>`;
+          case 'short_code': return `<td class="mono mut" style="font-size:11.5px">${esc(r.short_code || '—')}</td>`;
+          case 'notes': return `<td class="mut" title="${esc(r.notes || '')}">${r.notes ? esc(r.notes) : dash}</td>`;
+          default: return `<td>${dash}</td>`;
+        }
+      }).join('');
+      return `<tr class="row ${sel} ${ex}" data-id="${r.id}"><td><span class="chk"></span></td>${cells}</tr>`;
+    }).join('');
+  }
+
+  tbody.querySelectorAll('tr.row').forEach(tr => {
+    tr.onclick = () => {
+      S.selectedId = Number(tr.dataset.id);
+      S.linkedCache = null;
+      saveLastViewState();
+      renderMain();
+      renderDetail();
+      openDetailMobile();
+    };
+  });
+}
+
+function renderCards() {
+  const isRxn = S.tab === 'reactions';
+  const items = currentItems();
+  const wrap = document.getElementById('cardsWrap');
+  if (!items.length) {
+    wrap.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="ico">${isRxn ? '⚗️' : '🧪'}</div><div>暂无匹配记录</div></div>`;
+    return;
+  }
+  const visible = items.slice(0, S.cardPageSize);
+  let html = visible.map(r => {
+    const sel = r.id === S.selectedId ? 'sel' : '';
+    const ex = (!isRxn && r.exact_match) ? 'exact' : '';
+    const smi = isRxn ? r.rxn_smiles : r.smiles;
+    const title = isRxn ? (r.title || '(未命名反应)') : (r.name_zh || r.name_en || r.cas || '(未命名试剂)');
+    const sub = isRxn
+      ? [r.catalyst, r.temperature, (r.created_date || r.updated_at || '').slice(0, 10)].filter(Boolean).join(' · ')
+      : [r.cas ? 'CAS ' + r.cas : '', r.spec, r.brand, (r.created_date || r.updated_at || '').slice(0, 10)].filter(Boolean).join(' · ');
+    const badge = isRxn
+      ? (r.yield_pct != null ? `<span class="pill pill-ok item-card-badge">${r.yield_pct}%</span>` : '')
+      : `<span class="pill ${statusPillClass(r.status)} item-card-badge">${esc(r.status || '在库')}</span>`;
+    const exactTag = (!isRxn && r.exact_match) ? `<span class="pill pill-ok item-card-exact-tag" style="font-weight:700">✓ 100% 匹配</span>` : '';
+    const tags = isRxn
+      ? [
+          r.project_tag ? `<span class="pill pill-pri">${esc(r.project_tag)}</span>` : '',
+          r.solvent ? `<span class="pill ${solvPillClass(r.solvent)}">${esc(r.solvent)}</span>` : '',
+          (r.attachments || []).length ? `<span class="pill pill-ok">🧲 附件 ×${r.attachments.length}</span>` : '',
+        ].filter(Boolean).join('')
+      : [
+          r.location ? `<span class="pill pill-sky">${esc(r.location)}</span>` : '',
+          r.formula ? `<span class="pill pill-soft mono">${esc(r.formula)}</span>` : '',
+          r.purity ? `<span class="pill pill-soft">${esc(r.purity)}</span>` : '',
+        ].filter(Boolean).join('');
+    return `<div class="item-card ${sel} ${ex}" data-id="${r.id}">
+      <div class="item-card-svg">
+        ${exactTag}
+        ${badge}
+        ${smi ? `<img loading="lazy" src="${svgUrl(smi, 340, 155)}" alt="structure"/>` : `<span class="mut" style="font-size:12.5px">暂无化学结构</span>`}
+      </div>
+      <div class="item-card-body">
+        <div class="item-card-title" title="${esc(title)}">${esc(title)}</div>
+        <div class="item-card-sub">${esc(sub || '—')}</div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:auto">${tags}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  if (items.length > visible.length) {
+    html += `<div class="load-more-wrap"><button class="btn" id="loadMoreCardsBtn">加载更多（已显示 ${visible.length} / ${items.length}）</button></div>`;
+  }
+  wrap.innerHTML = html;
+
+  wrap.querySelectorAll('.item-card').forEach(el => {
+    el.onclick = () => {
+      S.selectedId = Number(el.dataset.id);
+      S.linkedCache = null;
+      saveLastViewState();
+      renderMain();
+      renderDetail();
+      openDetailMobile();
+    };
+  });
+  const lmb = document.getElementById('loadMoreCardsBtn');
+  if (lmb) lmb.onclick = () => { S.cardPageSize += 60; renderCards(); };
+}
+
+function renderDetail() {
+  const el = document.getElementById('detailContent');
+  const item = selectedItem();
+  if (!item) {
+    el.className = 'empty-state';
+    el.innerHTML = `<div class="ico">${S.tab === 'reactions' ? '⚗️' : '🧪'}</div><div>选择一条记录查看结构与详情</div>`;
+    return;
+  }
+  el.className = '';
+  const isRxn = S.tab === 'reactions';
+  const kind = isRxn ? 'reaction' : 'reagent';
+  const isStarred = S.starred.has(starKey(kind, item.uuid));
+  const smi = isRxn ? (item.rxn_smiles || '') : (item.smiles || '');
+  const title = isRxn ? (item.title || '(未命名反应)') : (item.name_zh || item.name_en || item.cas || '(未命名试剂)');
+  const atts = item.attachments || [];
+  const lib = activeLib();
+
+  const tagsHtml = isRxn
+    ? (item.project_tag ? `<span class="pill pill-pri">${esc(item.project_tag)}</span>` : `<span class="pill pill-soft">未归档</span>`)
+      + (item.solvent ? `<span class="pill ${solvPillClass(item.solvent)}">${esc(item.solvent)}</span>` : '')
+      + (item.created_date ? `<span class="pill pill-soft">${esc(item.created_date.slice(0, 10))}</span>` : '')
+    : (item.location ? `<span class="pill pill-sky">${esc(item.location)}</span>` : '')
+      + `<span class="pill ${statusPillClass(item.status)}">${esc(item.status || '在库')}</span>`
+      + (item.short_code ? `<span class="pill pill-soft mono">${esc(item.short_code)}</span>` : '');
+
+  const kvHtml = isRxn ? `
+    <dl class="kv">
+      <div><dt>底物用量</dt><dd>${esc(item.reactant_amount || '—')}</dd></div>
+      <div><dt>产物质量</dt><dd>${esc(item.product_amount || '—')}</dd></div>
+      <div><dt>溶剂</dt><dd>${esc(item.solvent || '—')}</dd></div>
+      <div><dt>催化剂</dt><dd>${esc(item.catalyst || '—')}</dd></div>
+      <div><dt>温度</dt><dd>${esc(item.temperature || '—')}</dd></div>
+      <div><dt>时间</dt><dd>${esc(item.time_text || '—')}</dd></div>
+      <div><dt>光源 / 波长</dt><dd>${esc(item.wavelength || '—')}</dd></div>
+      <div><dt>气氛</dt><dd>${esc(item.atmosphere || '—')}</dd></div>
+      <div><dt>记录人</dt><dd>${esc(item.author || item.updated_by || '—')}</dd></div>
+      <div><dt>记录日期</dt><dd>${esc((item.created_date || item.updated_at || '').slice(0, 10) || '—')}</dd></div>
+      ${item.purification ? `<div class="full"><dt>纯化方法</dt><dd>${esc(item.purification)}</dd></div>` : ''}
+      ${item.notes ? `<div class="full"><dt>实验笔记</dt><dd style="white-space:pre-wrap">${esc(item.notes)}</dd></div>` : ''}
+    </dl>
+    <div>
+      <div class="sub-h"><span>产率</span><strong style="color:var(--txt);font-size:14px">${item.yield_pct != null && item.yield_pct !== '' ? item.yield_pct + '%' : '—'}</strong></div>
+      <div style="height:8px;border-radius:99px;background:var(--soft);overflow:hidden">
+        <div style="height:100%;width:${Math.min(100, Math.max(0, item.yield_pct || 0))}%;background:linear-gradient(90deg,#10b981,#06b6d4);border-radius:99px"></div>
+      </div>
+    </div>` : `
+    <dl class="kv">
+      <div><dt>CAS 号</dt><dd class="mono">${esc(item.cas || '—')}</dd></div>
+      <div><dt>分子式 / MW</dt><dd class="mono">${esc(item.formula ? `${item.formula}${item.mw ? ' (' + Number(item.mw).toFixed(2) + ')' : ''}` : '—')}</dd></div>
+      <div class="full"><dt>英文名称</dt><dd>${esc(item.name_en || '—')}</dd></div>
+      <div><dt>存放位置</dt><dd>${esc(item.location || '—')}</dd></div>
+      <div><dt>规格 / 库存</dt><dd>${esc([item.spec, item.quantity ? '×' + item.quantity : ''].filter(Boolean).join(' ') || '—')}</dd></div>
+      <div><dt>纯度</dt><dd>${esc(item.purity || '—')}</dd></div>
+      <div><dt>品牌 / 供应商</dt><dd>${esc([item.brand, item.supplier].filter(Boolean).join(' / ') || '—')}</dd></div>
+      <div><dt>入库时间</dt><dd>${esc((item.created_date || item.updated_at || '').slice(0, 10) || '—')}</dd></div>
+      <div><dt>过期时间</dt><dd>${esc(item.expiry_date || '—')}</dd></div>
+      <div><dt>登记人</dt><dd>${esc(item.creator || item.updated_by || '—')}</dd></div>
+      <div><dt>批次号</dt><dd>${esc(item.batch_no || '—')}</dd></div>
+      ${item.epc_hex ? `<div class="full"><dt>U9 96-bit EPC</dt><dd class="mono" style="font-size:11.5px">${esc(item.epc_hex)}</dd></div>` : ''}
+      ${item.notes ? `<div class="full"><dt>备注</dt><dd style="white-space:pre-wrap">${esc(item.notes)}</dd></div>` : ''}
+    </dl>`;
+
+  const attHtml = atts.map(a => {
+    const pw = S.webPassword ? '&pw=' + encodeURIComponent(S.webPassword) : '';
+    const fileUrl = `/api/attachment/file?lib_id=${encodeURIComponent(lib?.id || '')}&kind=${kind}&att_id=${a.id}${pw}`;
+    const isImg = /\.(png|jpe?g|webp|gif|bmp)$/i.test(a.name || '');
+    return `<div class="att-item" data-att-id="${a.id}" data-path="${esc(a.stored_path || '')}" data-url="${fileUrl}" data-img="${isImg ? 1 : 0}">
+      <div class="att-icon">
+        <svg width="20" height="14" viewBox="0 0 20 14"><path d="M0 13 L5 13 L6 10 L7 13 L9 13 L10 2 L11 13 L14 13 L15 8 L16 13 L20 13" stroke="currentColor" stroke-width="1.5" fill="none"/></svg>
+      </div>
+      <div class="att-info">
+        <div class="att-name">${esc(a.name || a.kind || '附件')}</div>
+        <div class="att-sub">${esc(a.summary || a.stored_path || '')}</div>
+      </div>
+      <a href="${fileUrl}&download=1" class="btn btn-icon btn-sm" title="下载" onclick="event.stopPropagation()">⇩</a>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="detail-head">
+      <div style="min-width:0">
+        <div class="mut" style="font-size:12px">${isRxn ? '反应详情' : '试剂详情'}</div>
+        <h2 class="detail-title">${esc(title)}</h2>
+        <div class="detail-tags">${tagsHtml}</div>
+      </div>
+      <div style="display:flex;gap:5px;flex-shrink:0">
+        <button class="btn btn-icon" id="dStarBtn" title="收藏">${isStarred ? '★' : '☆'}</button>
+        ${S.client.can_edit ? `<button class="btn btn-icon" id="dEditBtn" title="编辑">✎</button>` : ''}
+        ${S.client.can_edit ? `<button class="btn btn-icon btn-danger" id="dDelBtn" title="删除">🗑</button>` : ''}
+        <button class="btn btn-icon mobile-close-detail" id="dCloseBtn" title="关闭">✕</button>
+      </div>
+    </div>
+
+    <div class="struct-box">
+      <div class="struct-canvas" id="detailStructBox" title="点击放大查看高清反应式">
+        ${smi ? `<img src="${svgUrl(smi, isRxn ? 620 : 440, 220)}" alt="structure" />` : `<span class="mut">暂无化学结构</span>`}
+      </div>
+      ${S.client.is_local
+        ? `<button class="insert-btn" id="insertCanvasBtn">⤓ 一键插入到 MoleculeStudio 画布</button>`
+        : `<button class="insert-btn" id="copySmilesCtaBtn">⧉ 复制 ${isRxn ? '反应' : '分子'} SMILES</button>`}
+    </div>
+
+    <div class="detail-body">
+      ${smi ? `<div>
+        <div class="sub-h"><span>${isRxn ? '反应 SMILES' : '规范 SMILES'}</span></div>
+        <div class="smiles-box">
+          <span style="flex:1">${esc(smi)}</span>
+          <button class="mut" id="copySmiBtn" title="复制">⧉</button>
+        </div>
+      </div>` : ''}
+
+      ${kvHtml}
+
+      <div>
+        <div class="sub-h">
+          <span>${isRxn ? '底物 / 产物库存联动' : '关联实验反应'}</span>
+          <button class="btn btn-sm" id="loadLinkedBtn">${isRxn ? '📦 查库存' : '⚗️ 查反应'}</button>
+        </div>
+        <div class="linked-box" id="linkedBox">${renderLinkedHtml()}</div>
+      </div>
+
+      <div>
+        <div class="sub-h">
+          <span>核磁 / 点板附件 (${atts.length})</span>
+          ${S.client.is_local && S.client.can_edit ? `<button class="btn btn-sm" id="bindLocalPathBtn">🧲 绑定本地 Bruker 目录</button>` : ''}
+        </div>
+        <div class="att-list" id="dAttList">${attHtml}</div>
+        ${S.client.can_edit ? `
+          <div class="dropzone" id="attDropzone">
+            <div style="font-size:22px">📂</div>
+            <div style="font-weight:600;margin-top:4px">拖入文件，或点击上传</div>
+            <div class="mut" style="font-size:11.5px;margin-top:2px">支持 .mnova / 点板照片 / PDF / JCAMP</div>
+          </div>` : ''}
+      </div>
+    </div>`;
+
+  document.getElementById('dStarBtn').onclick = () => {
+    const k = starKey(kind, item.uuid);
+    if (S.starred.has(k)) S.starred.delete(k); else S.starred.add(k);
+    saveStars(); updateCounts(); renderDetail();
+  };
+  if (document.getElementById('dEditBtn')) document.getElementById('dEditBtn').onclick = () => isRxn ? openReactionModal(item) : openReagentModal(item);
+  if (document.getElementById('dDelBtn')) document.getElementById('dDelBtn').onclick = () => deleteSelected(item);
+  if (document.getElementById('dCloseBtn')) document.getElementById('dCloseBtn').onclick = closeMobileDrawers;
+  if (document.getElementById('copySmiBtn')) document.getElementById('copySmiBtn').onclick = () => copyText(smi, '已复制 SMILES');
+  if (document.getElementById('copySmilesCtaBtn')) document.getElementById('copySmilesCtaBtn').onclick = () => copyText(smi, '已复制 SMILES');
+  if (document.getElementById('insertCanvasBtn')) document.getElementById('insertCanvasBtn').onclick = () => insertToCanvas(item, isRxn);
+  const dsb = document.getElementById('detailStructBox');
+  if (dsb && smi) {
+    dsb.onclick = () => openModal(title, `<div style="background:var(--soft);border-radius:12px;padding:12px;display:grid;place-items:center"><img src="${svgUrl(smi, 1040, 420)}" style="width:100%;max-height:65vh;object-fit:contain"/></div>`, `<button class="btn" onclick="closeModal()">关闭</button>`);
+  }
+  document.getElementById('loadLinkedBtn').onclick = loadLinkedForSelected;
+
+  el.querySelectorAll('.att-item').forEach(row => {
+    row.onclick = async () => {
+      const p = row.dataset.path, url = row.dataset.url, isImg = row.dataset.img === '1';
+      if (isImg) {
+        openModal('附件预览', `<img src="${url}" style="max-width:100%;border-radius:10px"/>`, `<a class="btn btn-p" href="${url}&download=1">⇩ 下载原图</a>`);
+        return;
+      }
+      if (S.client.is_local && p) {
+        try { await apiPost('/api/desktop/reveal_path', { path: p }); toast('已在资源管理器中定位附件'); }
+        catch (e) { window.open(url, '_blank'); }
+      } else window.open(url, '_blank');
+    };
+  });
+
+  const dz = document.getElementById('attDropzone');
+  if (dz) {
+    dz.onclick = () => document.getElementById('attFileInput').click();
+    dz.ondragover = e => { e.preventDefault(); dz.classList.add('over'); };
+    dz.ondragleave = () => dz.classList.remove('over');
+    dz.ondrop = e => { e.preventDefault(); dz.classList.remove('over'); uploadFiles(e.dataTransfer.files); };
+  }
+  const bPath = document.getElementById('bindLocalPathBtn');
+  if (bPath) {
+    bPath.onclick = async () => {
+      const p = prompt('粘贴本地 Bruker NMR 文件夹或附件完整路径（将自动归档至核磁库）：');
+      if (!p || !p.trim()) return;
+      try {
+        const op = isRxn ? 'add_reaction_attachment' : 'add_reagent_attachment';
+        const payload = { op, lib_id: lib.id, path: p.trim(), copy: true };
+        payload[isRxn ? 'reaction_id' : 'reagent_id'] = item.id;
+        await rpc(payload);
+        toast('已绑定并归档到核磁库');
+        await loadCurrentList();
+      } catch (e) { toast('绑定失败：' + e.message); }
+    };
+  }
+}
+
+function renderLinkedHtml() {
+  if (!S.linkedCache) return `<div class="mut" style="font-size:12px">点击上方按钮实时检索双向关联记录</div>`;
+  if (!S.linkedCache.length) return `<div class="mut" style="font-size:12px">未找到关联记录</div>`;
+  if (S.tab === 'reactions') {
+    return S.linkedCache.map(m => {
+      const bottles = (m.bottles || []).map(b => `${b.name_zh || b.name_en || b.cas} · <b>${esc(b.location || '未填位置')}</b> (${esc(b.short_code || b.status)})`).join('<br/>');
+      return `<div class="linked-item" data-jump-rgt="${m.bottles?.[0]?.id || ''}">
+        <div style="font-weight:600">${m.role === 'product' ? '产物' : '底物'} · <span class="mono">${esc(m.formula || m.smiles)}</span></div>
+        <div class="mut" style="margin-top:3px;font-size:12px">${bottles}</div>
+      </div>`;
+    }).join('');
+  }
+  return S.linkedCache.map(rx => `<div class="linked-item" data-jump-rxn="${rx.id}">
+    <div style="font-weight:600">${esc(rx.title || '反应记录')} ${rx.yield_pct != null ? `<span class="pill pill-ok">${rx.yield_pct}%</span>` : ''}</div>
+    <div class="mut" style="font-size:12px;margin-top:2px">${esc([rx.project_tag, rx.solvent, rx.catalyst].filter(Boolean).join(' · ') || '—')}</div>
+  </div>`).join('');
+}
+
+async function loadLinkedForSelected() {
+  const item = selectedItem();
+  if (!item) return;
+  try {
+    if (S.tab === 'reactions') {
+      const res = await rpc({ op: 'reaction_linked_reagents', rxn_smiles: item.rxn_smiles || '' });
+      S.linkedCache = res.items || [];
+    } else {
+      const res = await rpc({ op: 'reagent_linked_reactions', smiles: item.smiles || '', inchikey: item.inchikey || '' });
+      S.linkedCache = res.items || [];
+    }
+    const box = document.getElementById('linkedBox');
+    if (box) {
+      box.innerHTML = renderLinkedHtml();
+      box.querySelectorAll('[data-jump-rgt]').forEach(el => el.onclick = () => {
+        const id = Number(el.dataset.jumpRgt);
+        if (id) { S.selectedId = id; switchTab('reagents'); }
+      });
+      box.querySelectorAll('[data-jump-rxn]').forEach(el => el.onclick = () => {
+        const id = Number(el.dataset.jumpRxn);
+        if (id) { S.selectedId = id; switchTab('reactions'); }
+      });
+    }
+  } catch (e) { toast('联动查询失败：' + e.message); }
+}
+
+// =============================================================================
+// Actions
+// =============================================================================
+async function insertToCanvas(item, isRxn) {
+  try {
+    const payload = isRxn
+      ? { cdxml: item.raw_cdxml || '', rxn_smiles: item.rxn_smiles || '', conditions_text: item.conditions_text || '', yield_pct: item.yield_pct }
+      : { smiles: item.smiles || '' };
+    await apiPost('/api/desktop/insert_canvas', payload);
+    toast('已一键发送到 MoleculeStudio 画布！');
+  } catch (e) { toast(e.message); }
+}
+
+async function uploadFiles(files) {
+  const item = selectedItem(), lib = activeLib();
+  if (!item || !lib || !files?.length) return;
+  for (const file of files) {
+    try {
+      const b64 = await fileToBase64(file);
+      await apiPost('/api/upload_attachment', {
+        lib_id: lib.id,
+        target_kind: S.tab === 'reactions' ? 'reaction' : 'reagent',
+        target_id: item.id,
+        filename: file.name,
+        data_b64: b64,
+      });
+      toast(`已上传附件：${file.name}`);
+    } catch (e) { toast(`上传失败 (${file.name})：${e.message}`); }
+  }
+  await loadCurrentList();
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = reject;
+    fr.readAsDataURL(file);
+  });
+}
+
+async function doExportXlsx() {
+  const lib = activeLib();
+  if (!lib) return;
+  const pw = S.webPassword ? '&pw=' + encodeURIComponent(S.webPassword) : '';
+  const url = S.tab === 'reactions'
+    ? `/api/export/reactions.xlsx?lib_id=${encodeURIComponent(lib.id)}&project_tag=${encodeURIComponent(S.subFilter === '__unfiled__' ? '' : S.subFilter)}${pw}`
+    : `/api/export/reagents.xlsx?lib_id=${encodeURIComponent(lib.id)}&status=${encodeURIComponent(S.rgtStatus === '全部' ? '' : S.rgtStatus)}${pw}`;
+  window.location.href = url;
+  toast('正在导出 .xlsx…');
+}
+
+async function doSyncOrRefresh() {
+  const lib = activeLib();
+  if (lib && lib.mode === 'remote') {
+    try {
+      const res = await rpc({ op: 'sync_library', lib_id: lib.id });
+      toast(`同步完成：试剂 +${res.sync.synced_reagents}，反应 +${res.sync.synced_reactions}`);
+    } catch (e) { toast(e.message); }
+  }
+  await loadRegistryAndCounts();
+  await loadCurrentList();
+  toast('已刷新最新数据');
+}
+
+async function deleteSelected(item) {
+  const lib = activeLib();
+  if (!lib || !confirm(`确定删除「${item.title || item.name_zh || item.name_en || item.cas || '此记录'}」吗？`)) return;
+  try {
+    await rpc({ op: S.tab === 'reactions' ? 'delete_reaction' : 'delete_reagent', lib_id: lib.id, uuid: item.uuid });
+    toast('已删除');
+    S.selectedId = null;
+    closeMobileDrawers();
+    await loadCurrentList();
+  } catch (e) { toast('删除失败：' + e.message); }
+}
+
+function copyText(txt, okMsg = '已复制') {
+  if (!txt) return;
+  if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt).then(() => toast(okMsg)).catch(() => fallbackCopy(txt, okMsg));
+  else fallbackCopy(txt, okMsg);
+}
+function fallbackCopy(txt, okMsg) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  toast(okMsg);
+}
+
+// =============================================================================
+// Modals: Reaction, Reagent (with Dropdown Combos), Database Settings, Share, Libs
+// =============================================================================
+function openModal(title, bodyHtml, footHtml = '') {
+  document.getElementById('modalTitle').textContent = title;
+  document.getElementById('modalBody').innerHTML = bodyHtml;
+  document.getElementById('modalFoot').innerHTML = footHtml;
+  document.getElementById('modalBackdrop').classList.add('open');
+}
+function closeModal() {
+  if (window._wizKeyHandler) { window.removeEventListener('keydown', window._wizKeyHandler); window._wizKeyHandler = null; }
+  if (window._wizPasteHandler) { window.removeEventListener('paste', window._wizPasteHandler); window._wizPasteHandler = null; }
+  document.getElementById('modalBackdrop').classList.remove('open');
+}
+
+function gatherComboOptions(fieldKey) {
+  const preset = fieldKey === 'location'
+    ? flattenLocationTree(S.ui.location_tree)
+    : (S.ui.presets[fieldKey] || DEFAULT_PRESETS[fieldKey] || []);
+  const fromDb = S.reagents.map(r => (r[fieldKey] || '').trim()).filter(Boolean);
+  return [...new Set([...preset, ...fromDb])].slice(0, 80);
+}
+
+// CAS formatting & official check-digit validation (mirrors RFID-Chemical-Inventory APK)
+function formatCasDigits(digits) {
+  const d = (digits || '').replace(/\D/g, '').slice(0, 10);
+  if (d.length <= 3) return d;
+  return `${d.slice(0, -3)}-${d.slice(-3, -1)}-${d.slice(-1)}`;
+}
+function validateCasDigits(digits) {
+  const d = (digits || '').replace(/\D/g, '');
+  if (d.length < 5 || d.length > 10) return { ok: false, msg: d.length ? 'CAS 需 5~10 位数字' : '' };
+  const check = Number(d[d.length - 1]);
+  const body = d.slice(0, -1);
+  let sum = 0;
+  for (let i = 0; i < body.length; i++) sum += Number(body[body.length - 1 - i]) * (i + 1);
+  return sum % 10 === check
+    ? { ok: true, msg: '✓ CAS 校验位通过' }
+    : { ok: false, msg: '✗ 校验位不通过，请核对数字' };
+}
+
+function openReagentModal(init = {}, forceForm = false) {
+  const isEdit = Boolean(init.uuid);
+  if (!isEdit && !forceForm) {
+    openReagentWizard(init);
+    return;
+  }
+  openReagentFormModal(init);
+}
+
+function openReagentWizard(init = {}) {
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const enabledKeys = new Set(S.ui.intake_fields);
+  const steps = INTAKE_FIELDS.filter(f => enabledKeys.has(f.key));
+  if (!steps.length) { openReagentFormModal(init); return; }
+
+  const draft = {
+    quantity: '1',
+    status: '在库',
+    created_date: todayStr,
+    creator: currentActor(),
+    ...init,
+  };
+  let stepIdx = 0; // 0..steps.length (steps.length = final review/save step)
+  let specNum = '';
+  let locPath = []; // array of selected node indices into S.ui.location_tree
+  let casDigits = (draft.cas || '').replace(/\D/g, '');
+  let casCheckMsg = '';
+  let casOk = false;
+
+  function getLocNodesAt(pathArr) {
+    let nodes = S.ui.location_tree || [];
+    const names = [];
+    for (const idx of pathArr) {
+      if (!nodes[idx]) break;
+      names.push(nodes[idx].name);
+      nodes = nodes[idx].children || [];
+    }
+    return { nodes, names };
+  }
+
+  async function resolveCasPreview(casStr) {
+    if (!/^\d{2,7}-\d{2}-\d$/.test(casStr)) return;
+    const pEl = document.getElementById('wizCasPrev');
+    if (pEl) pEl.innerHTML = `<span class="mut" style="font-size:12px">正在查询中英文名与结构…</span>`;
+    try {
+      const lib = activeLib('reagent');
+      const res = await rpc({ op: 'lookup_cas', cas: casStr, lib_id: lib ? lib.id : '' });
+      if (res.smiles) draft.smiles = res.smiles;
+      if (res.name_zh) draft.name_zh = res.name_zh;
+      if (res.name_en) draft.name_en = res.name_en;
+      const box = document.getElementById('wizCasPrev');
+      if (box) {
+        const nameLine = [res.name_zh, res.name_en].filter(Boolean).join(' · ');
+        const metaLine = [res.formula, res.mw ? 'MW ' + Number(res.mw).toFixed(1) : ''].filter(Boolean).join(' · ');
+        box.innerHTML = `
+          ${res.smiles ? `<img src="${svgUrl(res.smiles, 160, 82)}" style="max-height:80px;flex-shrink:0"/>` : ''}
+          <div style="text-align:left;min-width:0">
+            ${nameLine ? `<div style="font-weight:700;font-size:13.5px;color:var(--ok)">✓ ${esc(nameLine)}</div>` : ''}
+            ${metaLine ? `<div class="mut mono" style="font-size:11.5px;margin-top:2px">${esc(metaLine)}</div>` : ''}
+          </div>`;
+      }
+      // Update top summary pills live without disrupting keypad
+      const pills = document.querySelectorAll('.wiz-pill');
+      steps.forEach((sf, i) => {
+        if (pills[i]) {
+          const val = (draft[sf.key] || '').trim();
+          pills[i].textContent = sf.label + (val ? '：' + val.slice(0, 14) : '');
+        }
+      });
+    } catch (e) {
+      const box = document.getElementById('wizCasPrev');
+      if (box) box.innerHTML = '';
+    }
+  }
+
+  function renderStep() {
+    const total = steps.length;
+    const isReview = stepIdx >= total;
+    const pct = Math.round((Math.min(stepIdx + 1, total + 1) / (total + 1)) * 100);
+
+    const pillsHtml = steps.map((f, idx) => {
+      const val = (draft[f.key] || '').trim();
+      const cls = idx === stepIdx ? 'wiz-pill cur' : 'wiz-pill';
+      return `<span class="${cls}" data-jump="${idx}">${esc(f.label)}${val ? '：' + esc(val.slice(0, 14)) : ''}</span>`;
+    }).join('');
+
+    const headerHtml = `
+      <div class="wiz-prog">
+        <span>${isReview ? '最后一步 · 确认入库信息' : `步骤 ${stepIdx + 1} / ${total}`}</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button style="color:var(--pri);font-weight:600;font-size:12px" id="wizSwitchFormBtn">切换完整表单</button>
+          <button style="color:var(--mut);font-size:12px" id="wizOpenSetBtn">⚙️ 入库设置</button>
+        </div>
+      </div>
+      <div class="wiz-bar"><div class="wiz-bar-fill" style="width:${pct}%"></div></div>
+      <div class="wiz-pills">${pillsHtml}</div>`;
+
+    let bodyHtml = headerHtml;
+    let footHtml = '';
+
+    if (isReview) {
+      const sumItems = steps.map((f, idx) => `
+        <div class="wiz-sum-item" data-jump="${idx}">
+          <div class="mut" style="font-size:11.5px">${esc(f.label)}</div>
+          <div style="font-weight:600;font-size:13.5px;margin-top:2px;word-break:break-word">${esc(draft[f.key] || '—')}</div>
+        </div>`).join('');
+      bodyHtml += `
+        <div class="wiz-step-title">核对并保存试剂</div>
+        ${draft.smiles ? `<div class="struct-canvas" style="height:115px;border-radius:12px;border:1px solid var(--line)"><img src="${svgUrl(draft.smiles, 340, 108)}"/></div>` : ''}
+        <div class="wiz-summary">${sumItems}</div>
+        <div class="mut" style="font-size:12px">点击上方任意一项可快速返回修改</div>`;
+      footHtml = `
+        <button class="btn" id="wizPrevBtn">← 上一步</button>
+        <button class="btn" id="wizSaveNextBtn" style="border-color:var(--pri);color:var(--pri)">✓ 保存并继续录入</button>
+        <button class="btn btn-p" id="wizSaveDoneBtn">✓ 保存试剂</button>`;
+    } else {
+      const f = steps[stepIdx];
+      bodyHtml += `<div class="wiz-step-title">${esc(f.label)}</div>`;
+
+      if (f.key === 'cas') {
+        const formatted = formatCasDigits(casDigits);
+        const chk = validateCasDigits(casDigits);
+        casOk = chk.ok; casCheckMsg = chk.msg;
+        bodyHtml += `
+          <div class="wiz-display">
+            <span class="wiz-display-val" id="wizCasDisp">${esc(formatted || '只输数字，自动加横线')}</span>
+            <span style="font-size:12px;font-weight:600;color:${chk.ok ? 'var(--ok)' : (casDigits ? 'var(--rose)' : 'var(--mut)')}" id="wizCasStatus">${esc(chk.msg)}</span>
+          </div>
+          <div id="wizCasPrev" style="display:flex;align-items:center;justify-content:center;gap:12px;min-height:24px">
+            ${draft.smiles ? `<img src="${svgUrl(draft.smiles, 280, 90)}" style="max-height:88px"/>` : ''}
+          </div>
+          <div class="numpad">
+            ${['1','2','3','4','5','6','7','8','9','清空','0','退格'].map(k =>
+              `<button class="num-key ${k.length > 1 ? 'fn' : ''}" data-key="${k}">${k}</button>`).join('')}
+          </div>`;
+      } else if (f.key === 'spec') {
+        const quickSpecs = gatherComboOptions('spec').slice(0, 8);
+        const units = ['mg', 'g', 'kg', 'mL', 'L', '支', '瓶', '盒'];
+        bodyHtml += `
+          <div class="wiz-display">
+            <span class="wiz-display-val" id="wizSpecDisp">${esc(specNum ? specNum + ' (请点单位)' : (draft.spec || '点快捷规格，或输数字+单位'))}</span>
+          </div>
+          <div class="wiz-grid">
+            ${quickSpecs.map(o => `<button class="big-opt ${draft.spec === o ? 'on' : ''}" data-pick="${esc(o)}">${esc(o)}</button>`).join('')}
+          </div>
+          <div style="font-size:12px;color:var(--mut);margin-top:4px">或自定义规格：先点数字，再点单位</div>
+          <div class="numpad">
+            ${['1','2','3','4','5','6','7','8','9','.','0','退格'].map(k =>
+              `<button class="num-key ${k === '退格' ? 'fn' : ''}" data-skey="${k}">${k}</button>`).join('')}
+          </div>
+          <div class="wiz-unit-grid">
+            ${units.map(u => `<button class="wiz-unit-btn" data-unit="${u}">${u}</button>`).join('')}
+          </div>`;
+      } else if (f.key === 'quantity') {
+        const nums = ['1', '2', '3', '4', '5', '6', '8', '10'];
+        bodyHtml += `
+          <div class="wiz-grid">
+            ${nums.map(n => `<button class="big-opt ${String(draft.quantity) === n ? 'on' : ''}" data-pick="${n}">${n} 瓶</button>`).join('')}
+          </div>
+          <div class="wiz-custom-row">
+            <input id="wizTextInput" type="number" value="${esc(draft.quantity || '1')}" placeholder="自定义数量"/>
+            <button class="btn btn-p" id="wizCustomOkBtn" style="height:42px;padding:0 18px">确定</button>
+          </div>`;
+      } else if (f.key === 'location') {
+        const { nodes: curNodes, names: curNames } = getLocNodesAt(locPath);
+        const liveStr = curNames.length ? curNames.join(' / ') : (draft.location || '');
+        const crumbHtml = curNames.length
+          ? `<span class="loc-crumb-seg" data-loc-depth="0">全部</span>` + curNames.map((nm, d) =>
+              `<span class="mut">/</span><span class="loc-crumb-seg" data-loc-depth="${d + 1}">${esc(nm)}</span>`).join('')
+          : `<span class="mut" style="font-weight:500;font-size:13.5px">${liveStr ? esc(liveStr) : '点击下方大按钮逐级选择位置…'}</span>`;
+        bodyHtml += `
+          <div class="loc-path-bar">
+            <div class="loc-crumb">${crumbHtml}</div>
+            <div style="display:flex;gap:6px">
+              ${curNames.length ? `<button class="btn btn-sm" id="locBackBtn">← 上一级</button>` : ''}
+              ${curNames.length ? `<button class="btn btn-sm btn-p" id="locConfirmCurBtn">✓ 就选这里</button>` : ''}
+            </div>
+          </div>
+          <div class="wiz-grid">
+            ${curNodes.map((nd, idx) => {
+              const hasSub = nd.children && nd.children.length > 0;
+              return `<button class="big-opt" data-loc-idx="${idx}">
+                <span>${esc(nd.name)}${hasSub ? ` <span style="opacity:.65;font-size:12px">▸</span>` : ''}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          <div class="wiz-custom-row">
+            <input id="wizTextInput" value="${esc(liveStr)}" placeholder="或直接输入自定义位置（支持用 / 分隔多级）…"/>
+            <button class="btn btn-p" id="wizCustomOkBtn" style="height:42px;padding:0 18px">确定</button>
+          </div>`;
+      } else if (f.select || f.combo) {
+        const opts = f.select ? f.select : gatherComboOptions(f.key);
+        bodyHtml += `
+          <div class="wiz-grid">
+            ${opts.map(o => `<button class="big-opt ${draft[f.key] === o ? 'on' : ''}" data-pick="${esc(o)}">${esc(o)}</button>`).join('')}
+          </div>
+          ${!f.select ? `
+          <div class="wiz-custom-row">
+            <input id="wizTextInput" value="${esc(draft[f.key] || '')}" placeholder="没有想要的？直接输入自定义${esc(f.label)}…"/>
+            <button class="btn btn-p" id="wizCustomOkBtn" style="height:42px;padding:0 18px">确定</button>
+          </div>` : ''}`;
+      } else {
+        const isArea = Boolean(f.textarea);
+        bodyHtml += `
+          ${f.key === 'smiles' ? `<div class="struct-canvas" style="height:110px;border-radius:11px;border:1px solid var(--line)" id="wizSmiPrev">${draft.smiles ? `<img src="${svgUrl(draft.smiles, 320, 102)}"/>` : `<span class="mut">粘贴或输入 SMILES 实时预览</span>`}</div>` : ''}
+          ${isArea
+            ? `<textarea id="wizTextInput" rows="4" style="font-size:15px" placeholder="输入${esc(f.label)}…">${esc(draft[f.key] || '')}</textarea>`
+            : `<input id="wizTextInput" style="height:46px;font-size:16px" class="${f.key === 'smiles' || f.key === 'barcode' ? 'mono' : ''}" value="${esc(draft[f.key] || '')}" placeholder="输入${esc(f.label)}…"/>`}`;
+      }
+
+      footHtml = `
+        ${stepIdx > 0 ? `<button class="btn" id="wizPrevBtn">← 上一步</button>` : `<button class="btn" onclick="closeModal()">取消</button>`}
+        <button class="btn" id="wizSkipBtn">跳过</button>
+        <button class="btn btn-p" id="wizNextBtn" style="min-width:110px">${stepIdx === total - 1 ? '去确认 →' : '下一步 →'}</button>`;
+    }
+
+    openModal('快速入库向导', bodyHtml, footHtml);
+
+    // Wire common header & jump pills
+    document.getElementById('wizSwitchFormBtn').onclick = () => openReagentFormModal(draft);
+    document.getElementById('wizOpenSetBtn').onclick = () => openDatabaseSettingsModal('intake');
+    document.querySelectorAll('[data-jump]').forEach(el => {
+      el.onclick = () => { stepIdx = Number(el.dataset.jump); renderStep(); };
+    });
+
+    const prevBtn = document.getElementById('wizPrevBtn');
+    if (prevBtn) prevBtn.onclick = () => { stepIdx = Math.max(0, stepIdx - 1); renderStep(); };
+
+    if (isReview) {
+      const doSave = async keepGoing => {
+        const lib = activeLib('reagent');
+        if (!lib) return toast('请先创建试剂库');
+        const data = { ...draft };
+        delete data.uuid;
+        if (!data.quantity) data.quantity = '1';
+        if (!data.status) data.status = '在库';
+        if (!data.created_date) data.created_date = todayStr;
+        if (!data.creator) data.creator = currentActor();
+        try {
+          const res = await rpc({ op: 'upsert_reagent', lib_id: lib.id, data });
+          if (res.item?.id) S.selectedId = res.item.id;
+          await loadCurrentList();
+          if (keepGoing) {
+            toast('已保存！继续录入下一瓶');
+            openReagentWizard({ location: data.location, brand: data.brand, supplier: data.supplier });
+          } else {
+            closeModal();
+            toast('试剂入库成功！');
+          }
+        } catch (e) { toast('保存失败：' + e.message); }
+      };
+      document.getElementById('wizSaveDoneBtn').onclick = () => doSave(false);
+      document.getElementById('wizSaveNextBtn').onclick = () => doSave(true);
+      return;
+    }
+
+    const f = steps[stepIdx];
+    const goNext = () => { stepIdx++; renderStep(); };
+    const skipBtn = document.getElementById('wizSkipBtn');
+    if (skipBtn) skipBtn.onclick = goNext;
+
+    // Multi-level location tree buttons
+    if (f.key === 'location') {
+      document.querySelectorAll('[data-loc-depth]').forEach(el => {
+        el.onclick = () => {
+          locPath = locPath.slice(0, Number(el.dataset.locDepth));
+          const { names } = getLocNodesAt(locPath);
+          draft.location = names.join('/');
+          renderStep();
+        };
+      });
+      const lb = document.getElementById('locBackBtn');
+      if (lb) lb.onclick = () => {
+        locPath.pop();
+        const { names } = getLocNodesAt(locPath);
+        draft.location = names.join('/');
+        renderStep();
+      };
+      const lc = document.getElementById('locConfirmCurBtn');
+      if (lc) lc.onclick = () => {
+        const { names } = getLocNodesAt(locPath);
+        if (names.length) draft.location = names.join('/');
+        locPath = [];
+        goNext();
+      };
+      document.querySelectorAll('[data-loc-idx]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.locIdx);
+          const { nodes } = getLocNodesAt(locPath);
+          const picked = nodes[idx];
+          if (!picked) return;
+          locPath.push(idx);
+          const { names } = getLocNodesAt(locPath);
+          draft.location = names.join('/');
+          if (picked.children && picked.children.length > 0) {
+            renderStep(); // drill down & show longer path in real time!
+          } else {
+            locPath = [];
+            goNext(); // leaf node -> auto-advance!
+          }
+        };
+      });
+    }
+
+    // Big option buttons -> 1-tap select & auto-advance!
+    document.querySelectorAll('.big-opt[data-pick]').forEach(btn => {
+      btn.onclick = () => {
+        draft[f.key] = btn.dataset.pick;
+        goNext();
+      };
+    });
+
+    // Clean up previous wizard keyboard listeners before re-attaching for current step
+    if (window._wizKeyHandler) { window.removeEventListener('keydown', window._wizKeyHandler); window._wizKeyHandler = null; }
+    if (window._wizPasteHandler) { window.removeEventListener('paste', window._wizPasteHandler); window._wizPasteHandler = null; }
+
+    // CAS keypad + physical keyboard & paste support
+    if (f.key === 'cas') {
+      const applyCasKey = k => {
+        if (k === '清空') casDigits = '';
+        else if (k === '退格') casDigits = casDigits.slice(0, -1);
+        else if (/^\d$/.test(k) && casDigits.length < 10) casDigits += k;
+        else return;
+        const fmt = formatCasDigits(casDigits);
+        draft.cas = fmt;
+        const chk = validateCasDigits(casDigits);
+        const dEl = document.getElementById('wizCasDisp');
+        const stEl = document.getElementById('wizCasStatus');
+        if (dEl) dEl.textContent = fmt || '只输数字，自动加横线（支持电脑键盘）';
+        if (stEl) {
+          stEl.textContent = chk.msg;
+          stEl.style.color = chk.ok ? 'var(--ok)' : (casDigits ? 'var(--rose)' : 'var(--mut)');
+        }
+        if (chk.ok) resolveCasPreview(fmt);
+      };
+      document.querySelectorAll('[data-key]').forEach(btn => {
+        btn.onclick = () => applyCasKey(btn.dataset.key);
+      });
+      window._wizKeyHandler = e => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.key >= '0' && e.key <= '9') { e.preventDefault(); applyCasKey(e.key); }
+        else if (e.key === 'Backspace') { e.preventDefault(); applyCasKey('退格'); }
+        else if (e.key === 'Delete') { e.preventDefault(); applyCasKey('清空'); }
+        else if (e.key === 'Enter') { e.preventDefault(); document.getElementById('wizNextBtn')?.click(); }
+      };
+      window._wizPasteHandler = e => {
+        const txt = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+        const digits = txt.replace(/\D/g, '').slice(0, 10);
+        if (digits) {
+          e.preventDefault();
+          casDigits = '';
+          for (const ch of digits) casDigits += ch;
+          applyCasKey('');
+          // Force display update
+          const fmt = formatCasDigits(casDigits);
+          draft.cas = fmt;
+          const chk = validateCasDigits(casDigits);
+          const dEl = document.getElementById('wizCasDisp');
+          const stEl = document.getElementById('wizCasStatus');
+          if (dEl) dEl.textContent = fmt;
+          if (stEl) { stEl.textContent = chk.msg; stEl.style.color = chk.ok ? 'var(--ok)' : 'var(--rose)'; }
+          if (chk.ok) resolveCasPreview(fmt);
+        }
+      };
+      window.addEventListener('keydown', window._wizKeyHandler);
+      window.addEventListener('paste', window._wizPasteHandler);
+    }
+
+    // Spec keypad + unit buttons + physical keyboard support
+    if (f.key === 'spec') {
+      const applySpecKey = k => {
+        if (k === '退格') specNum = specNum.slice(0, -1);
+        else if (k === '.' && specNum.includes('.')) return;
+        else if ((/^\d$/.test(k) || k === '.') && specNum.length < 8) specNum += k;
+        else return;
+        const dEl = document.getElementById('wizSpecDisp');
+        if (dEl) dEl.textContent = specNum ? `${specNum} (请点下方单位)` : (draft.spec || '点快捷规格，或输数字+单位');
+      };
+      document.querySelectorAll('[data-skey]').forEach(btn => {
+        btn.onclick = () => applySpecKey(btn.dataset.skey);
+      });
+      document.querySelectorAll('[data-unit]').forEach(btn => {
+        btn.onclick = () => {
+          const num = specNum || '100';
+          draft.spec = `${num} ${btn.dataset.unit}`;
+          specNum = '';
+          goNext();
+        };
+      });
+      window._wizKeyHandler = e => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if ((e.key >= '0' && e.key <= '9') || e.key === '.') { e.preventDefault(); applySpecKey(e.key); }
+        else if (e.key === 'Backspace') { e.preventDefault(); applySpecKey('退格'); }
+        else if (e.key === 'Enter') { e.preventDefault(); document.getElementById('wizNextBtn')?.click(); }
+      };
+      window.addEventListener('keydown', window._wizKeyHandler);
+    }
+
+    const txtInput = document.getElementById('wizTextInput');
+    if (txtInput && !f.combo && f.key !== 'quantity') {
+      setTimeout(() => txtInput.focus(), 40);
+      if (f.key === 'smiles') {
+        txtInput.oninput = () => {
+          const v = txtInput.value.trim();
+          const p = document.getElementById('wizSmiPrev');
+          if (p) p.innerHTML = v ? `<img src="${svgUrl(v, 320, 102)}"/>` : `<span class="mut">粘贴或输入 SMILES 实时预览</span>`;
+        };
+      }
+      txtInput.onkeydown = e => {
+        if (e.key === 'Enter' && !f.textarea) { e.preventDefault(); draft[f.key] = txtInput.value.trim(); goNext(); }
+      };
+    }
+    const customOk = document.getElementById('wizCustomOkBtn');
+    if (customOk && txtInput) {
+      customOk.onclick = () => {
+        const v = txtInput.value.trim();
+        if (!v) return toast('请先输入内容');
+        draft[f.key] = v;
+        goNext();
+      };
+      txtInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); customOk.click(); } };
+    }
+
+    document.getElementById('wizNextBtn').onclick = () => {
+      if (txtInput && !f.combo && f.key !== 'quantity') draft[f.key] = txtInput.value.trim();
+      else if (f.key === 'cas' && casDigits) {
+        const chk = validateCasDigits(casDigits);
+        if (!chk.ok && !confirm('当前 CAS 号校验位未通过，是否仍要继续？')) return;
+        draft.cas = formatCasDigits(casDigits);
+      }
+      goNext();
+    };
+  }
+
+  renderStep();
+}
+
+function openReagentFormModal(init = {}) {
+  const isEdit = Boolean(init.uuid);
+  const enabledKeys = new Set(S.ui.intake_fields);
+  const fieldsToShow = INTAKE_FIELDS.filter(f => enabledKeys.has(f.key) || (isEdit && init[f.key]));
+  const todayStr = new Date().toISOString().slice(0, 10);
+
+  const datalists = [];
+  const fieldHtml = fieldsToShow.map(f => {
+    let val = init[f.key] ?? '';
+    if (!isEdit && f.key === 'quantity' && !val) val = '1';
+    if (!isEdit && f.key === 'status' && !val) val = '在库';
+    if (!isEdit && f.key === 'created_date' && !val) val = todayStr;
+    if (!isEdit && f.key === 'creator' && !val) val = currentActor();
+
+    const cls = f.full ? 'field full' : 'field';
+    if (f.select) {
+      return `<div class="${cls}"><label>${esc(f.label)}</label>
+        <select id="rf_${f.key}">${f.select.map(o => `<option ${val === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>`;
+    }
+    if (f.textarea) {
+      return `<div class="${cls}"><label>${esc(f.label)}</label><textarea id="rf_${f.key}" rows="2">${esc(val)}</textarea></div>`;
+    }
+    if (f.combo) {
+      const dlId = `dl_${f.key}`;
+      const opts = gatherComboOptions(f.key);
+      datalists.push(`<datalist id="${dlId}">${opts.map(o => `<option value="${esc(o)}"></option>`).join('')}</datalist>`);
+      return `<div class="${cls}"><label>${esc(f.label)} <span class="mut" style="font-weight:400">(可选或手填)</span></label>
+        <div class="combo-wrap"><input id="rf_${f.key}" list="${dlId}" value="${esc(val)}" placeholder="点击下拉选择或直接输入" autocomplete="off"/><span class="combo-arrow">▾</span></div></div>`;
+    }
+    const mono = (f.key === 'cas' || f.key === 'smiles' || f.key === 'barcode') ? 'mono' : '';
+    const ph = f.key === 'cas' ? '输入 CAS 自动解析结构，如 67-68-5' : (f.key === 'expiry_date' || f.key === 'created_date' ? 'YYYY-MM-DD' : '');
+    return `<div class="${cls}"><label>${esc(f.label)}</label><input id="rf_${f.key}" class="${mono}" value="${esc(val)}" placeholder="${esc(ph)}"/></div>`;
+  }).join('');
+
+  const body = `
+    <div class="struct-canvas" style="height:115px;border-radius:11px;border:1px solid var(--line)" id="mRgtPreview">
+      ${init.smiles ? `<img src="${svgUrl(init.smiles, 340, 108)}"/>` : `<span class="mut">输入 SMILES 或 CAS 实时解析结构</span>`}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;gap:8px;flex-wrap:wrap">
+      <span class="mut">当前按「入库设置」显示 ${fieldsToShow.length} 个字段</span>
+      <div style="display:flex;gap:10px">
+        ${!isEdit ? `<button style="color:var(--pri);font-weight:600" id="jumpWizBtn">⚡ 切回大按钮向导</button>` : ''}
+        <button class="mut" id="jumpIntakeSetBtn" style="color:var(--pri);font-weight:600">⚙️ 入库设置</button>
+      </div>
+    </div>
+    <div class="form-grid">${fieldHtml}</div>
+    ${datalists.join('')}`;
+
+  openModal(isEdit ? '编辑试剂' : '录入试剂（完整表单）', body,
+    `<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-p" id="saveRgtBtn">保存试剂</button>`);
+
+  if (document.getElementById('jumpWizBtn')) document.getElementById('jumpWizBtn').onclick = () => openReagentWizard(init);
+  document.getElementById('jumpIntakeSetBtn').onclick = () => openDatabaseSettingsModal('intake');
+
+  const smiEl = document.getElementById('rf_smiles');
+  const casEl = document.getElementById('rf_cas');
+  const refreshPreview = v => {
+    document.getElementById('mRgtPreview').innerHTML = v ? `<img src="${svgUrl(v, 340, 108)}"/>` : `<span class="mut">输入 SMILES 或 CAS 实时解析结构</span>`;
+  };
+  if (smiEl) smiEl.oninput = () => refreshPreview(smiEl.value.trim());
+  if (casEl) {
+    let casTimer = null;
+    casEl.oninput = () => {
+      clearTimeout(casTimer);
+      const cas = casEl.value.trim();
+      if (!/^\d{2,7}-\d{2}-\d$/.test(cas)) return;
+      casTimer = setTimeout(async () => {
+        try {
+          const lib = activeLib('reagent');
+          const res = await rpc({ op: 'lookup_cas', cas, lib_id: lib ? lib.id : '' });
+          const zhEl = document.getElementById('rf_name_zh');
+          const enEl = document.getElementById('rf_name_en');
+          if (res.name_zh && zhEl && !zhEl.value.trim()) zhEl.value = res.name_zh;
+          if (res.name_en && enEl && !enEl.value.trim()) enEl.value = res.name_en;
+          if (res.smiles) {
+            if (smiEl && !smiEl.value.trim()) smiEl.value = res.smiles;
+            refreshPreview(res.smiles);
+          }
+          if (res.name_zh || res.name_en) toast(`已识别：${res.name_zh || res.name_en}`);
+        } catch (e) {}
+      }, 300);
+    };
+  }
+
+  document.getElementById('saveRgtBtn').onclick = async () => {
+    const lib = activeLib('reagent');
+    if (!lib) return toast('请先创建试剂库');
+    const data = { ...init };
+    if (!isEdit) delete data.uuid;
+    fieldsToShow.forEach(f => {
+      const el = document.getElementById('rf_' + f.key);
+      if (el) data[f.key] = el.value.trim();
+    });
+    if (!data.quantity) data.quantity = '1';
+    if (!data.status) data.status = '在库';
+    if (!data.created_date) data.created_date = todayStr;
+    if (!data.creator) data.creator = currentActor();
+    try {
+      const res = await rpc({ op: 'upsert_reagent', lib_id: lib.id, data });
+      closeModal();
+      toast('试剂已保存');
+      if (res.item?.id) S.selectedId = res.item.id;
+      await loadCurrentList();
+    } catch (e) { toast('保存失败：' + e.message); }
+  };
+}
+
+function openReactionModal(init = {}) {
+  const isEdit = Boolean(init.uuid);
+  const body = `
+    <div class="struct-canvas" style="height:120px;border-radius:11px;border:1px solid var(--line)" id="mRxnPreview">
+      ${init.rxn_smiles ? `<img src="${svgUrl(init.rxn_smiles, 420, 115)}"/>` : `<span class="mut">输入反应 SMILES 实时预览结构</span>`}
+    </div>
+    <div class="form-grid">
+      <div class="field"><label>反应标题 *</label><input id="f_title" value="${esc(init.title || `反应记录 ${new Date().toISOString().slice(0, 10)}`)}"/></div>
+      <div class="field"><label>项目标签</label><input id="f_proj" value="${esc(init.project_tag || '')}" placeholder="例如：光催化偶联"/></div>
+      <div class="field full"><label>反应 SMILES (底物>试剂>产物 或 底物>>产物)</label><input id="f_smi" class="mono" value="${esc(init.rxn_smiles || '')}" placeholder="CC(=O)O.CCO>>CC(=O)OCC"/></div>
+      <div class="field"><label>底物用量</label><input id="f_ramt" value="${esc(init.reactant_amount || '')}" placeholder="5 g / 1 mmol"/></div>
+      <div class="field"><label>产物质量</label><input id="f_pamt" value="${esc(init.product_amount || '')}" placeholder="4.2 g"/></div>
+      <div class="field"><label>溶剂</label><input id="f_solv" value="${esc(init.solvent || '')}" placeholder="DMSO / DMF / THF"/></div>
+      <div class="field"><label>催化剂</label><input id="f_cat" value="${esc(init.catalyst || '')}" placeholder="Pd(PPh3)4 5 mol%"/></div>
+      <div class="field"><label>温度</label><input id="f_temp" value="${esc(init.temperature || '')}" placeholder="r.t. / 80 °C"/></div>
+      <div class="field"><label>反应时间</label><input id="f_time" value="${esc(init.time_text || '')}" placeholder="12 h"/></div>
+      <div class="field"><label>光源 / 波长</label><input id="f_wave" value="${esc(init.wavelength || '')}" placeholder="450 nm Blue LED"/></div>
+      <div class="field"><label>气氛</label><input id="f_atm" value="${esc(init.atmosphere || '')}" placeholder="N₂ / Ar / Air"/></div>
+      <div class="field"><label>产率 (%)</label><input id="f_yield" type="number" step="0.1" value="${init.yield_pct != null ? init.yield_pct : ''}" placeholder="0-100"/></div>
+      <div class="field"><label>记录人</label><input id="f_author" value="${esc(init.author || currentActor())}"/></div>
+      <div class="field full"><label>纯化方式</label><input id="f_pur" value="${esc(init.purification || '')}" placeholder="柱层析 PE:EA = 5:1"/></div>
+      <div class="field full"><label>实验笔记</label><textarea id="f_notes" rows="3">${esc(init.notes || '')}</textarea></div>
+    </div>`;
+  openModal(isEdit ? '编辑反应记录' : '录入反应记录', body,
+    `<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-p" id="saveRxnBtn">保存反应</button>`);
+  const smiEl = document.getElementById('f_smi');
+  smiEl.oninput = () => {
+    const v = smiEl.value.trim();
+    document.getElementById('mRxnPreview').innerHTML = v ? `<img src="${svgUrl(v, 420, 115)}"/>` : `<span class="mut">输入反应 SMILES 实时预览结构</span>`;
+  };
+  document.getElementById('saveRxnBtn').onclick = async () => {
+    const lib = activeLib('reaction');
+    if (!lib) return toast('请先创建反应库');
+    const yv = document.getElementById('f_yield').value.trim();
+    const data = {
+      uuid: init.uuid || undefined,
+      title: document.getElementById('f_title').value.trim(),
+      project_tag: document.getElementById('f_proj').value.trim(),
+      rxn_smiles: smiEl.value.trim(),
+      reactant_amount: document.getElementById('f_ramt').value.trim(),
+      product_amount: document.getElementById('f_pamt').value.trim(),
+      solvent: document.getElementById('f_solv').value.trim(),
+      catalyst: document.getElementById('f_cat').value.trim(),
+      temperature: document.getElementById('f_temp').value.trim(),
+      time_text: document.getElementById('f_time').value.trim(),
+      wavelength: document.getElementById('f_wave').value.trim(),
+      atmosphere: document.getElementById('f_atm').value.trim(),
+      yield_pct: yv === '' ? null : parseFloat(yv),
+      author: document.getElementById('f_author').value.trim() || currentActor(),
+      purification: document.getElementById('f_pur').value.trim(),
+      notes: document.getElementById('f_notes').value.trim(),
+      raw_cdxml: init.raw_cdxml || '',
+    };
+    try {
+      const res = await rpc({ op: 'upsert_reaction', lib_id: lib.id, data });
+      closeModal();
+      toast('反应已保存');
+      if (res.item?.id) S.selectedId = res.item.id;
+      await loadCurrentList();
+    } catch (e) { toast('保存失败：' + e.message); }
+  };
+}
+
+function openDatabaseSettingsModal(activeTab = 'intake') {
+  // Working draft copies for list/tree editing inside the settings modal
+  const draftPresets = JSON.parse(JSON.stringify(S.ui.presets || DEFAULT_PRESETS));
+  const draftLocTree = JSON.parse(JSON.stringify(S.ui.location_tree || DEFAULT_LOCATION_TREE));
+  let draftIntakeFields = [...S.ui.intake_fields];
+  let presetSubTab = 'location'; // 'location' | 'spec' | 'purity' | 'brand' | 'supplier' | 'category'
+
+  function getTreeNodeByPath(pathStr) {
+    const idxs = pathStr.split('.').map(Number);
+    let arr = draftLocTree, node = null;
+    for (let i = 0; i < idxs.length; i++) {
+      node = arr[idxs[i]];
+      if (!node) return { arr: null, idx: -1, node: null };
+      if (i < idxs.length - 1) arr = node.children || (node.children = []);
+      else return { arr, idx: idxs[i], node };
+    }
+    return { arr: null, idx: -1, node: null };
+  }
+
+  function renderTreeRows(nodes, prefixPath = '', depth = 0) {
+    return (nodes || []).map((nd, i) => {
+      const p = prefixPath ? `${prefixPath}.${i}` : `${i}`;
+      const indent = depth > 0 ? `<span style="display:inline-block;width:${depth * 18}px"></span><span class="tree-indent"></span>` : '';
+      const subCnt = (nd.children || []).length;
+      const row = `<div class="preset-row">
+        <div style="display:flex;align-items:center;min-width:0;flex:1">
+          ${indent}<span style="font-weight:${depth === 0 ? 600 : 500};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nd.name)}</span>
+          ${subCnt ? `<span class="pill pill-soft" style="margin-left:6px;font-size:11px">${subCnt} 项</span>` : ''}
+        </div>
+        <div style="display:flex;gap:5px;flex-shrink:0">
+          <button class="btn btn-sm" style="height:26px;padding:0 8px;font-size:11.5px" data-tree-add="${p}">＋ 子位置</button>
+          <button class="btn btn-sm btn-danger" style="height:26px;padding:0 7px" data-tree-del="${p}" title="删除">🗑</button>
+        </div>
+      </div>`;
+      return row + (subCnt ? renderTreeRows(nd.children, p, depth + 1) : '');
+    }).join('');
+  }
+
+  const renderTab = async tab => {
+    const tabsHtml = `
+      <div class="tabs-bar">
+        <button class="tab-pill ${tab === 'intake' ? 'on' : ''}" data-stab="intake">📥 入库设置</button>
+        <button class="tab-pill ${tab === 'columns' ? 'on' : ''}" data-stab="columns">📋 库存显示设置</button>
+        <button class="tab-pill ${tab === 'identity' ? 'on' : ''}" data-stab="identity">👤 记录人身份</button>
+        ${S.client.is_local ? `<button class="tab-pill ${tab === 'service' ? 'on' : ''}" data-stab="service">⚡ 服务与自启</button>` : ''}
+      </div>`;
+
+    let pane = '';
+    let autoStartEnabled = false;
+    if (tab === 'intake') {
+      const curSet = new Set(draftIntakeFields);
+      const pTabs = [
+        ['location', '存放位置 (多级树)'],
+        ['spec', '包装规格'],
+        ['purity', '纯度'],
+        ['brand', '品牌'],
+        ['supplier', '供应商'],
+        ['category', '分类'],
+      ];
+      let listHtml = '';
+      if (presetSubTab === 'location') {
+        listHtml = `
+          <div style="display:flex;gap:7px">
+            <input id="newTreeRootInput" placeholder="输入顶级存放位置（例如：A柜 / 冰箱 / 手套箱）…" style="flex:1"/>
+            <button class="btn btn-p btn-sm" id="addTreeRootBtn" style="height:34px">＋ 添加位置</button>
+          </div>
+          <div class="preset-list">${renderTreeRows(draftLocTree) || `<div class="mut" style="padding:10px;text-align:center">暂无存放位置，请在上方添加</div>`}</div>`;
+      } else {
+        const arr = draftPresets[presetSubTab] || [];
+        listHtml = `
+          <div style="display:flex;gap:7px">
+            <input id="newPresetItemInput" placeholder="输入新选项名称…" style="flex:1"/>
+            <button class="btn btn-p btn-sm" id="addPresetItemBtn" style="height:34px">＋ 添加</button>
+          </div>
+          <div class="preset-list">
+            ${arr.map((v, idx) => `<div class="preset-row"><span>${esc(v)}</span><button class="btn btn-sm btn-danger" style="height:26px;padding:0 7px" data-pre-del="${idx}">🗑</button></div>`).join('')
+              || `<div class="mut" style="padding:10px;text-align:center">暂无预设项</div>`}
+          </div>`;
+      }
+
+      pane = `
+        <div class="mut" style="font-size:12px">勾选「＋ 录入试剂」时依次出现的步骤（中英文名会自动由 CAS 生成）：</div>
+        <div class="chk-grid">
+          ${INTAKE_FIELDS.map(f => `<label class="chk-card"><input type="checkbox" class="intake-chk" value="${f.key}" ${curSet.has(f.key) ? 'checked' : ''}/><span>${esc(f.label)}</span></label>`).join('')}
+        </div>
+        <div style="border-top:1px solid var(--line);padding-top:10px;margin-top:4px;display:flex;flex-direction:column;gap:8px">
+          <div style="font-weight:600">按钮 / 下拉菜单预设管理（列表编辑 · 支持多级位置树）</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap">
+            ${pTabs.map(([k, lbl]) => `<button class="tab-pill ${presetSubTab === k ? 'on' : ''}" style="padding:4px 10px;font-size:12px" data-ptab="${k}">${lbl}</button>`).join('')}
+          </div>
+          ${listHtml}
+        </div>`;
+    } else if (tab === 'columns') {
+      const buildOrderList = (defs, activeKeys, cls) => {
+        const ordered = [
+          ...activeKeys.map(k => defs.find(d => d.key === k)).filter(Boolean),
+          ...defs.filter(d => !activeKeys.includes(d.key)),
+        ];
+        const onSet = new Set(activeKeys);
+        return ordered.map((c, idx) => `
+          <div class="chk-card" data-col-row="${cls}" data-key="${c.key}" style="justify-content:space-between">
+            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;flex:1">
+              <input type="checkbox" class="${cls}" value="${c.key}" ${onSet.has(c.key) ? 'checked' : ''}/>
+              <span>${esc(c.label)}</span>
+            </label>
+            <div style="display:flex;gap:3px">
+              <button class="btn btn-sm" style="height:24px;padding:0 6px" data-mv="up" title="前移">↑</button>
+              <button class="btn btn-sm" style="height:24px;padding:0 6px" data-mv="dn" title="后移">↓</button>
+            </div>
+          </div>`).join('');
+      };
+      pane = `
+        <div class="mut" style="font-size:12px">勾选要显示的列，并用 <b>↑ / ↓</b> 调整各列显示顺序（默认包含中文名称、英文名称、入库时间）：</div>
+        <div style="font-weight:600">试剂库存显示列与顺序</div>
+        <div id="rgtColOrderList" style="display:flex;flex-direction:column;gap:6px">${buildOrderList(REAGENT_COLUMNS, S.ui.reagent_columns, 'rgt-col-chk')}</div>
+        <div style="font-weight:600;margin-top:8px">反应库显示列与顺序</div>
+        <div id="rxnColOrderList" style="display:flex;flex-direction:column;gap:6px">${buildOrderList(REACTION_COLUMNS, S.ui.reaction_columns, 'rxn-col-chk')}</div>`;
+    } else if (tab === 'service') {
+      try { const ar = await rpc({ op: 'get_autostart' }); autoStartEnabled = !!ar.enabled; } catch (e) {}
+      pane = `
+        <div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft);display:flex;flex-direction:column;gap:8px">
+          <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600;font-size:13.5px">
+            <input type="checkbox" id="autoStartChk" ${autoStartEnabled ? 'checked' : ''} style="width:16px;height:16px"/>
+            <span>开机自动开启数据库网页服务（后台静默运行）</span>
+          </label>
+          <div class="mut" style="font-size:12px;line-height:1.6">
+            开启后，Windows 登录时会在后台自动启动数据库网页服务（不弹窗、不占桌面），即使未打开 MoleculeStudio，你也可以随时用手机或局域网内其他电脑直接访问 <code class="mono">${esc(S.client.lan_url || '')}</code>。
+          </div>
+        </div>`;
+    } else {
+      pane = `
+        <div class="mut" style="font-size:12.5px;line-height:1.6">
+          <b>记录人是如何获取的？</b><br/>
+          • 在本机电脑上，若未手动设置，默认读取 Windows 当前登录用户名（<code>${esc(S.client.username)}</code>）。<br/>
+          • 在手机或同事电脑访问时，可以在下方设置<b>当前设备的记录人姓名</b>（保存在当前浏览器中），之后每次录入/修改试剂或反应都会自动署上你的名字，方便课题组多人协作区分。
+        </div>
+        <div class="field">
+          <label>当前设备记录人姓名</label>
+          <input id="actorNameInput" value="${esc(S.customActor || currentActor())}" placeholder="例如：张三 / ChaobaDa"/>
+        </div>`;
+    }
+
+    openModal('⚙️ 数据库设置', tabsHtml + pane,
+      `<button class="btn" onclick="closeModal()">取消</button><button class="btn btn-p" id="saveDbSettingsBtn">保存设置</button>`);
+
+    document.querySelectorAll('[data-stab]').forEach(b => b.onclick = () => renderTab(b.dataset.stab));
+    if (tab === 'intake') {
+      document.querySelectorAll('.intake-chk').forEach(c => {
+        c.onchange = () => { draftIntakeFields = [...document.querySelectorAll('.intake-chk:checked')].map(x => x.value); };
+      });
+      document.querySelectorAll('[data-ptab]').forEach(b => b.onclick = () => { presetSubTab = b.dataset.ptab; renderTab('intake'); });
+      const addRootBtn = document.getElementById('addTreeRootBtn');
+      const rootInp = document.getElementById('newTreeRootInput');
+      if (addRootBtn && rootInp) {
+        const doAddRoot = () => {
+          const v = rootInp.value.trim();
+          if (!v) return;
+          draftLocTree.push({ name: v, children: [] });
+          renderTab('intake');
+        };
+        addRootBtn.onclick = doAddRoot;
+        rootInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doAddRoot(); } };
+      }
+      document.querySelectorAll('[data-tree-add]').forEach(btn => {
+        btn.onclick = () => {
+          const { node } = getTreeNodeByPath(btn.dataset.treeAdd);
+          if (!node) return;
+          const sub = prompt(`在「${node.name}」下添加子位置（例如：C8盒 / 1号位）：`);
+          if (sub && sub.trim()) {
+            node.children = node.children || [];
+            node.children.push({ name: sub.trim(), children: [] });
+            renderTab('intake');
+          }
+        };
+      });
+      document.querySelectorAll('[data-tree-del]').forEach(btn => {
+        btn.onclick = () => {
+          const { arr, idx } = getTreeNodeByPath(btn.dataset.treeDel);
+          if (arr && idx >= 0) { arr.splice(idx, 1); renderTab('intake'); }
+        };
+      });
+      const addPreBtn = document.getElementById('addPresetItemBtn');
+      const preInp = document.getElementById('newPresetItemInput');
+      if (addPreBtn && preInp) {
+        const doAddPre = () => {
+          const v = preInp.value.trim();
+          if (!v) return;
+          draftPresets[presetSubTab] = draftPresets[presetSubTab] || [];
+          if (!draftPresets[presetSubTab].includes(v)) draftPresets[presetSubTab].push(v);
+          renderTab('intake');
+        };
+        addPreBtn.onclick = doAddPre;
+        preInp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); doAddPre(); } };
+      }
+      document.querySelectorAll('[data-pre-del]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.preDel);
+          if (draftPresets[presetSubTab]) { draftPresets[presetSubTab].splice(idx, 1); renderTab('intake'); }
+        };
+      });
+    }
+    document.querySelectorAll('[data-mv]').forEach(btn => {
+      btn.onclick = e => {
+        e.preventDefault();
+        const row = btn.closest('[data-col-row]');
+        const parent = row?.parentElement;
+        if (!row || !parent) return;
+        if (btn.dataset.mv === 'up' && row.previousElementSibling) parent.insertBefore(row, row.previousElementSibling);
+        else if (btn.dataset.mv === 'dn' && row.nextElementSibling) parent.insertBefore(row.nextElementSibling, row);
+      };
+    });
+    document.getElementById('saveDbSettingsBtn').onclick = async () => {
+      if (tab === 'identity') {
+        S.customActor = document.getElementById('actorNameInput').value.trim();
+        localStorage.setItem('msdb_actor_name', S.customActor);
+        updateUserBadge();
+        closeModal();
+        toast(`当前记录人已设为：${currentActor()}`);
+        return;
+      }
+      if (tab === 'service') {
+        try {
+          const en = document.getElementById('autoStartChk').checked;
+          await rpc({ op: 'set_autostart', enabled: en });
+          closeModal();
+          toast(en ? '已开启开机自动启动数据库服务' : '已关闭开机自动启动');
+        } catch (e) { toast('设置失败：' + e.message); }
+        return;
+      }
+      const nextUi = JSON.parse(JSON.stringify(S.ui));
+      if (tab === 'intake') {
+        const picked = [...document.querySelectorAll('.intake-chk:checked')].map(x => x.value);
+        if (!picked.length) return toast('请至少保留一个入库字段');
+        nextUi.intake_fields = picked;
+        nextUi.presets = draftPresets;
+        nextUi.location_tree = draftLocTree;
+        nextUi.presets.location = flattenLocationTree(draftLocTree);
+      } else if (tab === 'columns') {
+        const rgtCols = [...document.querySelectorAll('.rgt-col-chk:checked')].map(x => x.value);
+        const rxnCols = [...document.querySelectorAll('.rxn-col-chk:checked')].map(x => x.value);
+        if (!rgtCols.length || !rxnCols.length) return toast('每个表格请至少保留一列');
+        nextUi.reagent_columns = rgtCols;
+        nextUi.reaction_columns = rxnCols;
+      }
+      S.ui = nextUi;
+      try {
+        if (S.client.can_edit) await rpc({ op: 'set_ui_settings', ui_settings: nextUi });
+        closeModal();
+        renderMain();
+        toast('数据库设置已保存');
+      } catch (e) { toast('保存失败：' + e.message); }
+    };
+  };
+  renderTab(activeTab);
+}
+
+async function openShareModal() {
+  let ws = { lan_enabled: true, lan_readonly: false, has_password: false, port: S.client.port || 18680 };
+  try { const r = await rpc({ op: 'get_web_settings' }); ws = r.web_access; } catch (e) {}
+  const lanUrl = S.client.lan_url || `http://${S.client.lan_ip || '127.0.0.1'}:${ws.port}`;
+  const qrSvg = MiniQR.toSvg(lanUrl, 148);
+
+  const body = `
+    <div class="qr-wrap">
+      <div class="qr-box">${qrSvg}</div>
+      <div style="flex:1;min-width:210px">
+        <div style="font-weight:700;font-size:15px">📱 手机 / 局域网免安装访问</div>
+        <div class="mut" style="font-size:12.5px;margin-top:4px">同一 Wi-Fi / 校园网下的手机、平板或同事电脑，扫码或在浏览器输入下方网址即可访问数据库：</div>
+        <div style="display:flex;gap:8px;margin-top:10px;align-items:center">
+          <input readonly value="${esc(lanUrl)}" class="mono" style="flex:1;font-weight:600" id="lanUrlInput"/>
+          <button class="btn btn-p btn-sm" id="copyLanBtn">复制网址</button>
+        </div>
+      </div>
+    </div>
+    ${S.client.is_local ? `
+    <div style="border-top:1px solid var(--line);padding-top:12px">
+      <div style="font-weight:600;margin-bottom:8px">局域网网页访问权限</div>
+      <div style="display:flex;flex-direction:column;gap:9px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="wsLanEn" ${ws.lan_enabled ? 'checked' : ''}/> 允许局域网内其他设备（手机/他人电脑）打开此网页
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="wsLanRo" ${ws.lan_readonly ? 'checked' : ''}/> 局域网设备仅允许只读查看（禁止修改/删除）
+        </label>
+        <div class="field">
+          <label>局域网访问密码（可选，留空免密；${ws.has_password ? '当前已设密码，填 CLEAR 可清除' : '当前免密'}）</label>
+          <input id="wsLanPw" type="password" placeholder="留空不修改"/>
+        </div>
+        <div><button class="btn btn-p btn-sm" id="saveWsBtn">保存局域网设置</button></div>
+      </div>
+    </div>` : ''}`;
+
+  openModal('手机 / 局域网访问与共享', body, `<button class="btn" onclick="closeModal()">关闭</button>`);
+  document.getElementById('copyLanBtn').onclick = () => copyText(lanUrl, '已复制局域网访问网址');
+  if (document.getElementById('saveWsBtn')) {
+    document.getElementById('saveWsBtn').onclick = async () => {
+      const payload = { op: 'set_web_settings', lan_enabled: document.getElementById('wsLanEn').checked, lan_readonly: document.getElementById('wsLanRo').checked };
+      const pw = document.getElementById('wsLanPw').value.trim();
+      if (pw === 'CLEAR') payload.lan_password = '';
+      else if (pw) payload.lan_password = pw;
+      try { await rpc(payload); toast('局域网权限设置已生效'); } catch (e) { toast(e.message); }
+    };
+  }
+}
+
+function openLibManagerModal() {
+  const libs = S.registry.libraries || [];
+  const body = `
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <div class="sub-h"><span>已有数据库 (${libs.length})</span></div>
+      ${libs.map(l => `
+        <div style="display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:10px">
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:600">${esc(l.name)} <span class="pill pill-soft">${l.kind === 'reagent' ? '试剂库' : '反应库'} · ${l.mode === 'remote' ? '共享' : l.id}</span></div>
+            <div class="mut mono" style="font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(l.db_path)}</div>
+          </div>
+          ${S.client.can_edit ? `<button class="btn btn-sm btn-danger" data-rm-lib="${esc(l.id)}">移除</button>` : ''}
+        </div>`).join('') || `<div class="mut">暂无库</div>`}
+    </div>
+    ${S.client.can_edit ? `
+    <div style="border-top:1px solid var(--line);padding-top:12px">
+      <div style="font-weight:600;margin-bottom:8px">新建本地库</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="newLibName" placeholder="库名称（例如：光催化组试剂库）" style="flex:1;min-width:160px"/>
+        <select id="newLibKind"><option value="reaction">反应库</option><option value="reagent">试剂库</option></select>
+        <button class="btn btn-p" id="createLibBtn">＋ 创建</button>
+      </div>
+    </div>
+    <div style="border-top:1px solid var(--line);padding-top:12px">
+      <div style="font-weight:600;margin-bottom:6px">核磁库归档目录</div>
+      <div style="display:flex;gap:8px">
+        <input id="nmrDirInput" class="mono" style="flex:1" value="${esc(S.registry.nmr_library_dir || '')}" placeholder="例如：D:\\Lab_NMR_Library"/>
+        <button class="btn" id="saveNmrDirBtn">保存目录</button>
+      </div>
+    </div>` : ''}`;
+  openModal('库管理 & 核磁库设置', body, `<button class="btn" onclick="closeModal()">关闭</button>`);
+  document.querySelectorAll('[data-rm-lib]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm('仅从列表中移除该库（不删除磁盘文件），确定继续？')) return;
+      await rpc({ op: 'remove_library', lib_id: btn.dataset.rmLib });
+      await loadRegistryAndCounts(); await loadCurrentList(); openLibManagerModal();
+    };
+  });
+  if (document.getElementById('createLibBtn')) {
+    document.getElementById('createLibBtn').onclick = async () => {
+      const name = document.getElementById('newLibName').value.trim(), kind = document.getElementById('newLibKind').value;
+      if (!name) return toast('请输入库名称');
+      try { await rpc({ op: 'create_library', name, kind }); toast('已创建新库'); await loadRegistryAndCounts(); await loadCurrentList(); openLibManagerModal(); }
+      catch (e) { toast(e.message); }
+    };
+  }
+  if (document.getElementById('saveNmrDirBtn')) {
+    document.getElementById('saveNmrDirBtn').onclick = async () => {
+      const dir = document.getElementById('nmrDirInput').value.trim();
+      if (!dir) return;
+      try { await rpc({ op: 'set_nmr_library_dir', nmr_library_dir: dir }); toast('核磁库目录已更新'); await loadRegistryAndCounts(); }
+      catch (e) { toast(e.message); }
+    };
+  }
+}
+
+function showFirstSetupModal() {
+  const defDir = S.client.default_db_dir || 'C:\\MoleculeStudio_DB';
+  openModal('初始化 MoleculeStudio 数据库', `
+    <div class="mut">首次使用请确认本地数据库存放目录，系统将自动为您创建「个人试剂库」与「个人反应库」。</div>
+    <div class="field"><label>存储目录</label><input id="initDirInput" class="mono" value="${esc(defDir)}"/></div>`,
+    `<button class="btn btn-p" id="initDirBtn">立即初始化</button>`);
+  document.getElementById('initDirBtn').onclick = async () => {
+    const dir = document.getElementById('initDirInput').value.trim();
+    if (!dir) return;
+    try { await rpc({ op: 'set_storage_dir', storage_dir: dir }); closeModal(); toast('数据库初始化成功！'); await loadRegistryAndCounts(); await loadCurrentList(); }
+    catch (e) { toast(e.message); }
+  };
+}
+
+function showAuthModal(msg) {
+  openModal('局域网数据库访问验证', `
+    <div class="mut">${esc(msg)}</div>
+    <div class="field"><label>访问密码</label><input id="authPwInput" type="password" placeholder="输入主机设置的局域网密码"/></div>`,
+    `<button class="btn btn-p" id="authSubmitBtn">解锁访问</button>`);
+  const submit = async () => {
+    S.webPassword = document.getElementById('authPwInput').value;
+    sessionStorage.setItem('msdb_web_pw', S.webPassword);
+    closeModal(); await boot();
+  };
+  document.getElementById('authSubmitBtn').onclick = submit;
+  document.getElementById('authPwInput').onkeydown = e => { if (e.key === 'Enter') submit(); };
+}
+
+// =============================================================================
+// Navigation & Desktop Intent Handling
+// =============================================================================
+function saveLastViewState() {
+  try {
+    localStorage.setItem('msdb_last_state', JSON.stringify({
+      tab: S.tab,
+      navFilter: S.navFilter,
+      subFilter: S.subFilter,
+      viewMode: S.viewMode,
+      selectedId: S.selectedId,
+    }));
+  } catch (e) {}
+}
+
+function loadLastViewState() {
+  try {
+    return JSON.parse(localStorage.getItem('msdb_last_state') || 'null');
+  } catch (e) { return null; }
+}
+
+function switchTab(tab, navFilter = 'all', keepSub = false) {
+  S.tab = tab; S.navFilter = navFilter;
+  if (!keepSub) { S.subFilter = ''; S.selectedId = null; }
+  document.querySelectorAll('.nav-i[data-nav]').forEach(n => {
+    const key = n.dataset.nav;
+    n.classList.toggle('on', (navFilter === 'all' && key === tab) || (navFilter !== 'all' && key === navFilter));
+  });
+  saveLastViewState();
+  renderSidebarLibs();
+  loadCurrentList();
+}
+
+function openDetailMobile() {
+  if (window.innerWidth <= 1120) {
+    document.getElementById('detailPanel').classList.add('open');
+    document.getElementById('scrim').classList.add('open');
+  }
+}
+function closeMobileDrawers() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('detailPanel').classList.remove('open');
+  document.getElementById('scrim').classList.remove('open');
+}
+
+async function handleDesktopIntent() {
+  const sp = new URLSearchParams(location.search);
+  const tabParam = sp.get('tab'), intentId = sp.get('intent');
+  if (tabParam === 'reagents' || tabParam === 'reactions') S.tab = tabParam;
+  if (!intentId) return;
+  try {
+    const res = await apiGet(`/api/desktop/intent/${encodeURIComponent(intentId)}`);
+    const it = res.intent || {};
+    if (it.tab === 'reagents' || it.tab === 'reactions') S.tab = it.tab;
+    const act = it.action || 'open', cdxml = it.cdxml || '';
+    history.replaceState({}, '', '/');
+    if (act === 'share') { switchTab(S.tab); setTimeout(openShareModal, 120); return; }
+    if (act === 'search_reaction' && cdxml) { S.canvasCdxml = cdxml; switchTab('reactions'); return; }
+    if (act === 'search_reagent' && cdxml) { S.canvasCdxml = cdxml; switchTab('reagents'); return; }
+    if (act === 'capture_reaction' && cdxml) {
+      switchTab('reactions');
+      const parsed = (await rpc({ op: 'parse_reaction_cdxml', cdxml })).parsed || {};
+      openReactionModal({ ...parsed, raw_cdxml: cdxml }); return;
+    }
+    if (act === 'capture_reagent' && cdxml) {
+      switchTab('reagents');
+      const parsed = (await rpc({ op: 'parse_reagent_cdxml', cdxml })).parsed || {};
+      openReagentModal(parsed); return;
+    }
+    switchTab(S.tab);
+  } catch (e) { switchTab(S.tab); }
+}
+
+function bindStaticEvents() {
+  document.getElementById('themeBtn').onclick = () => { S.dark = !S.dark; applyTheme(); renderMain(); renderDetail(); };
+  document.getElementById('menuBtn').onclick = () => { document.getElementById('sidebar').classList.toggle('open'); document.getElementById('scrim').classList.toggle('open'); };
+  document.getElementById('scrim').onclick = closeMobileDrawers;
+  document.getElementById('lanBadgeBtn').onclick = openShareModal;
+  document.getElementById('topSettingsBtn').onclick = () => openDatabaseSettingsModal('intake');
+  document.getElementById('openSettingsBtn').onclick = () => { closeMobileDrawers(); openDatabaseSettingsModal('intake'); };
+  document.getElementById('openShareBtn').onclick = () => { closeMobileDrawers(); openShareModal(); };
+  document.getElementById('openLibMgrBtn').onclick = () => { closeMobileDrawers(); openLibManagerModal(); };
+  document.getElementById('userCardBtn').onclick = () => { closeMobileDrawers(); openDatabaseSettingsModal('identity'); };
+  document.getElementById('modalCloseBtn').onclick = closeModal;
+  document.getElementById('modalBackdrop').onclick = e => { if (e.target.id === 'modalBackdrop') closeModal(); };
+  document.getElementById('clearCanvasQueryBtn').onclick = () => { S.canvasCdxml = ''; S.canvasQuerySummary = ''; loadCurrentList(); };
+  document.getElementById('mobileFilterBtn').onclick = () => {
+    S.mobileFiltersOpen = !S.mobileFiltersOpen;
+    document.getElementById('filterControls').classList.toggle('open', S.mobileFiltersOpen);
+    document.getElementById('mobileFilterBtn').textContent = S.mobileFiltersOpen ? '收起 ⌃' : '筛选 ⌄';
+  };
+
+  document.getElementById('libSelect').onchange = async e => {
+    if (!e.target.value) return;
+    await rpc({ op: 'set_active_library', lib_id: e.target.value });
+    await loadRegistryAndCounts(); await loadCurrentList();
+  };
+
+  document.querySelectorAll('.nav-i[data-nav]').forEach(el => {
+    el.onclick = () => {
+      const k = el.dataset.nav;
+      closeMobileDrawers();
+      if (k === 'reactions' || k === 'reagents') switchTab(k, 'all');
+      else switchTab(S.tab, k);
+    };
+  });
+
+  document.getElementById('viewTableBtn').onclick = () => { S.viewMode = 'table'; saveLastViewState(); renderMain(); };
+  document.getElementById('viewCardBtn').onclick = () => { S.viewMode = 'card'; saveLastViewState(); renderMain(); };
+
+  let searchTimer = null;
+  document.getElementById('searchInput').oninput = e => {
+    S.searchText = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(loadCurrentList, 180);
+  };
+  window.addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('searchInput').focus(); }
+    else if (e.key === 'Escape') { closeModal(); closeMobileDrawers(); }
+  });
+
+  document.getElementById('attFileInput').onchange = e => { uploadFiles(e.target.files); e.target.value = ''; };
+  document.getElementById('importFileInput').onchange = async e => {
+    const file = e.target.files?.[0]; e.target.value = '';
+    const lib = activeLib('reagent');
+    if (!file || !lib) return;
+    try {
+      toast('正在导入试剂数据…');
+      const b64 = await fileToBase64(file);
+      const res = await apiPost('/api/import_upload', { lib_id: lib.id, filename: file.name, data_b64: b64, dedupe: true });
+      toast(`导入完成：新增 ${res.inserted || 0} 条，更新 ${res.updated || 0} 条`);
+      await loadCurrentList();
+    } catch (err) { toast('导入失败：' + err.message); }
+  };
+}
+
+async function boot() {
+  applyTheme();
+  try {
+    const ci = await apiGet('/api/client_info');
+    S.client = ci;
+    updateUserBadge();
+    document.getElementById('lanBadgeUrl').textContent = ci.lan_url.replace(/^http:\/\//, '');
+
+    if (!ci.authorized) { showAuthModal(ci.error || '请输入访问密码'); return; }
+    const ok = await loadRegistryAndCounts();
+    if (!ok) return;
+
+    const sp = new URLSearchParams(location.search);
+    if (sp.get('intent')) await handleDesktopIntent();
+    else {
+      const last = loadLastViewState();
+      const tabParam = sp.get('tab');
+      if (tabParam === 'reagents' || tabParam === 'reactions') {
+        switchTab(tabParam);
+      } else if (last && (last.tab === 'reagents' || last.tab === 'reactions')) {
+        if (last.viewMode === 'table' || last.viewMode === 'card') S.viewMode = last.viewMode;
+        S.subFilter = last.subFilter || '';
+        S.selectedId = last.selectedId ?? null;
+        switchTab(last.tab, last.navFilter || 'all', true);
+      } else {
+        switchTab('reactions');
+      }
+    }
+  } catch (e) { toast('连接数据库服务失败：' + e.message); }
+}
+
+bindStaticEvents();
+boot();
+</script>
+</body>
+</html>

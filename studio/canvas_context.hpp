@@ -5,6 +5,7 @@ enum Scope { Selection, Blank, Electron, Valence, Table, TableEditor, Tlc, TlcEd
 constexpr UINT convertTableStyle=11;
 constexpr UINT selectionPaste=15;
 constexpr UINT structureToCas=188;
+constexpr UINT structureToNameZh=208;
 struct Option { Scope scope; int command; const wchar_t* key; const wchar_t* category; const wchar_t* caption; bool initiallyVisible; };
 inline const std::vector<Option>& options(){
     static const std::vector<Option> rows={

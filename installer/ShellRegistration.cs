@@ -9,8 +9,15 @@ internal static class ShellRegistration
     const string FileExts = @"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\";
     const string Capabilities = @"Software\MoleculeStudio\Capabilities";
 
-    [DllImport("shell32.dll")]
-    static extern void SHChangeNotify(uint eventId, uint flags, IntPtr item1, IntPtr item2);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    static extern void SHChangeNotify(uint eventId, uint flags, string item1, IntPtr item2);
+
+    internal static void NotifyShortcutUpdated(string linkPath)
+    {
+        if (!String.IsNullOrEmpty(linkPath))
+            SHChangeNotify(0x00002000, 0x0005, linkPath, IntPtr.Zero); // SHCNE_UPDATEITEM | SHCNF_PATHW
+        SHChangeNotify(0x08000000, 0, null, IntPtr.Zero); // SHCNE_ASSOCCHANGED
+    }
 
     static bool NonEmpty(RegistryKey root, string path)
     {
@@ -77,7 +84,7 @@ internal static class ShellRegistration
         Write(Capabilities, "ApplicationName", "MoleculeStudio");
         Write(Capabilities, "ApplicationDescription", "Molecular structure and drawing editor");
         Write(@"Software\RegisteredApplications", "MoleculeStudio", Capabilities);
-        SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero);
+        SHChangeNotify(0x08000000, 0, null, IntPtr.Zero);
     }
 
     internal static bool IsExplorerShortcut(string target, string arguments)

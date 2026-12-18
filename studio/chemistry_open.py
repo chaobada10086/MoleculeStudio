@@ -2486,15 +2486,22 @@ def run(source, in_mime, out_mime, action):
         # Structure -> systematic name is a convert request too. It used to be
         # checked after this branch, which made "structureToName" fail with
         # "unsupported local chemical format conversion".
-        if out_mime == 'chemical/x-name':
+        if out_mime in ('chemical/x-name', 'chemical/x-name-zh'):
             mol = one_molecule(source, in_mime, allow_disconnected=True)
             if len(Chem.GetMolFrags(mol)) > 1:
                 # A catalog salt must match as a whole, including counterions.
                 name = local_reference_name(mol)
                 if name:
+                    if out_mime == 'chemical/x-name-zh':
+                        import iupac_zh
+                        return iupac_zh.iupac_en_to_zh(name)
                     return name
                 raise ValueError('请仅选中一个完整分子后重试；当前选区包含多个组分')
-            return systematic_name(mol)
+            en_name = systematic_name(mol)
+            if out_mime == 'chemical/x-name-zh':
+                import iupac_zh
+                return iupac_zh.iupac_en_to_zh(en_name)
+            return en_name
         mol = one_molecule(source, in_mime, allow_disconnected=True, allow_queries=True)
         return convert_molecule(mol, out_mime)
     if action.startswith('spin;'):
