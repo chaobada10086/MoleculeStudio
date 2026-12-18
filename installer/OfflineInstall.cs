@@ -92,6 +92,7 @@ class OfflineInstall : Form {
             link=shell.CreateShortcut(path);
         }
         link.TargetPath=exe; link.Arguments=""; link.WorkingDirectory=root; link.IconLocation=exe+",0"; link.Save();
+        try { ShellRegistration.NotifyShortcutUpdated(path); } catch {}
     }
     // A unified release carries its Core ZIP after the PE image. ZIP offsets
     // are written relative to the entire executable, so the normal extractor

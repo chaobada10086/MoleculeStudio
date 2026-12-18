@@ -10,6 +10,23 @@ std::vector<Group> makeTableTools(){std::vector<Group> groups;auto group=[&](con
     group("表格样式");add("三线表","threeLines","three");add("所有边框","table","grid");add("仅外框","rect","outer");add("仅横线","threeLines","horizontal");add("无边框","dottedRect","none");add("边框线宽…","bold","borderWidth");return groups;}
 std::vector<Group> makeAITools(){Group group;group.name="AI 绘图工作台";group.items={Button("ai.open","开始 AI 绘图","aiChat","@ai"),Button("ai.settings","AI 设置","apiKey","@aiSettings"),Button("ai.mcp","接入 MCP","aiChat","@copyMcp")};return {group};}
 
+std::vector<Group> makeDatabaseTools(){
+    std::vector<Group> groups;
+    auto group=[&](const char* name){groups.push_back(Group());groups.back().name=name;};
+    auto add=[&](const char* id,const char* label,const char* icon,const char* cmd){groups.back().items.push_back(Button(id,label,icon,cmd));};
+    group("试剂库");
+    add("db.reagents","打开试剂库","dbReagents","@db:reagents");
+    add("db.captureReagent","试剂入库","dbCaptureReagent","@db:captureReagent");
+    add("db.searchReagent","画布查库存","dbSearchReagent","@db:searchReagent");
+    group("反应库");
+    add("db.reactions","打开反应库","dbReactions","@db:reactions");
+    add("db.captureReaction","反应式入库","dbCaptureReaction","@db:captureReaction");
+    add("db.searchReaction","画布查反应","dbSearchReaction","@db:searchReaction");
+    group("手机与局域网");
+    add("db.share","手机 / 局域网","dbShare","@db:share");
+    return groups;
+}
+
 // Expanded views share the same commands as Home. Tab switches only alter the
 // presentation; the document, selection and active drawing tool stay in place.
 std::vector<Group> makeExpandedTools(bool text){

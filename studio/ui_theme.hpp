@@ -523,18 +523,28 @@ inline void dialogCaption(HWND h){
     COLORREF bg=nativeColor(skin.frame),fg=nativeColor(dialogInk()),edge=nativeColor(skin.border);
     fn(h,20,&dark,sizeof(dark));fn(h,35,&bg,sizeof(bg));fn(h,36,&fg,sizeof(fg));fn(h,34,&edge,sizeof(edge));
 }
+inline bool dialogHighContrast(){
+    static ULONGLONG last=0;static bool cached=false;
+    ULONGLONG now=GetTickCount64();
+    if(!last||now-last>=1000){
+        HIGHCONTRASTW hc={sizeof(hc)};
+        cached=SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON);
+        last=now;
+    }
+    return cached;
+}
 inline LRESULT CALLBACK dialogPaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
     if(m==WM_NCDESTROY)RemoveWindowSubclass(h,dialogPaint,id);
     if((m==WM_THEMECHANGED||m==WM_SHOWWINDOW)&&!(GetWindowLongW(h,GWL_STYLE)&WS_CHILD))dialogCaption(h);
     if(m==WM_CTLCOLORDLG||m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN||m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX){
-        HIGHCONTRASTW hc={sizeof(hc)};
-        if(SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(hc),&hc,0)&&(hc.dwFlags&HCF_HIGHCONTRASTON))return DefSubclassProc(h,m,w,l);
+        if(dialogHighContrast())return DefSubclassProc(h,m,w,l);
         HWND child=(HWND)l;HDC dc=(HDC)w;
         bool input=m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX||studio_i18n::editable(child);
         auto skin=dialogPalette();auto bg=input?skin.panel:skin.frame;
-        if(studio_i18n::className(h)==L"MoleculeStudioCalculatorCards"||studio_i18n::className(h)==L"SysListView32")
+        auto cls=studio_i18n::className(h);
+        if(cls==L"MoleculeStudioCalculatorCards"||cls==L"SysListView32")
             bg=input?skin.soft:skin.panel;
-        if(studio_i18n::className(h)==L"MoleculeStudioSettings"&&m!=WM_CTLCOLORDLG){
+        else if(cls==L"MoleculeStudioSettings"&&m!=WM_CTLCOLORDLG){
             if(!input&&GetDlgCtrlID(child)==981)bg=skin.frame;
             else bg=skin.panel;
         }

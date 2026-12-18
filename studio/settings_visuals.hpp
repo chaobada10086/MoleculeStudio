@@ -208,12 +208,14 @@ enum : DWORD_PTR {
 constexpr int inputUnitWidth = 34;
 constexpr int inputUnitInset = 6;
 
-inline void setInputUnit(HWND h, const wchar_t* unit) {
+inline void setInputUnit(HWND h, const wchar_t* unit, bool deferFrame = false) {
     if (!h) return;
     if (unit && *unit) SetPropW(h, L"StudioSettingsUnit", const_cast<wchar_t*>(unit));
     else RemovePropW(h, L"StudioSettingsUnit");
-    SetWindowPos(h, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (!deferFrame) {
+        SetWindowPos(h, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 }
 
 inline void setInputOnNavBg(HWND h) {
@@ -323,13 +325,25 @@ inline LRESULT CALLBACK roundedFrameProc(HWND h, UINT m, WPARAM w, LPARAM l, UIN
             int hPx = ncp->rgrc[0].bottom - ncp->rgrc[0].top;
             int fontH = MulDiv(16, dpi, 96);
             if (HFONT hf = reinterpret_cast<HFONT>(SendMessageW(h, WM_GETFONT, 0, 0))) {
-                HDC dc = GetDC(h);
-                if (dc) {
-                    HGDIOBJ old = SelectObject(dc, hf);
-                    TEXTMETRICW tm = {};
-                    if (GetTextMetricsW(dc, &tm) && tm.tmHeight > 0) fontH = tm.tmHeight;
-                    SelectObject(dc, old);
-                    ReleaseDC(h, dc);
+                static HFONT cachedFont = nullptr;
+                static UINT cachedDpi = 0;
+                static int cachedHeight = 0;
+                if (hf == cachedFont && dpi == cachedDpi && cachedHeight > 0) {
+                    fontH = cachedHeight;
+                } else {
+                    HDC dc = GetDC(h);
+                    if (dc) {
+                        HGDIOBJ old = SelectObject(dc, hf);
+                        TEXTMETRICW tm = {};
+                        if (GetTextMetricsW(dc, &tm) && tm.tmHeight > 0) {
+                            fontH = tm.tmHeight;
+                            cachedFont = hf;
+                            cachedDpi = dpi;
+                            cachedHeight = fontH;
+                        }
+                        SelectObject(dc, old);
+                        ReleaseDC(h, dc);
+                    }
                 }
             }
             int padTop = std::max(MulDiv(3, dpi, 96), (hPx - fontH) / 2);
@@ -390,7 +404,7 @@ inline LRESULT CALLBACK roundedFrameProc(HWND h, UINT m, WPARAM w, LPARAM l, UIN
     LRESULT res = DefSubclassProc(h, m, w, l);
     if (m == WM_SETFOCUS || m == WM_KILLFOCUS || m == WM_ENABLE) {
         RedrawWindow(h, nullptr, nullptr, RDW_FRAME | RDW_INVALIDATE);
-    } else if (m == WM_SETFONT && isSingleLine) {
+    } else if (m == WM_SETFONT && isSingleLine && l != FALSE) {
         SetWindowPos(h, nullptr, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
@@ -488,18 +502,32 @@ inline void syncShortcutScroll(HWND h, int rowCount, int scrollRow) {
     SetScrollInfo(h, SB_VERT, &si, TRUE);
 }
 
-inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
-    if (isHighContrast()) {
-        if (m == WM_NCDESTROY) RemoveWindowSubclass(h, shortcutTableProc, id);
-        return DefSubclassProc(h, m, w, l);
+inline const std::vector<ShortcutRow>& cachedShortcutRows(HWND h, bool rebuild = false) {
+    auto* cache = reinterpret_cast<std::vector<ShortcutRow>*>(GetPropW(h, L"StudioShortcutCache"));
+    if (!cache) {
+        cache = new std::vector<ShortcutRow>();
+        SetPropW(h, L"StudioShortcutCache", cache);
+        rebuild = true;
     }
-    auto getRows = [&]() {
+    if (rebuild) {
         int len = GetWindowTextLengthW(h);
         std::wstring text(size_t(std::max(0, len)) + 1, L'\0');
         if (len > 0) GetWindowTextW(h, &text[0], len + 1);
         text.resize(size_t(std::max(0, len)));
-        return parseShortcutRows(text);
-    };
+        *cache = parseShortcutRows(text);
+    }
+    return *cache;
+}
+
+inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (isHighContrast()) {
+        if (m == WM_NCDESTROY) {
+            delete reinterpret_cast<std::vector<ShortcutRow>*>(RemovePropW(h, L"StudioShortcutCache"));
+            RemovePropW(h, L"StudioShortcutScroll");
+            RemoveWindowSubclass(h, shortcutTableProc, id);
+        }
+        return DefSubclassProc(h, m, w, l);
+    }
     if (m == WM_PAINT || m == WM_PRINTCLIENT) {
         PAINTSTRUCT ps = {};
         HDC dc = (m == WM_PAINT) ? BeginPaint(h, &ps) : reinterpret_cast<HDC>(w);
@@ -510,7 +538,7 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
             if (wPx > 4 && hPx > 4) {
                 float dpi = GetDpiForWindow(h) / 96.f;
                 auto p = currentPalette();
-                auto rows = getRows();
+                const auto& rows = cachedShortcutRows(h);
                 int scrollRow = int(reinterpret_cast<INT_PTR>(GetPropW(h, L"StudioShortcutScroll")));
                 int visibleRows = std::max(1, int((hPx / dpi) / 34.f));
                 int maxScroll = std::max(0, int(rows.size()) - visibleRows);
@@ -523,12 +551,11 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
 
                 {
                     Gdiplus::Graphics g(target);
+                    g.Clear(p.cardBg);
                     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                     g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
                     g.ScaleTransform(dpi, dpi);
                     float lw = wPx / dpi, lh = hPx / dpi;
-                    Gdiplus::SolidBrush bg(p.cardBg);
-                    g.FillRectangle(&bg, 0.f, 0.f, lw, lh);
 
                     bool rtl = studio_i18n::rtl();
                     float y = 0.f;
@@ -611,21 +638,21 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
     if (m == WM_ERASEBKGND) return 1;
     if (m == WM_SETTEXT) {
         LRESULT res = DefSubclassProc(h, m, w, l);
-        auto rows = getRows();
+        const auto& rows = cachedShortcutRows(h, true);
         syncShortcutScroll(h, int(rows.size()), 0);
         InvalidateRect(h, nullptr, FALSE);
         return res;
     }
     if (m == WM_SIZE) {
         LRESULT res = DefSubclassProc(h, m, w, l);
-        auto rows = getRows();
+        const auto& rows = cachedShortcutRows(h);
         int cur = int(reinterpret_cast<INT_PTR>(GetPropW(h, L"StudioShortcutScroll")));
         syncShortcutScroll(h, int(rows.size()), cur);
         InvalidateRect(h, nullptr, FALSE);
         return res;
     }
     if (m == WM_VSCROLL) {
-        auto rows = getRows();
+        const auto& rows = cachedShortcutRows(h);
         int cur = int(reinterpret_cast<INT_PTR>(GetPropW(h, L"StudioShortcutScroll")));
         switch (LOWORD(w)) {
             case SB_LINEUP: cur -= 1; break;
@@ -645,7 +672,7 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
         return 0;
     }
     if (m == WM_MOUSEWHEEL) {
-        auto rows = getRows();
+        const auto& rows = cachedShortcutRows(h);
         int cur = int(reinterpret_cast<INT_PTR>(GetPropW(h, L"StudioShortcutScroll")));
         int delta = GET_WHEEL_DELTA_WPARAM(w);
         cur -= (delta / WHEEL_DELTA) * 3;
@@ -660,6 +687,7 @@ inline LRESULT CALLBACK shortcutTableProc(HWND h, UINT m, WPARAM w, LPARAM l, UI
         return 0;
     }
     if (m == WM_NCDESTROY) {
+        delete reinterpret_cast<std::vector<ShortcutRow>*>(RemovePropW(h, L"StudioShortcutCache"));
         RemovePropW(h, L"StudioShortcutScroll");
         RemoveWindowSubclass(h, shortcutTableProc, id);
     }
@@ -670,14 +698,48 @@ inline void styleShortcutTable(HWND h) {
     if (h) SetWindowSubclass(h, shortcutTableProc, 0x623, 0);
 }
 
-inline void styleRoundedFrame(HWND h, bool isSingleLine) {
+inline void styleRoundedFrame(HWND h, bool isSingleLine, bool deferFrame = false) {
     if (!h) return;
     SetWindowSubclass(h, roundedFrameProc, 0x621, isSingleLine ? kFrameSingleLine : kFrameMultiLine);
-    SetWindowPos(h, nullptr, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (!deferFrame) {
+        SetWindowPos(h, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+}
+
+inline void eraseComboNonClient(HWND h, HDC dc) {
+    if (!dc || isHighContrast()) return;
+    RECT wr = {}, cr = {};
+    GetWindowRect(h, &wr);
+    GetClientRect(h, &cr);
+    int w = wr.right - wr.left, hPx = wr.bottom - wr.top;
+    if (w <= 0 || hPx <= 0) return;
+    POINT pt = { cr.left, cr.top };
+    ClientToScreen(h, &pt);
+    int cl = pt.x - wr.left, ct = pt.y - wr.top;
+    int saved = SaveDC(dc);
+    ExcludeClipRect(dc, cl, ct, cl + (cr.right - cr.left), ct + (cr.bottom - cr.top));
+    RECT full = { 0, 0, w, hPx };
+    SetDCBrushColor(dc, studio_ui::nativeColor(currentPalette().cardBg));
+    FillRect(dc, &full, HBRUSH(GetStockObject(DC_BRUSH)));
+    RestoreDC(dc, saved);
 }
 
 inline LRESULT CALLBACK roundedComboProc(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_NCPAINT && !isHighContrast()) {
+        if (HDC dc = GetWindowDC(h)) {
+            eraseComboNonClient(h, dc);
+            ReleaseDC(h, dc);
+        }
+        return 0;
+    }
+    if (m == WM_PRINT && !isHighContrast()) {
+        LRESULT res = DefSubclassProc(h, m, w, l);
+        if (l & PRF_NONCLIENT) {
+            eraseComboNonClient(h, reinterpret_cast<HDC>(w));
+        }
+        return res;
+    }
     if ((m == WM_PAINT || m == WM_PRINTCLIENT) && !isHighContrast()) {
         PAINTSTRUCT ps = {};
         HDC dc = (m == WM_PAINT) ? BeginPaint(h, &ps) : reinterpret_cast<HDC>(w);
@@ -712,15 +774,18 @@ inline LRESULT CALLBACK roundedComboProc(HWND h, UINT m, WPARAM w, LPARAM l, UIN
                     ExcludeClipRect(dc, er.left, er.top, er.right, er.bottom);
                 }
 
+                HDC mem = (m == WM_PAINT) ? CreateCompatibleDC(dc) : nullptr;
+                HBITMAP bmp = mem ? CreateCompatibleBitmap(dc, wPx, hPx) : nullptr;
+                HGDIOBJ oldBmp = (mem && bmp) ? SelectObject(mem, bmp) : nullptr;
+                HDC target = (mem && bmp) ? mem : dc;
+
                 {
-                    Gdiplus::Graphics g(dc);
+                    Gdiplus::Graphics g(target);
+                    g.Clear(p.cardBg);
                     g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
                     g.SetTextRenderingHint(Gdiplus::TextRenderingHintClearTypeGridFit);
                     g.ScaleTransform(dpi, dpi);
                     float lw = wPx / dpi, lh = hPx / dpi;
-
-                    Gdiplus::SolidBrush outerBrush(p.cardBg);
-                    g.FillRectangle(&outerBrush, 0.f, 0.f, lw, lh);
 
                     Gdiplus::RectF box(0.5f, 0.5f, std::max(1.f, lw - 1.f), std::max(1.f, lh - 1.f));
                     Gdiplus::GraphicsPath path;
@@ -756,6 +821,12 @@ inline LRESULT CALLBACK roundedComboProc(HWND h, UINT m, WPARAM w, LPARAM l, UIN
                     Gdiplus::PointF pts[] = { { cx - 3.5f, cy - 1.8f }, { cx, cy + 2.0f }, { cx + 3.5f, cy - 1.8f } };
                     g.DrawLines(&chev, pts, 3);
                 }
+                if (mem && bmp) {
+                    BitBlt(dc, 0, 0, wPx, hPx, mem, 0, 0, SRCCOPY);
+                    SelectObject(mem, oldBmp);
+                }
+                if (bmp) DeleteObject(bmp);
+                if (mem) DeleteDC(mem);
                 RestoreDC(dc, saved);
             }
         }

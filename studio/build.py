@@ -12,10 +12,16 @@ csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 subprocess.run([str(csc),'/nologo','/target:winexe','/optimize+',
                 '/reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,System.Xml.Linq.dll',
                 '/out:'+str(out/'BrushWorkspace.exe'),str(studio/'BrushEngine.cs'),str(studio/'BrushWorkspace.cs')],check=True)
+subprocess.run([str(csc),'/nologo','/target:winexe','/optimize+',
+                '/reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll',
+                '/out:'+str(out/'DatabaseWorkspace.exe'),str(studio/'DatabaseWorkspace.cs')],check=True)
 engine=out/'engine'; engine.mkdir(parents=True,exist_ok=True)
 (out/"ChemistryJobs").mkdir(exist_ok=True)
 shutil.copyfile(studio/'chemistry_3d.py',out/'chemistry_3d.py')
 shutil.copyfile(studio/'chemistry_open.py',out/'chemistry_open.py')
+shutil.copyfile(studio/'iupac_zh.py',out/'iupac_zh.py')
+shutil.copyfile(studio/'database_service.py',out/'database_service.py')
+shutil.copyfile(studio/'database_web.html',out/'database_web.html')
 shutil.copyfile(studio/'nmr_spin.py',out/'nmr_spin.py')
 shutil.copyfile(studio/'projection_stereo.py',out/'projection_stereo.py')
 shutil.copyfile(studio/'branched_alkyl_layout.py',out/'branched_alkyl_layout.py')

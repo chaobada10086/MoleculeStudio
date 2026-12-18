@@ -68,6 +68,10 @@ struct MenuEntry {
     bool enabled = true;
     bool checked = false;
     bool destructive = false;
+    UINT splitLeftId = 0;
+    UINT splitRightId = 0;
+    std::wstring splitLeftLabel;
+    std::wstring splitRightLabel;
     std::vector<MenuEntry> children;
     Gdiplus::RectF rect; // in scrollable content coordinates (or panel coordinates for child)
 };
@@ -251,6 +255,14 @@ inline std::vector<MenuEntry> parseMenuList(Scope scope, HMENU menu, const ShowC
         entry.enabled = enabled;
         entry.checked = checked;
         entry.destructive = destructive;
+        if (scope == Selection && id == 6 &&
+            (studio_i18n::current() == 0 || studio_i18n::current() == 1)) {
+            entry.splitLeftId = 6;
+            entry.splitLeftLabel = L"英文";
+            entry.splitRightId = structureToNameZh;
+            entry.splitRightLabel = L"中文";
+            entry.shortcut.clear();
+        }
         raw.push_back(std::move(entry));
     }
 
@@ -500,6 +512,7 @@ struct ContextMenuPopup {
         bool scrollable = false;
         int hoverQuick = -1;
         int hoverRow = -1;
+        int hoverSplit = 0; // 0 = none, 1 = left split btn, 2 = right split btn
         int focusQuick = -1;
         int focusRow = -1;
         std::vector<MenuEntry>* entries = nullptr;
@@ -572,7 +585,7 @@ struct ContextMenuPopup {
             for (const auto& e : *p.entries) {
                 if (e.isSeparator) continue;
                 float cw = measureTextW(e.caption, 13.f);
-                float sw = e.shortcut.empty() ? 0.f : (measureTextW(e.shortcut, 11.5f) + 22.f);
+                float sw = (e.splitRightId != 0) ? 104.f : (e.shortcut.empty() ? 0.f : (measureTextW(e.shortcut, 11.5f) + 22.f));
                 float rightExtra = e.isSubmenu ? 24.f : 14.f;
                 maxW = std::max(maxW, 36.f + cw + sw + rightExtra + kPadX);
             }
@@ -631,6 +644,15 @@ struct ContextMenuPopup {
             p.scrollable = false;
             p.scrollOffset = 0.f;
         }
+    }
+
+    static void splitButtonRects(const Gdiplus::RectF& r, float rightPad, Gdiplus::RectF& leftR, Gdiplus::RectF& rightR) {
+        const float bw = 42.f;
+        const float bh = 22.f;
+        const float gap = 4.f;
+        const float by = r.Y + (r.Height - bh) * 0.5f;
+        rightR = Gdiplus::RectF(r.GetRight() - rightPad - bw, by, bw, bh);
+        leftR = Gdiplus::RectF(rightR.X - gap - bw, by, bw, bh);
     }
 
     void paintPanelContent(Gdiplus::Graphics& g, const Panel& p) const {
@@ -763,7 +785,33 @@ struct ContextMenuPopup {
 
                 const float rightPad = p.scrollable ? 14.f : 8.f;
                 float textRight = r.GetRight() - rightPad;
-                if (e.isSubmenu) {
+                if (e.splitRightId != 0) {
+                    RectF lBtn, rBtn;
+                    splitButtonRects(r, rightPad, lBtn, rBtn);
+                    auto drawSplitPill = [&](const RectF& br, const std::wstring& lbl, bool btnHot) {
+                        GraphicsPath bp;
+                        studio_ui::roundPath(bp, br, 5.f);
+                        Color fill = !e.enabled ? skin.soft : (btnHot ? skin.accent : surface);
+                        Color edgeC = !e.enabled ? dividerColor : (btnHot ? skin.accent : borderColor);
+                        Color txtC = !e.enabled ? disabledColor : (btnHot ? Color(255, 255, 255, 255) : inkColor);
+                        SolidBrush fb(fill);
+                        g.FillPath(&fb, &bp);
+                        Pen ep(edgeC, 1.f);
+                        g.DrawPath(&ep, &bp);
+                        Font* bf = studio_ui::cachedFont(11.5f, btnHot);
+                        SolidBrush tb(txtC);
+                        StringFormat bfmt;
+                        bfmt.SetAlignment(StringAlignmentCenter);
+                        bfmt.SetLineAlignment(StringAlignmentCenter);
+                        bfmt.SetFormatFlags(StringFormatFlagsNoWrap);
+                        g.DrawString(lbl.c_str(), int(lbl.size()), bf, br, &bfmt, &tb);
+                    };
+                    const bool leftHot = e.enabled && p.hoverRow == int(i) && p.hoverSplit == 1;
+                    const bool rightHot = e.enabled && p.hoverRow == int(i) && p.hoverSplit == 2;
+                    drawSplitPill(lBtn, e.splitLeftLabel, leftHot);
+                    drawSplitPill(rBtn, e.splitRightLabel, rightHot);
+                    textRight = lBtn.X - 8.f;
+                } else if (e.isSubmenu) {
                     Pen chp(e.enabled ? (hot ? skin.strong : mutedColor) : disabledColor, 1.4f);
                     chp.SetLineCap(LineCapRound, LineCapRound, DashCapRound);
                     chp.SetLineJoin(LineJoinRound);
@@ -1034,9 +1082,10 @@ struct ContextMenuPopup {
         p.scrollOffset = std::max(0.f, std::min(p.scrollOffset, p.maxScroll()));
     }
 
-    void hitTestPanel(const Panel& p, float x, float y, int& outQuick, int& outRow) const {
+    void hitTestPanel(const Panel& p, float x, float y, int& outQuick, int& outRow, int* outSplit = nullptr) const {
         outQuick = -1;
         outRow = -1;
+        if (outSplit) *outSplit = 0;
         if (!p.cardRect().Contains(x, y)) return;
         if (p.quick) {
             for (size_t i = 0; i < p.quick->size(); ++i) {
@@ -1050,12 +1099,21 @@ struct ContextMenuPopup {
             const float viewTop = kShadowPad + p.fixedTop;
             if (y >= viewTop && y <= viewTop + p.rowsViewportH) {
                 const float contentY = y - viewTop + p.scrollOffset;
+                const float rightPad = p.scrollable ? 14.f : 8.f;
                 for (size_t i = 0; i < p.entries->size(); ++i) {
                     const auto& e = (*p.entries)[i];
                     if (e.isSeparator) continue;
                     if (x >= e.rect.X && x <= e.rect.GetRight() &&
                         contentY >= e.rect.Y && contentY <= e.rect.GetBottom()) {
                         outRow = int(i);
+                        if (outSplit && e.splitRightId != 0) {
+                            Gdiplus::RectF r = e.rect;
+                            r.Y = viewTop + e.rect.Y - p.scrollOffset;
+                            Gdiplus::RectF lBtn, rBtn;
+                            splitButtonRects(r, rightPad, lBtn, rBtn);
+                            if (rBtn.Contains(x, y)) *outSplit = 2;
+                            else if (lBtn.Contains(x, y)) *outSplit = 1;
+                        }
                         return;
                     }
                 }
@@ -1063,7 +1121,7 @@ struct ContextMenuPopup {
         }
     }
 
-    void activatePanelItem(Panel& p, int quickIdx, int rowIdx) {
+    void activatePanelItem(Panel& p, int quickIdx, int rowIdx, int splitIdx = 0) {
         if (quickIdx >= 0 && p.quick && size_t(quickIdx) < p.quick->size()) {
             const auto& q = (*p.quick)[size_t(quickIdx)];
             if (q.enabled && q.id != 0) {
@@ -1077,6 +1135,11 @@ struct ContextMenuPopup {
             if (!e.enabled) return;
             if (e.isSubmenu) {
                 if (&p == &root) openSubmenuForRow(rowIdx, true);
+                return;
+            }
+            if (e.splitRightId != 0) {
+                chosenId = int(splitIdx == 2 ? e.splitRightId : e.splitLeftId);
+                finished = true;
                 return;
             }
             if (e.id != 0) {
@@ -1260,20 +1323,22 @@ struct ContextMenuPopup {
                 TrackMouseEvent(&tme);
                 const float x = float(GET_X_LPARAM(l)) / self->scale;
                 const float y = float(GET_Y_LPARAM(l)) / self->scale;
-                int hq = -1, hr = -1;
-                self->hitTestPanel(p, x, y, hq, hr);
+                int hq = -1, hr = -1, hs = 0;
+                self->hitTestPanel(p, x, y, hq, hr, &hs);
                 if (isSub) {
                     if (self->root.hwnd) KillTimer(self->root.hwnd, kSubCloseTimer);
                     self->subFocused = true;
-                    if (hr != p.hoverRow) {
+                    if (hr != p.hoverRow || hs != p.hoverSplit) {
                         p.hoverRow = hr;
+                        p.hoverSplit = hs;
                         p.focusRow = (hr >= 0 && p.entries && (*p.entries)[size_t(hr)].enabled) ? hr : -1;
                         self->updatePanelVisual(p);
                     }
                 } else {
-                    if (hq != p.hoverQuick || hr != p.hoverRow) {
+                    if (hq != p.hoverQuick || hr != p.hoverRow || hs != p.hoverSplit) {
                         p.hoverQuick = hq;
                         p.hoverRow = hr;
+                        p.hoverSplit = hs;
                         p.focusQuick = (hq >= 0 && p.quick && (*p.quick)[size_t(hq)].enabled) ? hq : -1;
                         p.focusRow = (hr >= 0 && p.entries && (*p.entries)[size_t(hr)].enabled) ? hr : -1;
                         self->subFocused = false;
@@ -1295,14 +1360,16 @@ struct ContextMenuPopup {
             }
             case WM_MOUSELEAVE:
                 if (isSub) {
-                    if (p.hoverRow != -1) {
+                    if (p.hoverRow != -1 || p.hoverSplit != 0) {
                         p.hoverRow = -1;
+                        p.hoverSplit = 0;
                         self->updatePanelVisual(p);
                     }
                 } else {
-                    if (p.hoverQuick != -1 || p.hoverRow != -1) {
+                    if (p.hoverQuick != -1 || p.hoverRow != -1 || p.hoverSplit != 0) {
                         p.hoverQuick = -1;
                         p.hoverRow = -1;
+                        p.hoverSplit = 0;
                         self->updatePanelVisual(p);
                     }
                 }
@@ -1339,18 +1406,18 @@ struct ContextMenuPopup {
                     self->finished = true;
                     return 0;
                 }
-                int hq = -1, hr = -1;
-                self->hitTestPanel(p, x, y, hq, hr);
-                self->activatePanelItem(p, hq, hr);
+                int hq = -1, hr = -1, hs = 0;
+                self->hitTestPanel(p, x, y, hq, hr, &hs);
+                self->activatePanelItem(p, hq, hr, hs);
                 return 0;
             }
             case WM_RBUTTONUP: {
                 const float x = float(GET_X_LPARAM(l)) / self->scale;
                 const float y = float(GET_Y_LPARAM(l)) / self->scale;
-                int hq = -1, hr = -1;
-                self->hitTestPanel(p, x, y, hq, hr);
+                int hq = -1, hr = -1, hs = 0;
+                self->hitTestPanel(p, x, y, hq, hr, &hs);
                 if (hq >= 0 || hr >= 0) {
-                    self->activatePanelItem(p, hq, hr);
+                    self->activatePanelItem(p, hq, hr, hs);
                 } else {
                     self->chosenId = 0;
                     self->finished = true;
