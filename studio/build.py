@@ -12,10 +12,19 @@ csc=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 subprocess.run([str(csc),'/nologo','/target:winexe','/optimize+',
                 '/reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll,System.Xml.Linq.dll',
                 '/out:'+str(out/'BrushWorkspace.exe'),str(studio/'BrushEngine.cs'),str(studio/'BrushWorkspace.cs')],check=True)
+subprocess.run([str(csc),'/nologo','/target:winexe','/optimize+',
+                '/reference:System.Drawing.dll,System.Windows.Forms.dll,System.Web.Extensions.dll',
+                '/out:'+str(out/'DatabaseWorkspace.exe'),str(studio/'DatabaseWorkspace.cs')],check=True)
 engine=out/'engine'; engine.mkdir(parents=True,exist_ok=True)
 (out/"ChemistryJobs").mkdir(exist_ok=True)
 shutil.copyfile(studio/'chemistry_3d.py',out/'chemistry_3d.py')
 shutil.copyfile(studio/'chemistry_open.py',out/'chemistry_open.py')
+shutil.copyfile(studio/'iupac_zh.py',out/'iupac_zh.py')
+# Preserve the developer's local dictionary. Package only public data in a clean build.
+if not (out/'cas_zh_dict.sqlite').exists() or out != root/'out/Studio':
+    shutil.copyfile(studio/'assets/cas_zh_public.sqlite',out/'cas_zh_dict.sqlite')
+shutil.copyfile(studio/'database_service.py',out/'database_service.py')
+shutil.copyfile(studio/'database_web.html',out/'database_web.html')
 shutil.copyfile(studio/'nmr_spin.py',out/'nmr_spin.py')
 shutil.copyfile(studio/'projection_stereo.py',out/'projection_stereo.py')
 shutil.copyfile(studio/'branched_alkyl_layout.py',out/'branched_alkyl_layout.py')
@@ -166,4 +175,6 @@ if dx11:
                     '--addr2line',str(Path(compiler).with_name('addr2line.exe'))],check=True)
 record={'native_stdio':True,'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_vector.py',studio/'trace_image.py',studio/'ocsr_geometry.py',studio/'ocsr_projection.py',studio/'ocsr_glyphs.onnx',studio/'ocsr_junctions.onnx',studio/'ocsr_formula.onnx',studio/'ocsr_sequence.onnx',studio/'ocsr_indices.onnx',studio/'ocsr_salt_words.onnx',studio/'ocsr_salt_words.json',studio/'ocsr_condensed_sequence.onnx',studio/'ocsr_service.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json',studio/'drug_library/drugs_chembl.tsv']}}
 (out/'manifest.json').write_text(json.dumps(record,indent=2),encoding='utf-8')
+if dx11 and '--skip-interaction-check' not in sys.argv:
+    subprocess.run([sys.executable, str(studio/'tools/check_interaction.py'), str(exe)], check=True)
 print(exe)

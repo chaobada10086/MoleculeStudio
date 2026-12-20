@@ -32,6 +32,7 @@ struct InlineTextEditor {
     void setAlternateView(HWND view,POINT point){if(active){alternateView=view;alternatePoint=point;position();}}
     std::function<void(const Error&,bool,ObjectId)> completed;
     ObjectId text=kInvalidObjectId,atom=kInvalidObjectId;Vec2 anchor;
+    bool continuousText=false;
     bool active=false,loading=false,composing=false,closing=false,refreshPending=false,suppressReturnChar=false;double size=10,zoom=1;
     // Silence synthetic selections used when reading or applying rich formatting.
     struct QuietEdit {
@@ -377,7 +378,10 @@ struct InlineTextEditor {
         }
         bool keepQuestionable=false;
         if(accept&&!diagramCaption&&atom!=kInvalidObjectId&&!studio::validation::ignored(session->doc,atom)){
-            const auto issue=studio::validation::attachedFormula(session->doc,atom,typedLabel);
+            // Validate the spelling that automatic layout will commit (e.g. no2 -> NO2).
+            const auto checkedLabel=autoLayout&&!chemcompletion::knownSpelling(typedLabel).empty()
+                ?chemcompletion::normalize(typedLabel):typedLabel;
+            const auto issue=studio::validation::attachedFormula(session->doc,atom,checkedLabel);
             if(issue.exceeded()){
                 std::string detail=typedLabel+"：计入连接骨架的键后，"+elementSymbol(issue.element)+" 的键级总和是 "+
                     std::to_string(issue.used)+"，超过普通中性写法的 "+std::to_string(issue.limit)+"。";
@@ -572,7 +576,7 @@ struct InlineTextEditor {
             }
         }
         if(!e.ok()){closing=false;studio_i18n::setWindowText(help,W("未保存："+e.message).c_str());if(completed)completed(e,accept,kInvalidObjectId);SetFocus(hwnd);PostMessageW(owner,WM_APP+31,0,0);return e;}
-        active=false;ImmAssociateContext(canvas,nullptr);ShowWindow(hwnd,SW_HIDE);for(auto control:{help,acceptButton,cancelButton})ShowWindow(control,SW_HIDE);session->input.setFocus(interaction::InputFocus::Canvas);bool textTool=session->entries[session->activeIndex].owner=="T09";if(textTool)session->activateCommand("chooseSelectionTool_Marquee");session->selected.clear();if(a!=kInvalidObjectId&&session->doc.atoms().alive(a))session->selected.push_back(ObjectRef(ObjectKind::Atom,a));if(t!=kInvalidObjectId&&session->doc.texts().alive(t))session->selected.push_back(ObjectRef(ObjectKind::Text,t));SetFocus(canvas);InvalidateRect(canvas,0,FALSE);PostMessageW(owner,WM_APP+31,0,0);closing=false;if(completed)completed(e,accept,captureAtom==kInvalidObjectId?a:captureAtom);if(!siteChoices.empty()){pendingSiteChoices=std::move(siteChoices);PostMessageW(owner,WM_APP+185,WPARAM(a),0);}return e;
+        active=false;ImmAssociateContext(canvas,nullptr);ShowWindow(hwnd,SW_HIDE);for(auto control:{help,acceptButton,cancelButton})ShowWindow(control,SW_HIDE);session->input.setFocus(interaction::InputFocus::Canvas);bool textTool=session->entries[session->activeIndex].owner=="T09";if(textTool&&!continuousText)session->activateCommand("chooseSelectionTool_Marquee");session->selected.clear();if(a!=kInvalidObjectId&&session->doc.atoms().alive(a))session->selected.push_back(ObjectRef(ObjectKind::Atom,a));if(t!=kInvalidObjectId&&session->doc.texts().alive(t))session->selected.push_back(ObjectRef(ObjectKind::Text,t));SetFocus(canvas);InvalidateRect(canvas,0,FALSE);PostMessageW(owner,WM_APP+31,0,0);closing=false;if(completed)completed(e,accept,captureAtom==kInvalidObjectId?a:captureAtom);if(!siteChoices.empty()){pendingSiteChoices=std::move(siteChoices);PostMessageW(owner,WM_APP+185,WPARAM(a),0);}return e;
     }
     // Selecting a face/size for the text being edited must not change the default
     // for future captions: ChemDraw keeps the document's caption style as the

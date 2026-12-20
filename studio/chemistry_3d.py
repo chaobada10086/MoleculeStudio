@@ -146,7 +146,7 @@ def run(source, deadline=None, notify_large=None):
             return p
 
         params = make_embed_params(use_random_coords=False, use_basic_knowledge=True)
-        ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=params))
+        ids = [cid for cid in AllChem.EmbedMultipleConfs(work, numConfs=count, params=params) if cid >= 0]
         if not ids and not (optimize and monotonic() >= deadline):
             counts = params.GetFailureCounts()
             etk_idx = int(rdDistGeom.EmbedFailureCauses.ETK_MINIMIZATION)
@@ -161,9 +161,25 @@ def run(source, deadline=None, notify_large=None):
                     break
                 work.RemoveAllConformers()
                 fb = make_embed_params(use_random_coords=use_rand, use_basic_knowledge=use_bk)
-                ids = list(AllChem.EmbedMultipleConfs(work, numConfs=count, params=fb))
+                ids = [cid for cid in AllChem.EmbedMultipleConfs(work, numConfs=count, params=fb) if cid >= 0]
                 if ids:
                     break
+        if not ids:
+            # Fallback for complex/strained polycycles where ETKDG fails or times out:
+            # seed 3D coordinates from the drawn 2D layout + tiny deterministic z-jitter
+            # to break exact planarity, then relax with MMFF/UFF.
+            import random as _rnd
+            rng = _rnd.Random(0x52CD)
+            scale_2d = 1.5 / max(mean_length(target), 1e-8)
+            seed_conf = Chem.Conformer(n)
+            seed_conf.Set3D(True)
+            for i in range(n):
+                px, py, pz = target[i] * scale_2d
+                seed_conf.SetAtomPosition(i, (float(px), float(py), float(pz) + rng.uniform(-0.25, 0.25)))
+            mol.RemoveAllConformers()
+            mol.AddConformer(seed_conf, assignId=True)
+            work = Chem.AddHs(mol, addCoords=True)
+            ids = [0]
         if not ids:
             if optimize and monotonic() >= deadline:
                 raise ValueError("三维计算达到 30 秒时限")

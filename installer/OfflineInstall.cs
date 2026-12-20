@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Diagnostics;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.13.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.14.0")]
 
 class OfflineInstall : Form {
     TextBox destination = new TextBox { Left=24, Top=65, Width=540 };
@@ -92,6 +92,7 @@ class OfflineInstall : Form {
             link=shell.CreateShortcut(path);
         }
         link.TargetPath=exe; link.Arguments=""; link.WorkingDirectory=root; link.IconLocation=exe+",0"; link.Save();
+        try { ShellRegistration.NotifyShortcutUpdated(path); } catch {}
     }
     // A unified release carries its Core ZIP after the PE image. ZIP offsets
     // are written relative to the entire executable, so the normal extractor

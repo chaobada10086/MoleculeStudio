@@ -536,7 +536,7 @@ inline Error pastePayload(integration::Session& s,UINT fmt,std::string bytes,boo
         bytes.swap(clean);
         if(bytes.empty())return Error(ErrorCode::InvalidText,"剪贴板中没有可显示的文字");
     }
-    auto source=std::make_shared<integration::Session>();Error e;if(fmt==nativeFormat()){std::istringstream in(bytes);e=integration::loadSafeNative(source->doc,in);}else if(chemXml||bytes.find("<CDXML")!=std::string::npos)e=persistence::readCdxml(bytes,source->doc);else{ObjectId t;e=source->doc.addText(Vec2(),s.doc.defaultTextSize(),bytes,&t);}
+    auto source=std::make_shared<integration::Session>();Error e;if(fmt==nativeFormat()){std::istringstream in(bytes);e=integration::loadSafeNative(source->doc,in);}else if(chemXml||bytes.find("<CDXML")!=std::string::npos){e=persistence::readCdxml(bytes,source->doc);if(e.ok())e=readArrows(bytes,source->doc);}else{ObjectId t;e=source->doc.addText(Vec2(),s.doc.defaultTextSize(),bytes,&t);}
     if(!e.ok())return e;
     bool repaired=false;
     e=studio::bond_hydrogens::repairCondensedHydroxyls(source->doc,repaired);

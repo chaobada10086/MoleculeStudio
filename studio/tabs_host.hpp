@@ -410,7 +410,7 @@ struct TabHost {
         tabs[index]->layoutTabBand();
         ensureVisible(index);
         tabs[index]->layoutTabBand();
-        studio_i18n::setWindowText(hwnd,(L"Molecule Studio  \u00b7  "+tabTitle(index)).c_str());
+        studio_i18n::setWindowText(hwnd,(tabTitle(index)+L"  \u00b7  Molecule Studio").c_str());
         SetFocus(tabs[index]->focusSurface());
     }
     void selectIndex(int index){if(index>=0&&index<int(tabs.size()))selectTab(index);}
@@ -459,7 +459,7 @@ struct TabHost {
     }
     void titleChanged(App* app){
         if(active>=0&&active<int(tabs.size())&&tabs[active]==app)
-            studio_i18n::setWindowText(hwnd,(L"Molecule Studio  \u00b7  "+tabTitle(active)).c_str());
+            studio_i18n::setWindowText(hwnd,(tabTitle(active)+L"  \u00b7  Molecule Studio").c_str());
     }
     void reap(){
         for(size_t i=0;i<retired.size();++i)delete retired[i];
@@ -606,7 +606,7 @@ struct TabHost {
             RegisterClassW(&wc);
             registered=true;
         }
-        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.13.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
+        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.14.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
         scale=GetDpiForWindow(hwnd)/96.f;
         DragAcceptFiles(hwnd,TRUE);
     }

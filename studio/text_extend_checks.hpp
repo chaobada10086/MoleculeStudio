@@ -5,6 +5,26 @@ void App::textExtendCheck(const std::string& dir){
     SetWindowPos(h,0,0,0,1200,900,SWP_NOMOVE|SWP_NOZORDER);scale=1;layout();
     s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();
     auto view=s.view();view.scale=1;view.center=Vec2();s.setView(view);
+    {
+    const auto& tools=textGroups.front().items;
+    require(tools.at(3).cmd=="@continuousText","continuous insertion beside text");
+    execute(tools[3]);
+    int y=200;
+    for(int key:{VK_RETURN,VK_ESCAPE,VK_RETURN}){
+        require(s.entries[s.activeIndex].command=="chooseEdittingTool_Text","text tool retained");
+        LPARAM point=MAKELPARAM(250,y);y+=80;
+        SendMessageW(canvas,WM_LBUTTONDOWN,MK_LBUTTON,point);SendMessageW(canvas,WM_LBUTTONUP,0,point);
+        require(textEditor.active,"start next caption");
+        auto count=s.doc.stats().aliveTexts;
+        SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"Caption");
+        SendMessageW(edit,WM_KEYDOWN,key,0);pump();
+        require(!textEditor.active&&s.doc.stats().aliveTexts==count+1,"save caption");
+        if(key==VK_ESCAPE)execute(tools[3]);
+    }
+    require(s.entries[s.activeIndex].command=="chooseSelectionTool_Marquee","single insertion restored");
+    std::ofstream(dir+"/continuous-text.ok")<<"Enter Esc single";
+    }
+    s.cancel();s.doc=Document();s.history.clear();s.selected.clear();s.input.bindDocument(s.doc.id());s.refresh();s.setView(view);
     require(SendMessageW(edit,EM_GETLIMITTEXT,0,0)==65536,"retain the 65536 character input limit");
     std::wstring expected=L"中文横向延伸 abc ";for(int i=0;i<500;++i)expected+=L"abcdefghi ";
     for(bool existing:{false,true}){
@@ -62,7 +82,11 @@ void App::textExtendCheck(const std::string& dir){
     {bool originalCompletion=chemcompletion::enabled();chemcompletion::enabled()=true;
      ObjectId carbon,nitro,bond;s.doc.addAtom(Vec2(70,50),6,&carbon);s.doc.addAtom(Vec2(57.5292,57.2),6,&nitro);s.doc.addBond(carbon,nitro,&bond);s.refresh();
      openText(kInvalidObjectId,nitro);textEditor.select(0,-1);SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"no2");pump();require(finishText(true),"commit nitro input");
-     require(s.doc.atomLabel(nitro)=="NO2","nitro normalized on commit");auto labelRuns=studioatom::runs(s.doc,nitro);require(!labelRuns.empty()&&(labelRuns[0].flags&kFormula),"atom digits use chemical formula typography");
+     require(s.doc.atomLabel(nitro)=="NO2","nitro normalized on commit");
+     std::string scripts;
+     for(const auto& run:studioatom::runs(s.doc,nitro))
+         scripts.append(run.utf8.size(),(run.flags&kSubscript)?'-':(run.flags&kSuperscript)?'+':'0');
+     require(scripts=="00-",("NO2 expected baseline N and O, subscript 2, got "+scripts).c_str());
      require(s.undo().ok(),"undo nitro label");require(s.undo(true).ok()&&s.doc.atomLabel(nitro)=="NO2","redo nitro label");chemcompletion::enabled()=originalCompletion;
      chemcompletion::enabled()=true;
      openText(kInvalidObjectId,nitro);textEditor.select(0,-1);SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"pph3br");pump();

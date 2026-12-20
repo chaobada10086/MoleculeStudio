@@ -7,11 +7,19 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.13.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.13.0/MoleculeStudio-1.1.13.0-Setup-x64.exe)（约 988 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.13.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.13.0/MoleculeStudio-1.1.13.0-win64.zip)（约 987 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.14.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.14.0/MoleculeStudio-1.1.14.0-Setup-x64.exe)（约 989 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.14.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.14.0/MoleculeStudio-1.1.14.0-win64.zip)（约 988 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.13.0 更新说明](updates/v1.1.13.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.13.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.14.0 更新说明](updates/v1.1.14.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.14.0)
+
+## 1.1.14.0 更新亮点
+
+- 新增数据库工作区，支持试剂与反应记录、库存筛选排序、附件归档、手机录入和 RFID 手持机对接。局域网共享建议仅在可信网络中使用。
+- 支持离线中文化学命名、CAS 词典查询与 OPSIN 结构补全。复杂名称和三维构象请结合原始结构核对。
+- 在文字选项卡新增「连续插入」。开启后按 Enter 或 Esc 保存，继续点击画布即可输入下一段文字。
+- 减少功能区悬停、普通框选和箭头拖动的重绘开销，修复小写 no2 的价态提示并验证数字下标。
+- 改进三维构象生成失败时的回退处理，更新桌面快捷方式与任务栏图标处理。
 
 ## 1.1.13.0 更新亮点
 

@@ -784,8 +784,9 @@ class OnlineInstaller {
       if(i==0)continue;
       throw new IOException("桌面存在同名快捷方式，已保留，请手动处理："+path);
      }
-     if(same&&String.IsNullOrEmpty((string)ComGet(link,"Arguments")))return;
-     ComSet(link,"TargetPath",target);ComSet(link,"Arguments","");ComSet(link,"WorkingDirectory",root);ComSet(link,"IconLocation",target+",0");ComSet(link,"Description",ShortcutDescription);link.GetType().InvokeMember("Save",BindingFlags.InvokeMethod,null,link,null);return;
+     ComSet(link,"TargetPath",target);ComSet(link,"Arguments","");ComSet(link,"WorkingDirectory",root);ComSet(link,"IconLocation",target+",0");ComSet(link,"Description",ShortcutDescription);link.GetType().InvokeMember("Save",BindingFlags.InvokeMethod,null,link,null);
+     try{ShellRegistration.NotifyShortcutUpdated(path);}catch{}
+     return;
     }finally{Marshal.FinalReleaseComObject(link);}
    }
   }finally{Marshal.FinalReleaseComObject(shell);}

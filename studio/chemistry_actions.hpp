@@ -337,16 +337,17 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             error(result);if(result.ok())restoreBondCapture(spot.object.id);
         }}else if(s.selected.size()==1&&s.selected[0].kind==ObjectKind::Text)openText(s.selected[0].id);else execute(Button("","页面设置","","@page"));return true;}
     const bool structureToCas=op=="structureToCas";
+    bool isNaming=op=="structureToName"||op=="structureToNameZh";
     auto namingFailed=[&](const std::string& why){
         status=why;invalidate(false);
-        if(op=="structureToName"||structureToCas)studio_i18n::messageBox(h,W(why).c_str(),structureToCas?L"CAS 号查询":L"系统命名失败",MB_OK|MB_ICONWARNING);
+        if(isNaming||structureToCas)studio_i18n::messageBox(h,W(why).c_str(),structureToCas?L"CAS 号查询":L"系统命名失败",MB_OK|MB_ICONWARNING);
     };
     bool importing=op=="pasteInChI"||op=="nameToStructure"||op=="pasteSMILES"||op=="pasteMol"||op=="pasteHELM";
     bool copying=op=="copyInChI"||op=="copyInChIKey"||op=="copySMILES"||op=="copyMol"||op=="copyMol3000"||op=="copyHELM";
     bool cleaning=op=="clean"||op=="clean3d"||op=="cleanReaction";
-    if(!importing&&!copying&&!cleaning&&!structureToCas&&op!="structureToName"&&op!="expandNickname"&&op!="nmr1h"&&op!="nmr13c"&&op!="nmr")return false;
+    if(!importing&&!copying&&!cleaning&&!structureToCas&&!isNaming&&op!="expandNickname"&&op!="nmr1h"&&op!="nmr13c"&&op!="nmr")return false;
     const auto* catalogEntry=renameTarget==kInvalidObjectId&&s.selected.size()==1&&
-        (copying||structureToCas||op=="structureToName")?canvasCompound(s.doc,s.selected.front()):nullptr;
+        (copying||structureToCas||isNaming)?canvasCompound(s.doc,s.selected.front()):nullptr;
     bool casFromDialog=false;
     std::string input,output,inMime="text/xml",outMime="text/xml",action="convert";std::vector<ObjectRef> refs;std::vector<ObjectId> originals;std::vector<int> fileIds;Box oldBounds(Vec2(1e100,1e100),Vec2(-1e100,-1e100));std::shared_ptr<Session> subset(new Session());
     const bool localClean=op=="clean";std::set<ObjectId> cleanMovable;
@@ -369,7 +370,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         if(localClean){std::map<ObjectId,int> mapped;for(auto f=page->FirstChildElement("fragment");f;f=f->NextSiblingElement("fragment"))for(auto a=f->FirstChildElement("n");a;a=a->NextSiblingElement("n"))if(a->Attribute("MoleculeStudioCleanOriginal"))mapped[ObjectId(std::strtoul(a->Attribute("MoleculeStudioCleanOriginal"),nullptr,10))]=a->IntAttribute("id");fileIds.clear();for(auto id:originals){auto found=mapped.find(id);if(found==mapped.end()){status="整理结构无法建立完整原子对应，已保留原结构";return true;}fileIds.push_back(found->second);}}
     }
     if(!importing){
-        if(op=="nmr1h"||op=="nmr13c"){outMime="text/x-moleculestudio-nmr";action=op;}else if(op=="structureToName")outMime="chemical/x-name";else if(structureToCas){outMime="text/plain";action="ui-structure-to-cas";}else if(copying)outMime=op=="copyInChI"?"chemical/x-inchi":op=="copyInChIKey"?"chemical/x-inchikey":op=="copySMILES"?"chemical/x-daylight-smiles":op=="copyHELM"?"chemical/x-helm":op=="copyMol3000"?"chemical/x-mdl-molfile-v3000":"chemical/x-mdl-molfile";else if(cleaning)action=op=="clean3d"?"clean3d":"clean";else action="expand";
+        if(op=="nmr1h"||op=="nmr13c"){outMime="text/x-moleculestudio-nmr";action=op;}else if(op=="structureToNameZh")outMime="chemical/x-name-zh";else if(op=="structureToName")outMime="chemical/x-name";else if(structureToCas){outMime="text/plain";action="ui-structure-to-cas";}else if(copying)outMime=op=="copyInChI"?"chemical/x-inchi":op=="copyInChIKey"?"chemical/x-inchikey":op=="copySMILES"?"chemical/x-daylight-smiles":op=="copyHELM"?"chemical/x-helm":op=="copyMol3000"?"chemical/x-mdl-molfile-v3000":"chemical/x-mdl-molfile";else if(cleaning)action=op=="clean3d"?"clean3d":"clean";else action="expand";
     }
     std::vector<ObjectRef> lockedCleanAtoms;
     auto offerUnlock=[&](){
@@ -394,7 +395,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
     }
     if(!localExpanded){status="正在处理化学结构…（Esc 取消）";invalidate(false);UpdateWindow(h);HWND owner=GetAncestor(h,GA_ROOT);
         HWND progress=nullptr;
-        if(op=="structureToName"){
+        if(isNaming){
             progress=CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(897),owner,[](HWND dialog,UINT message,WPARAM,LPARAM)->INT_PTR{
                 if(message!=WM_INITDIALOG)return FALSE;
                 studio_i18n::setWindowText(dialog,L"系统命名");
@@ -405,14 +406,14 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
             if(progress){ShowWindow(progress,SW_SHOWNOACTIVATE);RedrawWindow(progress,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);}
         }
         if(op=="nameToStructure"&&isCasText(input))action="ui-convert";
-        HWND serviceOwner=(op=="structureToName"||structureToCas)?owner:h;
+        HWND serviceOwner=(isNaming||structureToCas)?owner:h;
         const bool reuseWorker=action=="ui-convert"||action=="convert"||action=="clean"||structureToCas;
         bool generated=reuseWorker?chemservice::runDrawing(serviceOwner,input,inMime,outMime,action,&output)
                                   :chemservice::run(serviceOwner,input,inMime,outMime,action,&output);
         if(progress)DestroyWindow(progress);
-        if(op=="structureToName"&&generated&&output.find_first_not_of(" \t\r\n")==std::string::npos){generated=false;output="未生成有效的系统名称。";}
-        if(!generated&&(op=="structureToName"||structureToCas)&&output!="已取消化学服务"){namingFailed(output.empty()?"未生成有效的系统名称。":output);return true;}
-        if(!generated){if(output!="已取消化学服务")offerUnlock();status=output;invalidate(false);if((op=="nameToStructure"||op=="structureToName"||op=="nmr1h"||op=="nmr13c")&&output!="已取消化学服务")studio_i18n::messageBox(h,W(output).c_str(),L"化学计算未完成",MB_OK|MB_ICONINFORMATION);return true;}}
+        if(isNaming&&generated&&output.find_first_not_of(" \t\r\n")==std::string::npos){generated=false;output="未生成有效的系统名称。";}
+        if(!generated&&(isNaming||structureToCas)&&output!="已取消化学服务"){namingFailed(output.empty()?"未生成有效的系统名称。":output);return true;}
+        if(!generated){if(output!="已取消化学服务")offerUnlock();status=output;invalidate(false);if((op=="nameToStructure"||isNaming||op=="nmr1h"||op=="nmr13c")&&output!="已取消化学服务")studio_i18n::messageBox(h,W(output).c_str(),L"化学计算未完成",MB_OK|MB_ICONINFORMATION);return true;}}
 
     if((structureToCas||op=="nameToStructure")&&takeCasCandidate(output)){
         const wchar_t* tip=structureToCas
@@ -458,7 +459,7 @@ bool App::chemistryAction(const std::string& op,int arg,ObjectId renameTarget){
         copyResult("已复制 "+op.substr(4));
         return true;
     }
-    if(op=="structureToName"){
+    if(isNaming){
         if(renameTarget!=kInvalidObjectId){
             auto updated=s.submit(Command("重新命名",kInvalidateAppearance|kInvalidateGeometry,[renameTarget,refs,output](CommandContext& c){
                 auto e=c.document.setTextPlain(renameTarget,output);

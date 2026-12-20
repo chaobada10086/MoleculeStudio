@@ -18,7 +18,9 @@ bool App::prepareBackdrop(MarqueeBackdrop& frame,int w,int h){
 }
 void App::invalidateMarquee(Vec2 next){
     const auto& path=s.selectionDragPoints();
-    if(!s.directionalMarquee()||path.empty()||crosshairs||!marqueeBackdrop.valid||
+    // Both the dotted rectangle and directional selection are bounded by their
+    // endpoints. A lasso or crosshair can touch pixels outside that envelope.
+    if(s.entries[s.activeIndex].command!="chooseSelectionTool_Marquee"||path.empty()||crosshairs||!marqueeBackdrop.valid||
        marqueeBackdrop.serial!=s.serial||marqueeBackdrop.viewSerial!=s.viewSerial){
         InvalidateRect(canvas,nullptr,FALSE);return;
     }
