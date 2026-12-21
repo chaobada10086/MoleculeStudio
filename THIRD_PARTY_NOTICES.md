@@ -27,7 +27,7 @@ The earlier 39 license placeholders have been resolved. The inventory includes 2
 
 Component count: 712. Remaining license placeholders: 0.
 
-Third-party licenses remain in force. Apache-2.0 applies to project-authored code. The Microsoft runtime is proprietary and is identified separately.
+Third-party licenses remain in force. MITNC-1.0 applies only to project material within the scope described in NOTICE. The Microsoft runtime is proprietary and is identified separately.
 
 Corresponding sources, patches and build recipes are supplied in the separate `MoleculeStudio-0.9.4.1-ThirdPartySources.zip` download alongside the portable ZIP, under `third-party-sources/` within that archive. See [SOURCES.txt](SOURCES.txt) and [SOURCE_AVAILABILITY.json](SOURCE_AVAILABILITY.json). No future written offer is used.
 

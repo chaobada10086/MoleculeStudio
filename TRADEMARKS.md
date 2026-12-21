@@ -3,10 +3,9 @@
 Version 1.0 - applies to MoleculeStudio 0.9.4.1 and later.
 
 This policy explains what you may do with the MoleculeStudio name and logo. It is
-separate from the copyright licence: the Apache License 2.0 in [LICENSE](LICENSE)
-governs the code, but section 6 of that licence explicitly does **not** grant
-permission to use the trade names, trademarks, service marks or product names of
-the licensor.
+separate from the [copyright licence](LICENSE). The project grants no
+trademark rights under MITNC-1.0. This policy describes permitted uses
+of the MoleculeStudio name and logo.
 
 ## 1. The marks
 
@@ -51,7 +50,7 @@ In both cases the modified build must:
 
 * keep [LICENSE](LICENSE), [NOTICE](NOTICE) and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and state what was changed
-  (Apache-2.0 section 4(b));
+  (including notices required by Apache-2.0 section 4(b) where applicable);
 * not use the MoleculeStudio logo or icon as its own application icon;
 * not claim or imply that the MoleculeStudio project endorses, maintains or
   supports it;
@@ -60,8 +59,8 @@ In both cases the modified build must:
 
 ## 4. Logo rules
 
-The logo and icon artwork is licensed under Apache-2.0 as part of the source
-tree, but trademark rights are not granted. You may:
+The logo and icon artwork retains its Apache-2.0 licence. This does not
+grant trademark rights. You may:
 
 * use the unmodified logo to link to the official project or to identify an
   unmodified official release;

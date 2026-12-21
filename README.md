@@ -1,5 +1,7 @@
 # MoleculeStudio
 
+[![License MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画布上绘制分子和反应式，将文献中的结构图识别为可编辑的原子与键，或把二维结构转到三维窗口调整键长、键角和二面角。软件内置本地化学计算工具，也支持连接自己的 AI 服务辅助绘图。
 
 ## 下载与安装
@@ -102,6 +104,10 @@ python studio/build.py --dx11 --compiler C:/tools/mingw64/bin/g++.exe --exe Mole
 
 ## 许可、字体与反馈
 
-项目自有代码采用 Apache-2.0。第三方组件、模型及运行时遵循各自许可，对应说明和源码材料随包存放在 `legal/` 中。界面和画布文字使用系统已安装的字体，缺少指定字体时由系统回退，文档保留原字体名。[许可证](LICENSE) · [NOTICE](NOTICE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码来源](PROVENANCE.md)
+本仓库中由项目拥有版权或获准重新许可的代码和文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。该许可允许独立开发者使用、修改和商用，排除 Anthropic 及第 2 条指定的相关主体。再分发和衍生作品须保留排除条款。由于限制特定主体使用，本项目采用源码可见许可，不符合 [OSI 开源定义第 5 条](https://opensource.org/osd#criteria-5)。
+
+此前已按 Apache-2.0 发布的版本（包括 1.1.14.0）仍适用原授权。另有许可证的目录、未获重新许可的既有贡献和第三方材料保留各自的许可。详见 [NOTICE](NOTICE)。
+
+第三方组件、模型及运行时遵循各自许可，对应说明和源码材料随包存放在 `legal/` 中。界面和画布文字使用系统已安装的字体，缺少指定字体时由系统回退，文档保留原字体名。[许可证](LICENSE) · [NOTICE](NOTICE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码来源](PROVENANCE.md)
 
 提交问题时请附上版本号、复现步骤和必要的示例文件。常规反馈可使用 [GitHub Issues](https://github.com/chaobada10086/MoleculeStudio/issues)，安全问题请按 [安全反馈说明](SECURITY.md) 提交。参与开发请参阅 [贡献指南](CONTRIBUTING.md)。

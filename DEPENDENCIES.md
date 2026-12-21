@@ -13,7 +13,7 @@ MoleculeStudio 0.95 绿色版（Windows x64，2026-11-01）
 ## 1. 运行时分层
 
 ```
-MoleculeStudio.exe                  C++ 主程序（MinGW-w64 静态链接，Apache-2.0）
+MoleculeStudio.exe                  C++ 主程序（MinGW-w64 静态链接，项目自有部分适用 MITNC-1.0）
 ├─ python\                          CPython 3.12.14 + 绘图/AI/识别桥接依赖
 ├─ chemistry_runtime\               Temurin JRE 21 + OPSIN + 核磁模型
 │  ├─ java\                         Eclipse Temurin 21.0.12.1+1
@@ -100,7 +100,7 @@ OCSR 运行时的组件清单与权重校验值另见
   未修改文件可与其它代码组合分发。
 - **其它**：bzip2、XZ 公共领域声明、libpng、AOM 专利许可等按各自原文执行。
 
-第三方代码保留各自许可证，本项目许可证（Apache-2.0）不覆盖第三方代码。
+第三方代码保留各自许可证，本项目默认许可证（MITNC-1.0）不覆盖第三方代码。
 本项目不包含 ChemDraw 代码、数据或 ActiveX/COM 自动化；CDXML/CDX 仅作为公开
 文件格式互操作。
 
