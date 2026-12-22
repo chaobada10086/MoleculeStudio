@@ -8,11 +8,13 @@ Runs either as:
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import csv
 import functools
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import mimetypes
 import os
@@ -34,7 +36,7 @@ import zipfile
 import struct
 from html.parser import HTMLParser
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -110,7 +112,9 @@ COLUMN_ALIASES: Dict[str, str] = {
 }
 
 UDP_DISCOVERY_PORT = 18601
+WEB_UDP_DISCOVERY_PORT = 18681
 UDP_MAGIC = b'MSDB_DISCOVER_V1'
+WEB_UDP_OFFER_PREFIX = b'MSDB_WEB_OFFER_V1:'
 
 
 # =============================================================================
@@ -180,6 +184,188 @@ def parse_u9_epc(epc_hex: str) -> Optional[Dict[str, Any]]:
 
 def normalize_epc(raw: str) -> str:
     return re.sub(r'[\s\-:]', '', (raw or '').strip()).upper()
+
+
+# =============================================================================
+# 2b. 128-bit Structured Chemical EPC (KU7 / 128-bit UHF Sticker)
+# =============================================================================
+# Layout (16 bytes = 128 bits = 32 hex chars):
+#   [0..1]   0x4D53 ('MS' magic header)
+#   [2..6]   cas_digits    (uint40, up to 10-digit CAS incl. check digit, 0 = none)
+#   [7..8]   (brand_code: 12-bit 0..4095) << 4 | (unit_code: 4-bit 0..15)
+#   [9..10]  location_code (uint16, 0..65535)
+#   [11..12] spec_val_x10  (uint16, 0..65535 -> 0.0..6553.5)
+#   [13]     bottle_seq    (uint8, 1..255 disambiguator for identical bottles)
+#   [14..15] CRC-16/CCITT-FALSE over bytes 0..13
+
+MS128_UNITS = ['', 'mg', 'g', 'kg', 'μL', 'mL', 'L', '支', '瓶', '盒', '套', '袋']
+_MS128_UNIT_MAP = {
+    'mg': 1, '毫克': 1,
+    'g': 2, '克': 2,
+    'kg': 3, '千克': 3, '公斤': 3,
+    'μl': 4, 'ul': 4, '微升': 4,
+    'ml': 5, '毫升': 5,
+    'l': 6, '升': 6,
+    '支': 7, '瓶': 8, '盒': 9, '套': 10, '袋': 11,
+}
+
+
+def parse_spec_for_epc(spec: str) -> Tuple[int, int]:
+    """Parse spec string like '500 mL' or '2.5L' into (spec_val_x10, unit_code)."""
+    s = (spec or '').strip()
+    if not s:
+        return 0, 0
+    m = re.search(r'(\d+(?:\.\d+)?)\s*([a-zA-Zμµ\u4e00-\u9fff]+)?', s)
+    if not m:
+        return 0, 0
+    try:
+        val_x10 = int(round(float(m.group(1)) * 10.0))
+    except Exception:
+        val_x10 = 0
+    val_x10 = max(0, min(65535, val_x10))
+    unit_raw = (m.group(2) or '').strip().replace('µ', 'μ').lower()
+    unit_code = _MS128_UNIT_MAP.get(unit_raw, 0)
+    return val_x10, unit_code
+
+
+def make_ms128_epc(
+    cas: str,
+    brand_code: int,
+    location_code: int,
+    spec: str,
+    bottle_seq: int = 1,
+) -> Tuple[str, str]:
+    cas_digits_str = re.sub(r'\D', '', (cas or '').strip())[:10]
+    cas_u40 = (int(cas_digits_str) if cas_digits_str else 0) & 0xFFFFFFFFFF
+    val_x10, unit_code = parse_spec_for_epc(spec)
+    brand_u12 = max(0, min(4095, int(brand_code or 0)))
+    loc_u16 = max(0, min(65535, int(location_code or 0)))
+    seq_u8 = max(1, min(255, int(bottle_seq or 1)))
+    brand_unit_u16 = ((brand_u12 & 0x0FFF) << 4) | (unit_code & 0x0F)
+    body = (
+        b'MS'
+        + cas_u40.to_bytes(5, 'big')
+        + brand_unit_u16.to_bytes(2, 'big')
+        + loc_u16.to_bytes(2, 'big')
+        + val_x10.to_bytes(2, 'big')
+        + bytes([seq_u8])
+    )
+    crc = crc16_ccitt(body)
+    epc_hex = (body + crc.to_bytes(2, 'big')).hex().upper()
+    short_code = f'B{brand_u12:03d}-L{loc_u16:03d}-{seq_u8:02d}'
+    return epc_hex, short_code
+
+
+def parse_ms128_epc(epc_hex: str) -> Optional[Dict[str, Any]]:
+    cleaned = normalize_epc(epc_hex)
+    if len(cleaned) != 32 or not re.fullmatch(r'[0-9A-F]{32}', cleaned):
+        return None
+    raw = bytes.fromhex(cleaned)
+    if raw[:2] != b'MS':
+        return None
+    expected_crc = crc16_ccitt(raw[:14])
+    actual_crc = int.from_bytes(raw[14:16], 'big')
+    if expected_crc != actual_crc:
+        return None
+    cas_u40 = int.from_bytes(raw[2:7], 'big')
+    cas_str = ''
+    if cas_u40 > 0:
+        d = str(cas_u40)
+        cas_str = f'{d[:-3]}-{d[-3:-1]}-{d[-1]}' if len(d) >= 5 else d
+    bu = int.from_bytes(raw[7:9], 'big')
+    brand_code = (bu >> 4) & 0x0FFF
+    unit_code = bu & 0x0F
+    loc_code = int.from_bytes(raw[9:11], 'big')
+    val_x10 = int.from_bytes(raw[11:13], 'big')
+    seq = raw[13]
+    unit_str = MS128_UNITS[unit_code] if unit_code < len(MS128_UNITS) else ''
+    spec_str = ''
+    if val_x10 > 0:
+        spec_num = f'{val_x10 // 10}' if (val_x10 % 10 == 0) else f'{val_x10 / 10.0:.1f}'
+        spec_str = f'{spec_num} {unit_str}'.strip()
+    return {
+        'format': 'MS128',
+        'epc_hex': cleaned,
+        'cas': cas_str,
+        'brand_code': brand_code,
+        'location_code': loc_code,
+        'unit_code': unit_code,
+        'spec_val_x10': val_x10,
+        'spec': spec_str,
+        'bottle_seq': seq,
+        'short_code': f'B{brand_code:03d}-L{loc_code:03d}-{seq:02d}',
+    }
+
+
+def _ensure_rfid_codebooks(reg: Dict[str, Any]) -> Dict[str, Any]:
+    cb = reg.get('rfid_codebooks')
+    if not isinstance(cb, dict):
+        cb = {}
+        reg['rfid_codebooks'] = cb
+    if not isinstance(cb.get('brands'), dict):
+        cb['brands'] = {}
+    if not isinstance(cb.get('locations'), dict):
+        cb['locations'] = {}
+    cb.setdefault('next_brand_code', max([0] + [int(v) for v in cb['brands'].values()]) + 1)
+    cb.setdefault('next_location_code', max([0] + [int(v) for v in cb['locations'].values()]) + 1)
+    return cb
+
+
+def _get_or_alloc_codebook(reg: Dict[str, Any], kind: str, name: str) -> Tuple[int, bool]:
+    clean = (name or '').strip()
+    if not clean:
+        return 0, False
+    cb = _ensure_rfid_codebooks(reg)
+    bucket_key = 'brands' if kind == 'brand' else 'locations'
+    next_key = 'next_brand_code' if kind == 'brand' else 'next_location_code'
+    max_val = 4095 if kind == 'brand' else 65535
+    bucket = cb[bucket_key]
+    if clean in bucket:
+        return int(bucket[clean]), False
+    code = int(cb.get(next_key, 1))
+    used = set(int(v) for v in bucket.values())
+    while code in used and code < max_val:
+        code += 1
+    if code > max_val:
+        code = max_val
+    bucket[clean] = code
+    cb[next_key] = min(max_val, code + 1)
+    return code, True
+
+
+def allocate_rfid_128_epc(
+    reg: Dict[str, Any],
+    cfg_path: Optional[Path],
+    con: Optional[sqlite3.Connection],
+    cas: str,
+    brand: str,
+    location: str,
+    spec: str,
+) -> Dict[str, Any]:
+    brand_code, c1 = _get_or_alloc_codebook(reg, 'brand', brand)
+    loc_code, c2 = _get_or_alloc_codebook(reg, 'location', location)
+    if c1 or c2:
+        save_registry(reg, cfg_path)
+    used_epcs = set()
+    if con is not None:
+        try:
+            for row in con.execute("SELECT epc_hex FROM reagents WHERE deleted=0 AND epc_hex != ''"):
+                used_epcs.add(normalize_epc(row[0]))
+        except Exception:
+            pass
+    chosen_seq = 1
+    epc_hex, short_code = make_ms128_epc(cas, brand_code, loc_code, spec, chosen_seq)
+    while epc_hex in used_epcs and chosen_seq < 255:
+        chosen_seq += 1
+        epc_hex, short_code = make_ms128_epc(cas, brand_code, loc_code, spec, chosen_seq)
+    return {
+        'epc_hex': epc_hex,
+        'short_code': short_code,
+        'brand_code': brand_code,
+        'location_code': loc_code,
+        'bottle_seq': chosen_seq,
+        'rfid_codebooks': _ensure_rfid_codebooks(reg),
+    }
 
 
 def guess_bottle_flags(spec: str, brand: str, category: str) -> int:
@@ -850,7 +1036,77 @@ def mol_features(mol) -> Dict[str, Any]:
         return {'smiles': '', 'inchikey': '', 'formula': '', 'mw': 0.0, 'carbon_count': 0, 'fp_blob': b''}
 
 
-def enrich_molecule(cas: str = '', smiles: str = '') -> Dict[str, Any]:
+_OPSIN_CACHE: Dict[str, str] = {}
+_OPSIN_RUNTIME_CACHE: Optional[Tuple[Path, Path]] = None
+
+
+def find_opsin_runtime() -> Optional[Tuple[Path, Path]]:
+    """Locate bundled local Java + opsin.jar for 100% offline English name -> SMILES conversion."""
+    global _OPSIN_RUNTIME_CACHE
+    if _OPSIN_RUNTIME_CACHE and _OPSIN_RUNTIME_CACHE[0].is_file() and _OPSIN_RUNTIME_CACHE[1].is_file():
+        return _OPSIN_RUNTIME_CACHE
+    for rt in (
+        SCRIPT_DIR / 'chemistry_runtime',
+        SCRIPT_DIR.parent / 'out' / 'Studio-1.1.13.0' / 'chemistry_runtime',
+        SCRIPT_DIR.parent / 'out' / 'Studio' / 'chemistry_runtime',
+    ):
+        jar = rt / 'opsin.jar'
+        if jar.is_file():
+            javas = sorted(rt.glob('java/**/java.exe')) or sorted(rt.glob('java/**/java'))
+            if javas:
+                _OPSIN_RUNTIME_CACHE = (javas[0], jar)
+                return _OPSIN_RUNTIME_CACHE
+    return None
+
+
+def opsin_names_to_smiles(names: List[str], timeout: int = 45) -> Dict[str, str]:
+    """Batch-resolve English chemical names to SMILES using bundled local OPSIN (100% offline)."""
+    out: Dict[str, str] = {}
+    todo: List[str] = []
+    seen = set()
+    for raw in names:
+        nm = (raw or '').strip()
+        if not nm or nm in seen:
+            continue
+        seen.add(nm)
+        if nm in _OPSIN_CACHE:
+            if _OPSIN_CACHE[nm]:
+                out[nm] = _OPSIN_CACHE[nm]
+            continue
+        if nm.lower() == 'iodine':
+            _OPSIN_CACHE[nm] = 'II'
+            out[nm] = 'II'
+            continue
+        todo.append(re.sub(r'[\r\n]+', ' ', nm).strip())
+    if not todo:
+        return out
+    rt = find_opsin_runtime()
+    if not rt:
+        return out
+    java_exe, opsin_jar = rt
+    try:
+        proc = subprocess.run(
+            [str(java_exe), '-jar', str(opsin_jar), '-osmi'],
+            input=('\n'.join(todo) + '\n').encode('utf-8'),
+            capture_output=True,
+            cwd=str(opsin_jar.parent),
+            timeout=timeout,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+        )
+        lines = proc.stdout.decode('utf-8', errors='replace').splitlines()
+        for nm, smi_raw in zip(todo, lines):
+            smi = (smi_raw or '').strip()
+            if smi and HAS_RDKIT and Chem.MolFromSmiles(smi) is not None:
+                _OPSIN_CACHE[nm] = smi
+                out[nm] = smi
+            else:
+                _OPSIN_CACHE[nm] = ''
+    except Exception:
+        return out
+    return out
+
+
+def enrich_molecule(cas: str = '', smiles: str = '', name_en: str = '', use_opsin: bool = True) -> Dict[str, Any]:
     if not HAS_RDKIT:
         return {'smiles': smiles or '', 'inchikey': '', 'formula': '', 'mw': 0.0, 'carbon_count': 0, 'fp_blob': b''}
     mol = None
@@ -860,6 +1116,10 @@ def enrich_molecule(cas: str = '', smiles: str = '') -> Dict[str, Any]:
         inchi = lookup_inchi_by_cas(cas)
         if inchi:
             mol = Chem.MolFromInchi(inchi)
+    if mol is None and use_opsin and name_en and name_en.strip():
+        resolved = opsin_names_to_smiles([name_en.strip()]).get(name_en.strip(), '')
+        if resolved:
+            mol = Chem.MolFromSmiles(resolved)
     return mol_features(mol)
 
 
@@ -898,7 +1158,7 @@ def render_smiles_svg(smiles: str, width: int = 340, height: int = 160, dark: bo
         opts = drawer.drawOptions()
         opts.clearBackground = False
         try:
-            opts.padding = 0.08
+            opts.padding = 0.12
             opts.bondLineWidth = 1.6
         except Exception:
             pass
@@ -929,11 +1189,28 @@ def render_smiles_svg(smiles: str, width: int = 340, height: int = 160, dark: bo
             mol = Chem.MolFromSmiles(smiles)
             if mol is None:
                 return ''
+            n_atoms = mol.GetNumAtoms()
+            try:
+                if n_atoms > 60:
+                    opts.bondLineWidth = 1.0
+                    opts.padding = 0.14
+                    opts.minFontSize = 6
+                elif n_atoms > 35:
+                    opts.bondLineWidth = 1.25
+                    opts.padding = 0.13
+                    opts.minFontSize = 7
+            except Exception:
+                pass
             drawer.DrawMolecule(mol)
         drawer.FinishDrawing()
         svg = drawer.GetDrawingText()
         # Ensure responsive sizing and remove opaque background rect if any
         svg = re.sub(r"<rect[^>]*style='opacity:1\.0;fill:#FFFFFF[^>]*/>", '', svg, flags=re.IGNORECASE)
+        # Ensure large molecules always scale down to fit inside any preview container without clipping
+        svg = re.sub(r"(<svg[^>]*?)\swidth=['\"][^'\"]*['\"]", r"\1 width='100%'", svg, count=1)
+        svg = re.sub(r"(<svg[^>]*?)\sheight=['\"][^'\"]*['\"]", r"\1 height='100%'", svg, count=1)
+        if 'preserveAspectRatio=' not in svg[:260]:
+            svg = re.sub(r"(<svg\b)", r"\1 preserveAspectRatio='xMidYMid meet'", svg, count=1)
         if dark:
             svg = svg.replace('stroke:#000000', 'stroke:#e2e8f0').replace('fill:#000000', 'fill:#e2e8f0')
         return svg
@@ -1812,11 +2089,14 @@ def inspect_attachment(target_path: Path) -> Dict[str, Any]:
         info['spectra'] = parse_mnova_metadata(target_path)
         parts = [_format_spectrum_brief(sp) for sp in info['spectra']]
         info['summary'] = (f'Mnova [{len(parts)}张谱图]: ' + ' + '.join(parts)) if parts else f'Mnova ({target_path.name})'
-    elif ext in ('.jdx', '.dx'):
+    elif ext in ('.jdx', '.dx', '.jcamp'):
         info['kind'] = 'jcamp_nmr'
         info['spectra'] = _parse_jcamp_metadata(target_path)
         parts = [_format_spectrum_brief(sp) for sp in info['spectra']]
         info['summary'] = ('JCAMP NMR: ' + ' + '.join(parts)) if parts else f'JCAMP ({target_path.name})'
+    elif ext in ('.jdf', '.fid', '.nmrium', '.nmr', '.esp', '.mnp'):
+        info['kind'] = 'nmr'
+        info['summary'] = f'核磁文件 ({target_path.name})'
     elif ext in ('.png', '.jpg', '.jpeg', '.bmp', '.webp'):
         info['kind'] = 'tlc_photo'
         info['summary'] = f'图片/点板照片 ({target_path.name})'
@@ -1907,6 +2187,8 @@ CREATE TABLE IF NOT EXISTS reactions (
     author           TEXT DEFAULT '',
     created_date     TEXT DEFAULT '',
     raw_cdxml        TEXT DEFAULT '',
+    preview_png      BLOB DEFAULT NULL,
+    preview_rev      INTEGER NOT NULL DEFAULT 0,
     rev              INTEGER NOT NULL DEFAULT 1,
     deleted          INTEGER NOT NULL DEFAULT 0,
     updated_at       TEXT DEFAULT '',
@@ -1982,6 +2264,10 @@ def open_db(db_path: Path, lab_id_hex: Optional[str] = None) -> sqlite3.Connecti
         con.execute("ALTER TABLE reactions ADD COLUMN reactant_amount TEXT DEFAULT ''")
     if 'product_amount' not in rxn_cols:
         con.execute("ALTER TABLE reactions ADD COLUMN product_amount TEXT DEFAULT ''")
+    if 'preview_png' not in rxn_cols:
+        con.execute("ALTER TABLE reactions ADD COLUMN preview_png BLOB DEFAULT NULL")
+    if 'preview_rev' not in rxn_cols:
+        con.execute("ALTER TABLE reactions ADD COLUMN preview_rev INTEGER NOT NULL DEFAULT 0")
     cur_lab = con.execute("SELECT value FROM meta WHERE key='lab_id_hex'").fetchone()
     if not cur_lab:
         code = (lab_id_hex or secrets.token_hex(2)).upper()
@@ -2001,7 +2287,12 @@ def _next_counter(con: sqlite3.Connection, key: str) -> int:
 
 def _get_lab_id_int(con: sqlite3.Connection) -> int:
     row = con.execute("SELECT value FROM meta WHERE key='lab_id_hex'").fetchone()
-    return int(row[0], 16) if row else 0x0502
+    if not row:
+        return 0x0502
+    try:
+        return int(row[0], 16)
+    except (ValueError, TypeError):
+        return 0x0502
 
 
 def _audit(con: sqlite3.Connection, actor: str, action: str, target: str, detail: str = '') -> None:
@@ -2041,7 +2332,7 @@ def upsert_reagent(con: sqlite3.Connection, data: Dict[str, Any], actor: str = '
             'fp_blob': existing['fp_blob'],
         }
     else:
-        chem = enrich_molecule(cas=cas, smiles=smiles)
+        chem = enrich_molecule(cas=cas, smiles=smiles, name_en=(data.get('name_en') or '').strip())
 
     epc_hex = normalize_epc(data.get('epc_hex', ''))
     short_code = (data.get('short_code') or '').strip()
@@ -2054,8 +2345,12 @@ def upsert_reagent(con: sqlite3.Connection, data: Dict[str, Any], actor: str = '
             flags = guess_bottle_flags(data.get('spec', ''), data.get('brand', ''), data.get('category', ''))
             epc_hex, short_code = make_u9_epc(_get_lab_id_int(con), seq, flags)
     elif not short_code:
-        parsed = parse_u9_epc(epc_hex)
-        short_code = parsed['short_code'] if parsed else epc_hex[:12]
+        parsed128 = parse_ms128_epc(epc_hex)
+        if parsed128:
+            short_code = parsed128['short_code']
+        else:
+            parsed = parse_u9_epc(epc_hex)
+            short_code = parsed['short_code'] if parsed else epc_hex[:12]
 
     rev = _next_counter(con, 'next_rev')
     ts = now_iso()
@@ -2074,8 +2369,6 @@ def upsert_reagent(con: sqlite3.Connection, data: Dict[str, Any], actor: str = '
             name_en_val = auto_en
         if not name_zh_val and auto_zh:
             name_zh_val = auto_zh
-        elif not name_zh_val and name_en_val and iupac_zh is not None:
-            name_zh_val = iupac_zh.iupac_en_to_zh(name_en_val)
 
     fields = (
         rec_uuid,
@@ -2154,7 +2447,7 @@ def soft_delete_reagent(con: sqlite3.Connection, rec_uuid: str, actor: str = 'lo
 
 
 def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 'local', dedupe: bool = True) -> Dict[str, Any]:
-    """Import reagents from .xlsx, .csv, .tsv, or .sdf with automatic CAS -> structure enrichment."""
+    """Import reagents from .xlsx, .xls, .csv, .tsv, or .sdf with automatic CAS -> structure enrichment."""
     ext = file_path.suffix.lower()
     records: List[Dict[str, Any]] = []
 
@@ -2213,7 +2506,7 @@ def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 
                    row[3].strip().lower(), row[4].strip().lower(), row[5].strip().lower(), row[6].strip())
             existing_sigs.add(sig)
             if row[7]:
-                existing_epcs.add(row[7].upper())
+                existing_epcs.add(normalize_epc(row[7]))
 
     t0 = time.perf_counter()
     added = 0
@@ -2221,6 +2514,55 @@ def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 
     enriched = 0
     lab_id = _get_lab_id_int(con)
     ts = now_iso()
+
+    # Pre-filter duplicates and batch-resolve missing-CAS English names via a single OPSIN JVM call
+    to_import: List[Dict[str, Any]] = []
+    seen_sigs = set(existing_sigs)
+    for item in records:
+        cas = (item.get('cas') or '').strip()
+        name_en = (item.get('name_en') or '').strip()
+        name_zh = (item.get('name_zh') or '').strip()
+        brand = (item.get('brand') or '').strip()
+        spec = (item.get('spec') or '').strip()
+        location = (item.get('location') or '').strip()
+        created_date = (item.get('created_date') or '').strip() or datetime.now().strftime('%Y-%m-%d')
+        epc_hex = normalize_epc(item.get('epc_hex', ''))
+        if dedupe:
+            sig = (cas.lower(), name_en.lower(), name_zh.lower(), brand.lower(), spec.lower(), location.lower(), created_date)
+            # A supplied EPC identifies a bottle even when all descriptive fields match.
+            duplicate = epc_hex in existing_epcs if epc_hex else sig in seen_sigs
+            if duplicate:
+                skipped += 1
+                continue
+            if epc_hex:
+                existing_epcs.add(epc_hex)
+            seen_sigs.add(sig)
+        to_import.append(item)
+
+    cas_inchi_cache: Dict[str, str] = {}
+    opsin_map: Dict[str, str] = {}
+    if HAS_RDKIT and to_import:
+        opsin_todo: List[str] = []
+        opsin_seen = set()
+        for item in to_import:
+            raw_smi = (item.get('smiles') or '').strip()
+            if raw_smi and Chem.MolFromSmiles(raw_smi) is not None:
+                continue
+            cas = (item.get('cas') or '').strip()
+            name_en = (item.get('name_en') or '').strip()
+            if not name_en:
+                continue
+            if cas:
+                if cas not in cas_inchi_cache:
+                    cas_inchi_cache[cas] = lookup_inchi_by_cas(cas)
+                inchi = cas_inchi_cache[cas]
+                if inchi and Chem.MolFromInchi(inchi) is not None:
+                    continue
+            if name_en not in opsin_seen:
+                opsin_seen.add(name_en)
+                opsin_todo.append(name_en)
+        if opsin_todo:
+            opsin_map = opsin_names_to_smiles(opsin_todo, timeout=60)
 
     # Batch inside a single transaction for 100x SQLite write speed
     con.execute('BEGIN')
@@ -2233,7 +2575,7 @@ def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 
         chem_cache: Dict[str, Dict[str, Any]] = {}
         batch_rows = []
 
-        for item in records:
+        for item in to_import:
             cas = (item.get('cas') or '').strip()
             name_en = (item.get('name_en') or '').strip()
             name_zh = (item.get('name_zh') or '').strip()
@@ -2243,18 +2585,17 @@ def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 
             created_date = (item.get('created_date') or '').strip() or datetime.now().strftime('%Y-%m-%d')
             epc_hex = normalize_epc(item.get('epc_hex', ''))
 
-            if dedupe:
-                sig = (cas.lower(), name_en.lower(), name_zh.lower(), brand.lower(), spec.lower(), location.lower(), created_date)
-                if sig in existing_sigs or (epc_hex and epc_hex in existing_epcs):
-                    skipped += 1
-                    continue
-                existing_sigs.add(sig)
-
-            cache_key = (item.get('smiles') or '').strip() or f'CAS:{cas}'
+            raw_smi = (item.get('smiles') or '').strip()
+            cache_key = raw_smi or f'CAS:{cas}|EN:{name_en.lower()}'
             if cache_key in chem_cache:
                 chem = chem_cache[cache_key]
             else:
-                chem = enrich_molecule(cas=cas, smiles=item.get('smiles', ''))
+                chem = enrich_molecule(
+                    cas=cas,
+                    smiles=raw_smi or opsin_map.get(name_en, ''),
+                    name_en='',
+                    use_opsin=False,
+                )
                 chem_cache[cache_key] = chem
             if chem['smiles']:
                 enriched += 1
@@ -2374,6 +2715,21 @@ def parse_reagent_cdxml(cdxml_text: str) -> Dict[str, Any]:
     return res
 
 
+_NMR_ATTACHMENT_KINDS = {'bruker_nmr', 'mnova', 'jcamp_nmr', 'nmr'}
+
+
+def _resolve_attachment_base_root(
+    kind: str,
+    db_path: Path,
+    nmr_library_dir: Optional[str] = None,
+    attachments_dir: Optional[str] = None,
+) -> Path:
+    """Route NMR files to nmr_library_dir and all other attachments to attachments_dir."""
+    if kind in _NMR_ATTACHMENT_KINDS:
+        return Path(nmr_library_dir).resolve() if nmr_library_dir else (db_path.parent / '核磁库')
+    return Path(attachments_dir).resolve() if attachments_dir else (db_path.parent / '其他附件')
+
+
 def add_reagent_attachment(
     con: sqlite3.Connection,
     db_path: Path,
@@ -2381,6 +2737,7 @@ def add_reagent_attachment(
     source_path: Path,
     copy_into_store: bool = True,
     nmr_library_dir: Optional[str] = None,
+    attachments_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     info = inspect_attachment(source_path)
     stored_path = str(source_path)
@@ -2390,7 +2747,7 @@ def add_reagent_attachment(
         if row:
             label = (row['name_zh'] or row['name_en'] or row['cas'] or '').strip()
         sub_name = f'试剂_{_safe_folder_name(label, f"reag_{reagent_id}")}_{reagent_id}'
-        base_root = Path(nmr_library_dir).resolve() if nmr_library_dir else (db_path.parent / '核磁库')
+        base_root = _resolve_attachment_base_root(info.get('kind', 'file'), db_path, nmr_library_dir, attachments_dir)
         att_dir = base_root / sub_name
         att_dir.mkdir(parents=True, exist_ok=True)
         dest = att_dir / source_path.name
@@ -2506,11 +2863,66 @@ def find_linked_reagents_for_reaction(reag_con: sqlite3.Connection, rxn_smiles: 
     return results
 
 
+def _normalize_sort_date(raw: Any) -> str:
+    """Normalize date strings like '2026-3-5', '2026/12/19 14:30', or ISO timestamps for reliable sorting."""
+    s = str(raw or '').strip()
+    if not s:
+        return ''
+    m = re.match(r'^(\d{4})[-/\.](\d{1,2})[-/\.](\d{1,2})(?:[ T](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?', s)
+    if not m:
+        return s
+    yyyy, mm, dd, hh, mi, ss = m.groups()
+    base = f'{int(yyyy):04d}-{int(mm):02d}-{int(dd):02d}'
+    if hh is not None:
+        return f'{base} {int(hh):02d}:{int(mi or 0):02d}:{int(ss or 0):02d}'
+    return base
+
+
+def _sort_records(items: List[Dict[str, Any]], sort_by: str, is_reaction: bool = False) -> None:
+    """In-place sort by created_date (default DESC, newest first, empty dates last) or chosen field."""
+    key = (sort_by or 'created_date_desc').strip().lower()
+    if key == 'created_date_asc':
+        # Valid dates ascending first, empty dates last; tie-break id ASC
+        items.sort(key=lambda it: (
+            1 if not _normalize_sort_date(it.get('created_date')) else 0,
+            _normalize_sort_date(it.get('created_date')),
+            int(it.get('id') or 0),
+        ))
+    elif key == 'id_desc':
+        items.sort(key=lambda it: int(it.get('id') or 0), reverse=True)
+    elif key == 'id_asc':
+        items.sort(key=lambda it: int(it.get('id') or 0))
+    elif key == 'name_asc' and not is_reaction:
+        items.sort(key=lambda it: ((it.get('name_zh') or it.get('name_en') or it.get('cas') or '').strip().lower(), int(it.get('id') or 0)))
+    elif key == 'cas_asc' and not is_reaction:
+        items.sort(key=lambda it: (
+            1 if not (it.get('cas') or '').strip() else 0,
+            (it.get('cas') or '').strip().lower(),
+            int(it.get('id') or 0),
+        ))
+    else:
+        # Default: created_date_desc — newest created_date on top, empty dates last, tie-break id DESC
+        items.sort(
+            key=lambda it: (
+                1 if _normalize_sort_date(it.get('created_date')) else 0,
+                _normalize_sort_date(it.get('created_date')),
+                int(it.get('id') or 0),
+            ),
+            reverse=True,
+        )
+
+
 def search_reagents(
     con: sqlite3.Connection,
     text: str = '',
     location: str = '',
     status: str = '',
+    brand: str = '',
+    spec: str = '',
+    purity: str = '',
+    supplier: str = '',
+    category: str = '',
+    sort_by: str = 'created_date_desc',
     query_smiles: str = '',
     query_cdxml: str = '',
     exact_match: bool = False,
@@ -2526,6 +2938,21 @@ def search_reagents(
     if location and location != '全部':
         where.append('LOWER(location) LIKE ?')
         params.append(f'%{location.strip().lower()}%')
+    if brand and brand != '全部':
+        where.append('LOWER(TRIM(brand)) = ?')
+        params.append(brand.strip().lower())
+    if spec and spec != '全部':
+        where.append('LOWER(TRIM(spec)) = ?')
+        params.append(spec.strip().lower())
+    if purity and purity != '全部':
+        where.append('LOWER(TRIM(purity)) = ?')
+        params.append(purity.strip().lower())
+    if supplier and supplier != '全部':
+        where.append('LOWER(TRIM(supplier)) = ?')
+        params.append(supplier.strip().lower())
+    if category and category != '全部':
+        where.append('LOWER(TRIM(category)) = ?')
+        params.append(category.strip().lower())
     if text:
         q = text.strip()
         q_epc = normalize_epc(q)
@@ -2597,14 +3024,22 @@ def search_reagents(
         d['attachment_summary'] = ' ; '.join(a['summary'] for a in att_rows[:3])
         matched.append(d)
 
-    # Pin 100% exact matches to the very top (preserving id DESC within each tier)
+    # Sort by requested order (default: created_date DESC, newest on top)
+    _sort_records(matched, sort_by, is_reaction=False)
+    # Pin 100% exact matches to the very top (preserving sort order within each tier)
     if q_mol is not None or q_text_low:
         matched.sort(key=lambda item: 0 if item.get('exact_match') else 1)
+    matched_total = len(matched)
     if not group_by_molecule and len(matched) > limit:
         matched = matched[:limit]
 
     total_count = con.execute('SELECT COUNT(*) FROM reagents WHERE deleted=0').fetchone()[0]
-    locations = [r[0] for r in con.execute("SELECT DISTINCT location FROM reagents WHERE deleted=0 AND location != '' ORDER BY location")][:200]
+    locations = [r[0] for r in con.execute("SELECT DISTINCT TRIM(location) FROM reagents WHERE deleted=0 AND TRIM(location) != '' ORDER BY TRIM(location)")][:200]
+    brands = [r[0] for r in con.execute("SELECT DISTINCT TRIM(brand) FROM reagents WHERE deleted=0 AND TRIM(brand) != '' ORDER BY TRIM(brand)")][:200]
+    specs = [r[0] for r in con.execute("SELECT DISTINCT TRIM(spec) FROM reagents WHERE deleted=0 AND TRIM(spec) != '' ORDER BY TRIM(spec)")][:200]
+    purities = [r[0] for r in con.execute("SELECT DISTINCT TRIM(purity) FROM reagents WHERE deleted=0 AND TRIM(purity) != '' ORDER BY TRIM(purity)")][:200]
+    suppliers = [r[0] for r in con.execute("SELECT DISTINCT TRIM(supplier) FROM reagents WHERE deleted=0 AND TRIM(supplier) != '' ORDER BY TRIM(supplier)")][:200]
+    categories = [r[0] for r in con.execute("SELECT DISTINCT TRIM(category) FROM reagents WHERE deleted=0 AND TRIM(category) != '' ORDER BY TRIM(category)")][:200]
 
     if group_by_molecule:
         grouped: Dict[str, Dict[str, Any]] = {}
@@ -2622,7 +3057,9 @@ def search_reagents(
                 if item['location'] and item['location'] not in g['all_locations']:
                     g['all_locations'].append(item['location'])
                 g['bottles'].append(item)
-        out_items = list(grouped.values())[:limit]
+        out_items = list(grouped.values())
+        matched_total = len(out_items)
+        out_items = out_items[:limit]
         for g in out_items:
             g['location'] = f"[{g['bottle_count']}瓶] " + ', '.join(g['all_locations'][:4])
     else:
@@ -2631,8 +3068,14 @@ def search_reagents(
     return {
         'items': out_items,
         'matched_count': len(out_items),
+        'matched_total': matched_total,
         'total_count': total_count,
         'locations': locations,
+        'brands': brands,
+        'specs': specs,
+        'purities': purities,
+        'suppliers': suppliers,
+        'categories': categories,
         'elapsed_ms': round((time.perf_counter() - t0) * 1000, 2),
     }
 
@@ -2646,6 +3089,12 @@ def uhf_audit(con: sqlite3.Connection, scanned_epcs: List[str], target_location:
     short_to_row: Dict[str, Dict[str, Any]] = {}
     expected_here: Dict[str, Dict[str, Any]] = {}
 
+    def _loc_matches(item_loc: str, target_norm: str) -> bool:
+        if not target_norm:
+            return True
+        r = (item_loc or '').strip().lower()
+        return r == target_norm or r.startswith(target_norm + '/')
+
     for row in con.execute('SELECT * FROM reagents WHERE deleted=0'):
         d = _row_to_reagent_dict(row)
         epc = normalize_epc(d.get('epc_hex', ''))
@@ -2658,7 +3107,7 @@ def uhf_audit(con: sqlite3.Connection, scanned_epcs: List[str], target_location:
         if tid:
             epc_to_row[tid] = d
         if d.get('status') == '在库':
-            if not loc_norm or loc_norm in (d.get('location') or '').strip().lower():
+            if _loc_matches(d.get('location', ''), loc_norm):
                 if epc:
                     expected_here[epc] = d
 
@@ -2674,7 +3123,7 @@ def uhf_audit(con: sqlite3.Connection, scanned_epcs: List[str], target_location:
             unknown.append({'epc_hex': code, 'parsed': parsed})
             continue
         rec_epc = normalize_epc(rec.get('epc_hex', ''))
-        if loc_norm and loc_norm not in (rec.get('location') or '').strip().lower():
+        if loc_norm and not _loc_matches(rec.get('location', ''), loc_norm):
             misplaced.append(rec)
         else:
             matched.append(rec)
@@ -2695,6 +3144,46 @@ def uhf_audit(con: sqlite3.Connection, scanned_epcs: List[str], target_location:
 # 7. Reaction Library CRUD & Search
 # =============================================================================
 
+def find_studio_exe() -> Optional[Path]:
+    """Locate MoleculeStudio.exe for native exact-drawing rendering and OLE-like editing."""
+    for c in (
+        SCRIPT_DIR / 'MoleculeStudio.exe',
+        SCRIPT_DIR.parent / 'out' / 'Studio' / 'MoleculeStudio.exe',
+        SCRIPT_DIR.parent / 'out' / 'Studio-1.1.13.0' / 'MoleculeStudio.exe',
+    ):
+        if c.is_file():
+            return c
+    return None
+
+
+def render_cdxml_to_png_bytes(cdxml: str, timeout: int = 25) -> bytes:
+    """Render CDXML via MoleculeStudio.exe --render-cdxml for 100% canvas-identical preview PNG."""
+    xml = (cdxml or '').strip()
+    if not xml:
+        return b''
+    exe = find_studio_exe()
+    if not exe:
+        return b''
+    try:
+        with tempfile.TemporaryDirectory(prefix='msdb_rpng_') as td:
+            in_p = Path(td) / 'in.cdxml'
+            out_p = Path(td) / 'out.png'
+            in_p.write_text(xml, encoding='utf-8')
+            proc = subprocess.run(
+                [str(exe), '--render-cdxml', str(in_p), str(out_p)],
+                capture_output=True,
+                timeout=timeout,
+                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
+            )
+            if proc.returncode == 0 and out_p.is_file():
+                raw = out_p.read_bytes()
+                if len(raw) >= 8 and raw[:4] == b'\x89PNG':
+                    return raw
+    except Exception:
+        return b''
+    return b''
+
+
 def upsert_reaction(con: sqlite3.Connection, data: Dict[str, Any], actor: str = 'local') -> Dict[str, Any]:
     rec_uuid = (data.get('uuid') or '').strip() or secrets.token_hex(12)
     existing = con.execute('SELECT * FROM reactions WHERE uuid = ?', (rec_uuid,)).fetchone()
@@ -2704,6 +3193,8 @@ def upsert_reaction(con: sqlite3.Connection, data: Dict[str, Any], actor: str = 
             rec_uuid = existing['uuid']
 
     raw_cdxml = data.get('raw_cdxml', '')
+    if not raw_cdxml and existing and data.get('keep_existing_cdxml'):
+        raw_cdxml = existing['raw_cdxml'] or ''
     parsed = parse_reaction_cdxml(raw_cdxml) if (raw_cdxml and not data.get('rxn_smiles')) else {}
 
     rxn_smiles = (data.get('rxn_smiles') or parsed.get('rxn_smiles') or '').strip()
@@ -2735,6 +3226,35 @@ def upsert_reaction(con: sqlite3.Connection, data: Dict[str, Any], actor: str = 
         if gen_xml:
             raw_cdxml = gen_xml
 
+    # Resolve exact user-drawn preview PNG (explicit bytes/b64 -> keep existing if unchanged -> render via MoleculeStudio.exe)
+    existing_png = existing['preview_png'] if (existing and 'preview_png' in existing.keys()) else None
+    existing_prev_rev = int(existing['preview_rev'] or 0) if (existing and 'preview_rev' in existing.keys()) else 0
+    preview_png = existing_png
+    preview_rev = existing_prev_rev
+
+    raw_png_bytes = data.get('preview_png_bytes')
+    if not raw_png_bytes and data.get('preview_png_b64'):
+        try:
+            b64_str = str(data.get('preview_png_b64')).strip()
+            if b64_str.startswith('data:'):
+                b64_str = b64_str.split(',', 1)[-1]
+            decoded = base64.b64decode(b64_str)
+            if len(decoded) >= 8 and decoded[:4] == b'\x89PNG':
+                raw_png_bytes = decoded
+        except Exception:
+            raw_png_bytes = None
+
+    if raw_png_bytes and len(raw_png_bytes) >= 8 and raw_png_bytes[:4] == b'\x89PNG':
+        preview_png = raw_png_bytes
+        preview_rev = existing_prev_rev + 1
+    else:
+        cdxml_changed = (not existing) or ((raw_cdxml or '').strip() != (existing['raw_cdxml'] or '').strip())
+        if raw_cdxml and (cdxml_changed or not existing_png) and data.get('auto_render_preview', True):
+            rendered = render_cdxml_to_png_bytes(raw_cdxml)
+            if rendered:
+                preview_png = rendered
+                preview_rev = existing_prev_rev + 1
+
     rev = _next_counter(con, 'next_rev')
     ts = now_iso()
     created_date = (data.get('created_date') or '').strip() or (existing['created_date'] if existing else datetime.now().strftime('%Y-%m-%d'))
@@ -2746,6 +3266,7 @@ def upsert_reaction(con: sqlite3.Connection, data: Dict[str, Any], actor: str = 
         yield_pct, reactant_amount, product_amount,
         (data.get('purification') or '').strip(), (data.get('notes') or '').strip(),
         (data.get('author') or actor or '').strip(), created_date, raw_cdxml,
+        preview_png, preview_rev,
         rev, int(data.get('deleted', 0)), ts, actor or 'local',
     )
 
@@ -2757,6 +3278,7 @@ def upsert_reaction(con: sqlite3.Connection, data: Dict[str, Any], actor: str = 
                 wavelength=?, temperature=?, time_text=?, atmosphere=?, yield_pct=?,
                 reactant_amount=?, product_amount=?,
                 purification=?, notes=?, author=?, created_date=?, raw_cdxml=?,
+                preview_png=?, preview_rev=?,
                 rev=?, deleted=?, updated_at=?, updated_by=?
                WHERE id=?""",
             vals[1:] + (rid,),
@@ -2769,8 +3291,9 @@ def upsert_reaction(con: sqlite3.Connection, data: Dict[str, Any], actor: str = 
                 wavelength, temperature, time_text, atmosphere, yield_pct,
                 reactant_amount, product_amount,
                 purification, notes, author, created_date, raw_cdxml,
+                preview_png, preview_rev,
                 rev, deleted, updated_at, updated_by
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             vals,
         )
         rid = cur.lastrowid
@@ -2802,6 +3325,9 @@ def get_reaction_detail(con: sqlite3.Connection, reaction_id: int) -> Dict[str, 
     if not row:
         raise ValueError('反应记录不存在')
     d = dict(row)
+    raw_png = d.pop('preview_png', None)
+    d['has_preview'] = bool(raw_png)
+    d['preview_rev'] = int(d.get('preview_rev') or 0)
     d['participants'] = [
         {k: r[k] for k in ('role', 'smiles', 'inchikey', 'formula', 'mw')}
         for r in con.execute('SELECT role, smiles, inchikey, formula, mw FROM reaction_participants WHERE reaction_id = ?', (reaction_id,))
@@ -2824,6 +3350,7 @@ def add_reaction_attachment(
     source_path: Path,
     copy_into_store: bool = True,
     nmr_library_dir: Optional[str] = None,
+    attachments_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     info = inspect_attachment(source_path)
     stored_path = str(source_path)
@@ -2831,7 +3358,7 @@ def add_reaction_attachment(
         rxn_row = con.execute('SELECT title FROM reactions WHERE id = ?', (reaction_id,)).fetchone()
         rxn_title = rxn_row['title'] if rxn_row else ''
         sub_name = f'{_safe_folder_name(rxn_title, f"rxn_{reaction_id}")}_{reaction_id}'
-        base_root = Path(nmr_library_dir).resolve() if nmr_library_dir else (db_path.parent / '核磁库')
+        base_root = _resolve_attachment_base_root(info.get('kind', 'file'), db_path, nmr_library_dir, attachments_dir)
         att_dir = base_root / sub_name
         att_dir.mkdir(parents=True, exist_ok=True)
         dest = att_dir / source_path.name
@@ -2874,6 +3401,7 @@ def search_reactions(
     query_cdxml: str = '',
     min_yield: Optional[float] = None,
     max_yield: Optional[float] = None,
+    sort_by: str = 'created_date_desc',
     limit: int = 300,
 ) -> Dict[str, Any]:
     t0 = time.perf_counter()
@@ -2988,18 +3516,25 @@ def search_reactions(
         if allowed_ids is not None and row['id'] not in allowed_ids:
             continue
         d = dict(row)
+        raw_png = d.pop('preview_png', None)
+        d['has_preview'] = bool(raw_png)
+        d['preview_rev'] = int(d.get('preview_rev') or 0)
         att_rows = con.execute('SELECT id, kind, name, stored_path, summary FROM reaction_attachments WHERE reaction_id = ?', (row['id'],)).fetchall()
         d['attachments'] = [dict(a) for a in att_rows]
         d['attachment_summary'] = ' ; '.join(a['summary'] for a in att_rows[:3])
         items.append(d)
-        if len(items) >= limit:
-            break
+
+    _sort_records(items, sort_by, is_reaction=True)
+    matched_total = len(items)
+    if len(items) > limit:
+        items = items[:limit]
 
     projects = [r[0] for r in con.execute("SELECT DISTINCT project_tag FROM reactions WHERE deleted=0 AND project_tag != '' ORDER BY project_tag")]
     total_count = con.execute('SELECT COUNT(*) FROM reactions WHERE deleted=0').fetchone()[0]
     return {
         'items': items,
         'matched_count': len(items),
+        'matched_total': matched_total,
         'total_count': total_count,
         'projects': projects,
         'query_summary': query_summary,
@@ -3063,6 +3598,7 @@ def load_registry(cfg_path: Optional[Path] = None) -> Dict[str, Any]:
             data = json.loads(p.read_text(encoding='utf-8'))
             data.setdefault('default_storage_dir', '')
             data.setdefault('nmr_library_dir', '')
+            data.setdefault('attachments_dir', '')
             data.setdefault('libraries', [])
             data.setdefault('active_reagent_lib_id', '')
             data.setdefault('active_reaction_lib_id', '')
@@ -3080,7 +3616,9 @@ def load_registry(cfg_path: Optional[Path] = None) -> Dict[str, Any]:
 def save_registry(reg: Dict[str, Any], cfg_path: Optional[Path] = None) -> None:
     p = cfg_path or default_config_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding='utf-8')
+    tmp = p.with_suffix(p.suffix + f'.{threading.get_ident()}.tmp')
+    tmp.write_text(json.dumps(reg, ensure_ascii=False, indent=2), encoding='utf-8')
+    os.replace(tmp, p)
 
 
 def hash_password(pw: str) -> str:
@@ -3279,34 +3817,210 @@ class LanHostManager:
         }
 
 
-def discover_lan_hosts(timeout: float = 0.8) -> List[Dict[str, Any]]:
-    """Broadcast UDP discovery packet to find MoleculeStudio LAN hosts on the same network."""
+def _get_local_ipv4_addresses() -> List[str]:
+    """Return distinct non-loopback IPv4 addresses on this machine."""
+    ips: List[str] = []
+    primary = get_local_lan_ip()
+    if primary and not primary.startswith('127.'):
+        ips.append(primary)
+    try:
+        for fam, _, _, _, sockaddr in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = sockaddr[0]
+            if ip and not ip.startswith('127.') and not ip.startswith('169.254.') and ip not in ips:
+                ips.append(ip)
+    except Exception:
+        pass
+    return ips
+
+
+def _get_broadcast_targets() -> List[str]:
+    """Return UDP broadcast targets: global 255.255.255.255 + per-interface /24 directed broadcasts."""
+    targets = ['255.255.255.255']
+    for ip in _get_local_ipv4_addresses():
+        try:
+            net = ipaddress.IPv4Network(f'{ip}/24', strict=False)
+            bcast = str(net.broadcast_address)
+            if bcast not in targets:
+                targets.append(bcast)
+        except Exception:
+            pass
+    return targets
+
+
+def _build_web_app_beacon(cfg_path: Optional[Path], actual_port: int) -> Dict[str, Any]:
+    """Build non-sensitive host metadata for /api/health and UDP LAN discovery."""
+    reg = load_registry(cfg_path)
+    wa = reg.get('web_access') or {}
+    libs = reg.get('libraries') or []
+    lib_names = [str(l.get('name') or '').strip() for l in libs if str(l.get('name') or '').strip()][:4]
+    return {
+        'mode': 'web_app',
+        'service': 'MoleculeStudio-Database-Web',
+        'ip': get_local_lan_ip(),
+        'port': int(actual_port),
+        'hostname': socket.gethostname(),
+        'owner': os.environ.get('USERNAME') or os.environ.get('USER') or 'Researcher',
+        'lan_enabled': bool(wa.get('lan_enabled', True)),
+        'has_pin': bool(wa.get('lan_password_hash', '')),
+        'library_count': len(libs),
+        'library_names': lib_names,
+    }
+
+
+def _probe_lan_web_host(ip: str, port: int, tcp_timeout: float = 0.22, http_timeout: float = 0.8) -> Optional[Dict[str, Any]]:
+    """Fast TCP check followed by /api/health probe for a single LAN IP."""
+    try:
+        with socket.create_connection((ip, port), timeout=tcp_timeout):
+            pass
+    except Exception:
+        return None
+    try:
+        req = urllib.request.Request(f'http://{ip}:{port}/api/health')
+        with urllib.request.urlopen(req, timeout=http_timeout) as resp:
+            info = json.loads(resp.read().decode('utf-8'))
+            if info.get('service') != 'MoleculeStudio-Database-Web':
+                return None
+            if info.get('lan_enabled') is False:
+                return None
+            if 'library_count' in info and int(info.get('library_count') or 0) <= 0:
+                return None
+            return {
+                'mode': 'web_app',
+                'url': f'http://{ip}:{port}',
+                'ip': ip,
+                'port': int(info.get('port') or port),
+                'hostname': str(info.get('hostname') or ''),
+                'owner': str(info.get('user') or info.get('owner') or ''),
+                'group_name': '',
+                'library_count': int(info.get('library_count') or 0),
+                'library_names': list(info.get('library_names') or [])[:4],
+                'has_pin': bool(info.get('has_pin', False)),
+                'via': 'scan',
+            }
+    except Exception:
+        return None
+
+
+def discover_lan_hosts(
+    timeout: float = 0.7,
+    scan_subnet: bool = True,
+    default_web_port: int = 18680,
+    exclude_self: bool = True,
+    self_port: Optional[int] = None,
+) -> List[Dict[str, Any]]:
+    """Discover MoleculeStudio LAN hosts via UDP broadcast (web_app + sync_host) + fast /24 subnet scan fallback."""
+    timeout = max(0.15, min(float(timeout), 3.0))
+    local_ips = set(_get_local_ipv4_addresses())
+    local_ips.add('127.0.0.1')
     found: Dict[str, Dict[str, Any]] = {}
+
+    def _is_self(ip: str, port: int) -> bool:
+        if not exclude_self:
+            return False
+        if ip not in local_ips:
+            return False
+        if self_port is not None:
+            return int(port) == int(self_port)
+        return True
+
+    # 1. Fast UDP broadcast discovery (both Web App port 18681 and legacy P2P port 18601)
     try:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        sock.settimeout(timeout)
-        sock.sendto(UDP_MAGIC, ('255.255.255.255', UDP_DISCOVERY_PORT))
+        sock.settimeout(0.2)
+        for target in _get_broadcast_targets():
+            for dport in (WEB_UDP_DISCOVERY_PORT, UDP_DISCOVERY_PORT):
+                try:
+                    sock.sendto(UDP_MAGIC, (target, dport))
+                except Exception:
+                    pass
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
+            remaining = max(0.02, deadline - time.monotonic())
+            sock.settimeout(min(0.2, remaining))
             try:
-                pkt, addr = sock.recvfrom(1024)
-                if pkt.startswith(b'MSDB_OFFER_V1:'):
-                    info = json.loads(pkt[len(b'MSDB_OFFER_V1:'):].decode('utf-8'))
-                    ip = info.get('ip') or addr[0]
-                    url = f"http://{ip}:{info['port']}"
-                    found[url + '|' + info['group_name']] = {
-                        'group_name': info['group_name'],
+                pkt, addr = sock.recvfrom(2048)
+                if pkt.startswith(WEB_UDP_OFFER_PREFIX):
+                    info = json.loads(pkt[len(WEB_UDP_OFFER_PREFIX):].decode('utf-8'))
+                    ip = str(info.get('ip') or addr[0])
+                    port = int(info.get('port') or default_web_port)
+                    if _is_self(ip, port):
+                        continue
+                    if info.get('lan_enabled') is False:
+                        continue
+                    if 'library_count' in info and int(info.get('library_count') or 0) <= 0:
+                        continue
+                    url = f'http://{ip}:{port}'
+                    found[f'web_app|{url}'] = {
+                        'mode': 'web_app',
                         'url': url,
                         'ip': ip,
-                        'port': info['port'],
+                        'port': port,
+                        'hostname': str(info.get('hostname') or ''),
+                        'owner': str(info.get('owner') or ''),
+                        'group_name': '',
+                        'library_count': int(info.get('library_count') or 0),
+                        'library_names': list(info.get('library_names') or [])[:4],
+                        'has_pin': bool(info.get('has_pin', False)),
+                        'via': 'udp',
+                    }
+                elif pkt.startswith(b'MSDB_OFFER_V1:'):
+                    info = json.loads(pkt[len(b'MSDB_OFFER_V1:'):].decode('utf-8'))
+                    ip = str(info.get('ip') or addr[0])
+                    port = int(info.get('port') or 18600)
+                    if _is_self(ip, port):
+                        continue
+                    gname = str(info.get('group_name') or '')
+                    url = f'http://{ip}:{port}'
+                    found[f'sync_host|{url}|{gname}'] = {
+                        'mode': 'sync_host',
+                        'group_name': gname,
+                        'url': url,
+                        'ip': ip,
+                        'port': port,
+                        'hostname': '',
+                        'owner': '',
+                        'library_count': 1,
+                        'library_names': [gname] if gname else [],
+                        'has_pin': True,
+                        'via': 'udp',
                     }
             except socket.timeout:
-                break
+                continue
+            except Exception:
+                continue
         sock.close()
     except Exception:
         pass
-    return list(found.values())
+
+    # 2. Fallback: fast concurrent /24 subnet TCP + /api/health scan on default_web_port
+    if scan_subnet and default_web_port > 0:
+        primary = get_local_lan_ip()
+        try:
+            ip_obj = ipaddress.IPv4Address(primary)
+            if ip_obj.is_private and not ip_obj.is_loopback:
+                net = ipaddress.IPv4Network(f'{primary}/24', strict=False)
+                already_web_ips = {v['ip'] for v in found.values() if v.get('mode') == 'web_app' and int(v.get('port', 0)) == int(default_web_port)}
+                candidates = [
+                    str(h) for h in net.hosts()
+                    if str(h) not in already_web_ips and not _is_self(str(h), default_web_port)
+                ]
+                if candidates:
+                    with concurrent.futures.ThreadPoolExecutor(max_workers=64) as ex:
+                        futs = [ex.submit(_probe_lan_web_host, ip, default_web_port) for ip in candidates]
+                        for fut in concurrent.futures.as_completed(futs):
+                            try:
+                                item = fut.result()
+                                if item:
+                                    found.setdefault(f"web_app|{item['url']}", item)
+                            except Exception:
+                                pass
+        except Exception:
+            pass
+
+    res = list(found.values())
+    res.sort(key=lambda x: (0 if x.get('mode') == 'web_app' else 1, x.get('hostname') or '', x.get('ip') or ''))
+    return res
 
 
 def sync_from_remote(lib_entry: Dict[str, Any]) -> Dict[str, Any]:
@@ -3504,7 +4218,105 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         return {'ok': True, 'rdkit': HAS_RDKIT, 'cas_db': str(find_cas_db() or '')}
 
     if op == 'get_registry':
+        if _prune_expired_trash(reg):
+            save_registry(reg, cfg_path)
         return {'ok': True, 'registry': reg, 'hosts': HOST_MANAGER.status(), 'lan_ip': get_local_lan_ip()}
+
+    if op == 'get_members':
+        members = [m for m in _get_members_map(reg).values() if isinstance(m, dict) and not str(m.get('id', '')).startswith('ip_')]
+        for m in members:
+            m.setdefault('status', 'approved')
+        members.sort(key=lambda m: (0 if m.get('status') == 'pending' else 1, str(m.get('last_seen') or '')), reverse=False)
+        pending_count = sum(1 for m in members if m.get('status') == 'pending')
+        wa = reg.get('web_access') or {}
+        return {'ok': True, 'members': members, 'pending_count': pending_count, 'has_pin': bool(wa.get('lan_password_hash', '')), 'join_pin': str(wa.get('join_pin') or '')}
+
+    if op == 'approve_member':
+        mid = _clean_member_id(req.get('member_id') or '')
+        if not mid:
+            raise ValueError('缺少成员 ID')
+        members = _get_members_map(reg)
+        if mid not in members:
+            raise ValueError('未找到该申请记录')
+        members[mid]['status'] = 'approved'
+        members[mid].setdefault('can_edit', False)
+        members[mid].setdefault('can_export', True)
+        save_registry(reg, cfg_path)
+        out = [m for m in members.values() if isinstance(m, dict) and not str(m.get('id', '')).startswith('ip_')]
+        pending_count = sum(1 for m in out if m.get('status') == 'pending')
+        return {'ok': True, 'member': members[mid], 'members': out, 'pending_count': pending_count}
+
+    if op == 'update_member_permission':
+        mid = (req.get('member_id') or '').strip()
+        if not mid:
+            raise ValueError('缺少成员 ID')
+        members = _get_members_map(reg)
+        if mid not in members:
+            raise ValueError('未找到该成员记录')
+        if 'can_edit' in req:
+            members[mid]['can_edit'] = bool(req['can_edit'])
+        if 'can_export' in req:
+            members[mid]['can_export'] = bool(req['can_export'])
+        save_registry(reg, cfg_path)
+        out = list(members.values())
+        out.sort(key=lambda m: str(m.get('last_seen') or ''), reverse=True)
+        return {'ok': True, 'member': members[mid], 'members': out}
+
+    if op == 'remove_member':
+        mid = (req.get('member_id') or '').strip()
+        members = _get_members_map(reg)
+        if mid in members:
+            del members[mid]
+            save_registry(reg, cfg_path)
+        out = list(members.values())
+        out.sort(key=lambda m: str(m.get('last_seen') or ''), reverse=True)
+        return {'ok': True, 'members': out}
+
+    if op == 'probe_share_url':
+        return _probe_share_url(req.get('url', ''))
+
+    if op == 'trash_library':
+        lib_id = (req.get('lib_id') or '').strip()
+        lang = (req.get('lang') or 'zh').strip().lower()
+        confirm_text = (req.get('confirm_text') or '').strip()
+        expected = _CONFIRM_DELETE_PHRASES.get(lang) or _CONFIRM_DELETE_PHRASES.get(lang.split('-')[0]) or '确认删除'
+        if confirm_text != expected:
+            raise ValueError(f'请输入「{expected}」以确认删除该数据库')
+        target = next((x for x in reg['libraries'] if x['id'] == lib_id), None)
+        if not target:
+            raise ValueError('未找到要删除的数据库')
+        HOST_MANAGER.stop(lib_id)
+        reg['libraries'] = [x for x in reg['libraries'] if x['id'] != lib_id]
+        if reg.get('active_reagent_lib_id') == lib_id:
+            reg['active_reagent_lib_id'] = next((x['id'] for x in reg['libraries'] if x['kind'] == 'reagent'), '')
+        if reg.get('active_reaction_lib_id') == lib_id:
+            reg['active_reaction_lib_id'] = next((x['id'] for x in reg['libraries'] if x['kind'] == 'reaction'), '')
+        now_dt = datetime.now()
+        trashed = reg.setdefault('trashed_libraries', [])
+        trashed_entry = dict(target)
+        trashed_entry['deleted_at'] = now_dt.strftime('%Y-%m-%d %H:%M:%S')
+        trashed_entry['expires_at'] = (now_dt + timedelta(days=30)).strftime('%Y-%m-%d %H:%M:%S')
+        trashed_entry['deleted_by'] = (req.get('actor') or os.environ.get('USERNAME') or 'local')
+        trashed.insert(0, trashed_entry)
+        save_registry(reg, cfg_path)
+        return {'ok': True, 'trashed': trashed_entry, 'registry': reg}
+
+    if op == 'restore_library':
+        lib_id = (req.get('lib_id') or '').strip()
+        trashed = reg.get('trashed_libraries') or []
+        target = next((x for x in trashed if x['id'] == lib_id), None)
+        if not target:
+            raise ValueError('回收站中未找到该数据库')
+        reg['trashed_libraries'] = [x for x in trashed if x['id'] != lib_id]
+        restored = {k: v for k, v in target.items() if k not in ('deleted_at', 'expires_at', 'deleted_by')}
+        if not any(x['id'] == restored['id'] for x in reg['libraries']):
+            reg['libraries'].append(restored)
+        if restored.get('kind') == 'reagent' and not reg.get('active_reagent_lib_id'):
+            reg['active_reagent_lib_id'] = restored['id']
+        elif restored.get('kind') == 'reaction' and not reg.get('active_reaction_lib_id'):
+            reg['active_reaction_lib_id'] = restored['id']
+        save_registry(reg, cfg_path)
+        return {'ok': True, 'library': restored, 'registry': reg}
 
     if op == 'get_web_settings':
         wa = reg.get('web_access') or {}
@@ -3514,6 +4326,7 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
                 'lan_enabled': bool(wa.get('lan_enabled', True)),
                 'lan_readonly': bool(wa.get('lan_readonly', False)),
                 'has_password': bool(wa.get('lan_password_hash', '')),
+                'join_pin': str(wa.get('join_pin') or ''),
                 'port': int(wa.get('port', 18680)),
             },
             'lan_ip': get_local_lan_ip(),
@@ -3527,7 +4340,13 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
             wa['lan_readonly'] = bool(req['lan_readonly'])
         if 'lan_password' in req:
             pw = (req.get('lan_password') or '').strip()
-            wa['lan_password_hash'] = hash_password(pw) if pw else ''
+            if pw:
+                pw = _validate_pin4(pw)
+                wa['lan_password_hash'] = hash_password(pw)
+                wa['join_pin'] = pw
+            else:
+                wa['lan_password_hash'] = ''
+                wa['join_pin'] = ''
         if 'port' in req:
             wa['port'] = int(req.get('port') or 18680)
         reg['web_access'] = wa
@@ -3538,12 +4357,69 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
                 'lan_enabled': bool(wa.get('lan_enabled', True)),
                 'lan_readonly': bool(wa.get('lan_readonly', False)),
                 'has_password': bool(wa.get('lan_password_hash', '')),
+                'join_pin': str(wa.get('join_pin') or ''),
                 'port': int(wa.get('port', 18680)),
             },
         }
 
     if op == 'get_ui_settings':
-        return {'ok': True, 'ui_settings': reg.get('ui_settings') or {}}
+        return {
+            'ok': True,
+            'ui_settings': reg.get('ui_settings') or {},
+            'rfid_codebooks': _ensure_rfid_codebooks(reg),
+        }
+
+    if op == 'get_rfid_codebooks':
+        return {'ok': True, 'rfid_codebooks': _ensure_rfid_codebooks(reg)}
+
+    if op == 'set_rfid_codebooks':
+        incoming = req.get('rfid_codebooks')
+        if not isinstance(incoming, dict):
+            raise ValueError('rfid_codebooks 必须是对象')
+        cb = _ensure_rfid_codebooks(reg)
+        for bucket_key, next_key, max_val in (
+            ('brands', 'next_brand_code', 4095),
+            ('locations', 'next_location_code', 65535),
+        ):
+            if isinstance(incoming.get(bucket_key), dict):
+                cleaned: Dict[str, int] = {}
+                for k, v in incoming[bucket_key].items():
+                    name = str(k or '').strip()
+                    if not name:
+                        continue
+                    try:
+                        code = int(v)
+                    except Exception:
+                        continue
+                    if 1 <= code <= max_val:
+                        cleaned[name] = code
+                cb[bucket_key] = cleaned
+                cb[next_key] = min(max_val, max([0] + list(cleaned.values())) + 1)
+        reg['rfid_codebooks'] = cb
+        save_registry(reg, cfg_path)
+        return {'ok': True, 'rfid_codebooks': cb}
+
+    if op == 'allocate_rfid_128_epc':
+        lib_id = (req.get('lib_id') or reg.get('active_reagent_lib_id') or '').strip()
+        con_ctx = None
+        if lib_id:
+            try:
+                lib_obj = _find_lib(reg, lib_id)
+                con_ctx = open_db(Path(lib_obj['db_path']), lib_obj['id'])
+            except Exception:
+                con_ctx = None
+        try:
+            res = allocate_rfid_128_epc(
+                reg, cfg_path, con_ctx,
+                cas=req.get('cas', ''),
+                brand=req.get('brand', ''),
+                location=req.get('location', ''),
+                spec=req.get('spec', ''),
+            )
+            return {'ok': True, **res}
+        finally:
+            if con_ctx is not None:
+                con_ctx.close()
 
     if op == 'set_ui_settings':
         cur = reg.get('ui_settings') or {}
@@ -3580,32 +4456,69 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         save_registry(reg, cfg_path)
         return {'ok': True, 'nmr_library_dir': str(nmr_dir), 'registry': reg}
 
+    if op == 'set_attachments_dir':
+        att_dir = Path(req['attachments_dir']).resolve()
+        att_dir.mkdir(parents=True, exist_ok=True)
+        reg['attachments_dir'] = str(att_dir)
+        save_registry(reg, cfg_path)
+        return {'ok': True, 'attachments_dir': str(att_dir), 'registry': reg}
+
     if op == 'set_storage_dir':
         storage_dir = Path(req['storage_dir']).resolve()
+        join_pin = (req.get('join_pin') or '').strip()
+        db_name = (req.get('db_name') or '').strip()
+        if join_pin:
+            pin = _validate_pin4(join_pin)
+            wa = reg.setdefault('web_access', {})
+            wa['lan_password_hash'] = hash_password(pin)
+            wa['join_pin'] = pin
         storage_dir.mkdir(parents=True, exist_ok=True)
         reg['default_storage_dir'] = str(storage_dir)
-        # Auto-create default personal reagent & reaction library if none exist yet
+        # Auto-create default reagent & reaction library if none exist yet
         if not reg['libraries']:
-            reag_id = '0501'
-            reag_path = storage_dir / 'personal_reagents.msdb'
+            base_name = re.sub(r'数据库$', '', db_name).strip()
+            if not base_name:
+                reag_name = '个人试剂库'
+                rxn_name = '个人反应库'
+                reag_fname = 'personal_reagents.msdb'
+                rxn_fname = 'personal_reactions.msdb'
+            else:
+                if base_name.endswith('库'):
+                    reag_name = f'{base_name}（试剂）'
+                    rxn_name = f'{base_name}（反应）'
+                else:
+                    reag_name = f'{base_name}试剂库'
+                    rxn_name = f'{base_name}反应库'
+                safe_base = re.sub(r'[\\/:*?"<>|\s]+', '_', base_name).strip('_') or 'local'
+                reag_fname = f'{safe_base}_reagents.msdb'
+                rxn_fname = f'{safe_base}_reactions.msdb'
+
+            used_ids = {
+                (x.get('id') or '').upper()
+                for x in (reg.get('libraries') or []) + (reg.get('trashed_libraries') or [])
+            }
+            reag_id = '0501' if '0501' not in used_ids else secrets.token_hex(2).upper()[:4]
+            used_ids.add(reag_id)
+            rxn_id = '0601' if '0601' not in used_ids else secrets.token_hex(2).upper()[:4]
+
+            reag_path = storage_dir / reag_fname
             with closing(open_db(reag_path, reag_id)):
                 pass
             reg['libraries'].append({
                 'id': reag_id,
-                'name': '个人试剂库',
+                'name': reag_name,
                 'kind': 'reagent',
                 'mode': 'local',
                 'db_path': str(reag_path),
             })
             reg['active_reagent_lib_id'] = reag_id
 
-            rxn_id = '0601'
-            rxn_path = storage_dir / 'personal_reactions.msdb'
+            rxn_path = storage_dir / rxn_fname
             with closing(open_db(rxn_path, rxn_id)):
                 pass
             reg['libraries'].append({
                 'id': rxn_id,
-                'name': '个人反应库',
+                'name': rxn_name,
                 'kind': 'reaction',
                 'mode': 'local',
                 'db_path': str(rxn_path),
@@ -3658,7 +4571,16 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         return {'ok': True, 'registry': reg}
 
     if op == 'discover_lan':
-        return {'ok': True, 'hosts': discover_lan_hosts(float(req.get('timeout', 0.8)))}
+        return {
+            'ok': True,
+            'hosts': discover_lan_hosts(
+                timeout=float(req.get('timeout', 0.7)),
+                scan_subnet=bool(req.get('scan_subnet', True)),
+                default_web_port=int(req.get('port', 18680)),
+                exclude_self=bool(req.get('exclude_self', True)),
+            ),
+            'local_ip': get_local_lan_ip(),
+        }
 
     if op == 'start_share_host':
         lib = _find_lib(reg, req['lib_id'])
@@ -3783,12 +4705,19 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
     actor = (req.get('actor') or (lib.get('remote') or {}).get('member_name') or os.environ.get('USERNAME') or 'local')
 
     if op == 'search_reagents':
+        schedule_auto_backfill(db_path)
         with closing(open_db(db_path, lib['id'])) as con:
             res = search_reagents(
                 con,
                 text=req.get('text', ''),
                 location=req.get('location', ''),
                 status=req.get('status', ''),
+                brand=req.get('brand', ''),
+                spec=req.get('spec', ''),
+                purity=req.get('purity', ''),
+                supplier=req.get('supplier', ''),
+                category=req.get('category', ''),
+                sort_by=req.get('sort_by', 'created_date_desc'),
                 query_smiles=req.get('query_smiles', ''),
                 query_cdxml=req.get('query_cdxml', ''),
                 exact_match=bool(req.get('exact_match', False)),
@@ -3798,14 +4727,46 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         return {'ok': True, **res}
 
     if op == 'upsert_reagent':
+        data = dict(req['data'] or {})
         if lib.get('mode') == 'remote':
-            push_remote_post(lib, '/api/reagents/upsert', req['data'])
+            push_remote_post(lib, '/api/reagents/upsert', data)
             sync_from_remote(lib)
             save_registry(reg, cfg_path)
             return {'ok': True, 'synced': True}
         with closing(open_db(db_path, lib['id'])) as con:
-            rec = upsert_reagent(con, req['data'], actor=actor)
-        return {'ok': True, 'item': rec}
+            # Auto-register brand/location codebook IDs and generate 128-bit structured EPC when creating a new bottle
+            if not normalize_epc(data.get('epc_hex', '')) and not data.get('uuid'):
+                alloc = allocate_rfid_128_epc(
+                    reg, cfg_path, con,
+                    cas=data.get('cas', ''),
+                    brand=data.get('brand', ''),
+                    location=data.get('location', ''),
+                    spec=data.get('spec', ''),
+                )
+                data['epc_hex'] = alloc['epc_hex']
+                data['short_code'] = alloc['short_code']
+            else:
+                # Sync locally-generated MS128 brand/location codes back into server codebook if present
+                parsed_in = parse_ms128_epc(data.get('epc_hex', ''))
+                cb = _ensure_rfid_codebooks(reg)
+                changed_cb = False
+                b_name = (data.get('brand') or '').strip()
+                l_name = (data.get('location') or '').strip()
+                if parsed_in:
+                    if b_name and parsed_in['brand_code'] > 0 and b_name not in cb['brands']:
+                        cb['brands'][b_name] = int(parsed_in['brand_code'])
+                        cb['next_brand_code'] = max(int(cb.get('next_brand_code', 1)), int(parsed_in['brand_code']) + 1)
+                        changed_cb = True
+                    if l_name and parsed_in['location_code'] > 0 and l_name not in cb['locations']:
+                        cb['locations'][l_name] = int(parsed_in['location_code'])
+                        cb['next_location_code'] = max(int(cb.get('next_location_code', 1)), int(parsed_in['location_code']) + 1)
+                        changed_cb = True
+                _, c1 = _get_or_alloc_codebook(reg, 'brand', b_name)
+                _, c2 = _get_or_alloc_codebook(reg, 'location', l_name)
+                if changed_cb or c1 or c2:
+                    save_registry(reg, cfg_path)
+            rec = upsert_reagent(con, data, actor=actor)
+        return {'ok': True, 'item': rec, 'rfid_codebooks': _ensure_rfid_codebooks(reg)}
 
     if op == 'delete_reagent':
         if lib.get('mode') == 'remote':
@@ -3855,6 +4816,7 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
                 query_cdxml=req.get('query_cdxml', ''),
                 min_yield=req.get('min_yield'),
                 max_yield=req.get('max_yield'),
+                sort_by=req.get('sort_by', 'created_date_desc'),
                 limit=int(req.get('limit', 300)),
             )
         return {'ok': True, **res}
@@ -3878,19 +4840,23 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
 
     if op == 'add_reaction_attachment':
         nmr_dir = (req.get('nmr_library_dir') or reg.get('nmr_library_dir') or '').strip()
+        att_dir = (req.get('attachments_dir') or reg.get('attachments_dir') or '').strip()
         with closing(open_db(db_path, lib['id'])) as con:
             att = add_reaction_attachment(
                 con, db_path, int(req['reaction_id']), Path(req['path']),
                 bool(req.get('copy', True)), nmr_library_dir=nmr_dir or None,
+                attachments_dir=att_dir or None,
             )
         return {'ok': True, 'attachment': att}
 
     if op == 'add_reagent_attachment':
         nmr_dir = (req.get('nmr_library_dir') or reg.get('nmr_library_dir') or '').strip()
+        att_dir = (req.get('attachments_dir') or reg.get('attachments_dir') or '').strip()
         with closing(open_db(db_path, lib['id'])) as con:
             att = add_reagent_attachment(
                 con, db_path, int(req['reagent_id']), Path(req['path']),
                 bool(req.get('copy', True)), nmr_library_dir=nmr_dir or None,
+                attachments_dir=att_dir or None,
             )
         return {'ok': True, 'attachment': att}
 
@@ -3907,11 +4873,21 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
 # =============================================================================
 
 _WRITE_OPS = {
-    'set_nmr_library_dir', 'set_storage_dir', 'create_library', 'remove_library',
+    'set_nmr_library_dir', 'set_attachments_dir', 'set_storage_dir', 'create_library', 'remove_library',
+    'trash_library', 'restore_library', 'approve_member', 'update_member_permission', 'remove_member',
     'set_active_library', 'start_share_host', 'stop_share_host', 'join_shared_library',
     'set_web_settings', 'set_ui_settings', 'set_autostart', 'upsert_reagent', 'delete_reagent', 'import_reagents',
+    'allocate_rfid_128_epc', 'set_rfid_codebooks',
     'uhf_fix_locations', 'upsert_reaction', 'delete_reaction',
     'add_reaction_attachment', 'add_reagent_attachment',
+}
+
+# Owner/local-only operations (LAN members can never delete/restore whole DBs or edit ACLs)
+_OWNER_ONLY_OPS = {
+    'trash_library', 'restore_library', 'remove_library',
+    'get_members', 'approve_member', 'update_member_permission', 'remove_member',
+    'get_web_settings', 'set_web_settings', 'set_autostart', 'set_nmr_library_dir', 'set_attachments_dir', 'set_storage_dir',
+    'discover_lan',
 }
 
 
@@ -3958,45 +4934,103 @@ def _local_names_for_cas_or_smiles(cas: str, smiles: str = '') -> Tuple[str, str
                 except Exception:
                     mol = None
     en = _fast_local_en_name(mol) if mol is not None else ''
-    zh = iupac_zh.iupac_en_to_zh(en) if (en and iupac_zh is not None) else ''
-    return en, zh
+    # Strict mode: do NOT fabricate Chinese via heuristic morpheme translation if not in verified CAS dict
+    return en, ''
+
+
+_CAS_ONLINE_CACHE: Dict[str, Dict[str, Any]] = {}
+
+
+def _online_lookup_cas_pubchem(cas: str, timeout: float = 2.5) -> Dict[str, Any]:
+    """CAS-first online lookup via PubChem PUG-REST (cached in memory, fast timeout, offline-safe)."""
+    c = (cas or '').strip()
+    if not c or not re.fullmatch(r'\d{2,7}-\d{2}-\d', c):
+        return {}
+    if c in _CAS_ONLINE_CACHE:
+        return dict(_CAS_ONLINE_CACHE[c])
+    url = (
+        'https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/'
+        + urllib.parse.quote(c)
+        + '/property/Title,MolecularFormula,ConnectivitySMILES/JSON'
+    )
+    try:
+        req = urllib.request.Request(url, headers={'User-Agent': 'MoleculeStudio/1.0'})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode('utf-8'))
+        props = (payload.get('PropertyTable') or {}).get('Properties') or []
+        if props:
+            p0 = props[0]
+            res = {
+                'name_en': str(p0.get('Title') or '').strip(),
+                'smiles': str(p0.get('ConnectivitySMILES') or p0.get('CanonicalSMILES') or '').strip(),
+                'formula': str(p0.get('MolecularFormula') or '').strip(),
+            }
+            if len(_CAS_ONLINE_CACHE) > 2000:
+                _CAS_ONLINE_CACHE.clear()
+            _CAS_ONLINE_CACHE[c] = res
+            return dict(res)
+    except Exception:
+        pass
+    return {}
 
 
 def lookup_cas_names_and_structure(cas: str, db_path: Optional[Path] = None) -> Dict[str, Any]:
-    """100% local offline CAS lookup: local DB history -> exact lab dict -> offline 1.14M CAS SQLite + NISPO + iupac_zh."""
+    """CAS-first lookup: 1) local DB history -> 2) exact CAS dict -> 3) PubChem online by CAS -> 4) offline 1.14M CAS SQLite + NISPO fallback."""
     cas = (cas or '').strip()
     name_zh = ''
     name_en = ''
     source = 'local_offline'
 
     # 1. Check existing reagent library first (instant & matches lab naming habits)
+    db_smiles = ''
     if cas and db_path and db_path.is_file():
         try:
             with closing(open_db(db_path)) as con:
                 row = con.execute(
-                    "SELECT name_zh, name_en, smiles FROM reagents WHERE deleted=0 AND cas=? AND (name_zh!='' OR name_en!='') ORDER BY id DESC LIMIT 1",
+                    "SELECT name_zh, name_en, smiles FROM reagents WHERE deleted=0 AND cas=? AND (name_zh!='' OR name_en!='' OR smiles!='') ORDER BY (CASE WHEN TRIM(smiles)!='' THEN 0 ELSE 1 END), id DESC LIMIT 1",
                     (cas,),
                 ).fetchone()
                 if row:
                     name_zh = (row['name_zh'] or '').strip()
                     name_en = (row['name_en'] or '').strip()
+                    db_smiles = (row['smiles'] or '').strip()
                     source = 'local_db'
         except Exception:
             pass
 
-    # 2. Offline 1.14M CAS -> InChI -> RDKit SMILES/formula/MW
-    feat = enrich_molecule(cas=cas)
-    smiles = feat.get('smiles', '')
+    # 2. Exact curated CAS dictionary (instant 0.01ms, accurate for common organics & inorganics)
+    if cas and (not name_zh or not name_en) and iupac_zh is not None:
+        ex_zh, ex_en = iupac_zh.lookup_exact_cas(cas)
+        if not name_zh and ex_zh:
+            name_zh = ex_zh
+            source = 'exact_cas'
+        if not name_en and ex_en:
+            name_en = ex_en
+            if source == 'local_offline':
+                source = 'exact_cas'
 
-    # 3. 100% local English & Chinese name generation (exact dict -> local_reference_name -> NISPO -> iupac_zh)
-    if cas and (not name_zh or not name_en):
+    # 3. CAS-first online standard name lookup (PubChem by exact CAS, before falling back to NISPO)
+    online_smiles = ''
+    if cas and (not name_en or not db_smiles):
+        if not name_en:
+            pub = _online_lookup_cas_pubchem(cas)
+            if pub.get('name_en'):
+                name_en = pub['name_en']
+                source = 'pubchem_cas'
+            if pub.get('smiles'):
+                online_smiles = pub['smiles']
+
+    # 4. Offline 1.14M CAS -> InChI -> RDKit SMILES/formula/MW (fallback: local DB / PubChem SMILES / OPSIN)
+    feat = enrich_molecule(cas=cas, smiles=(db_smiles or online_smiles), name_en=name_en)
+    smiles = feat.get('smiles', '') or online_smiles
+
+    # 5. Only fall back to local NISPO for English name; never fabricate garbled Chinese when CAS is absent from verified dict
+    if cas and not name_en:
         loc_en, loc_zh = _local_names_for_cas_or_smiles(cas, smiles)
         if not name_en and loc_en:
             name_en = loc_en
         if not name_zh and loc_zh:
             name_zh = loc_zh
-        elif not name_zh and name_en and iupac_zh is not None:
-            name_zh = iupac_zh.iupac_en_to_zh(name_en)
 
     return {
         'cas': cas,
@@ -4007,6 +5041,245 @@ def lookup_cas_names_and_structure(cas: str, db_path: Optional[Path] = None) -> 
         'mw': feat.get('mw', 0.0),
         'source': source,
     }
+
+
+_AUTO_BACKFILL_LAST: Dict[str, float] = {}
+_AUTO_BACKFILL_LOCK = threading.Lock()
+
+
+def schedule_auto_backfill(db_path: Path) -> None:
+    """Background daemon that auto-fills missing name_en / verified name_zh / structure for rows with CAS."""
+    if not db_path or not db_path.is_file():
+        return
+    key = str(db_path.resolve())
+    now = time.time()
+    with _AUTO_BACKFILL_LOCK:
+        if now - _AUTO_BACKFILL_LAST.get(key, 0.0) < 15.0:
+            return
+        _AUTO_BACKFILL_LAST[key] = now
+
+    def _worker() -> None:
+        try:
+            with closing(open_db(db_path)) as con:
+                rows = con.execute(
+                    "SELECT id, cas, name_zh, name_en, smiles, formula, mw FROM reagents "
+                    "WHERE deleted=0 AND TRIM(IFNULL(cas,'')) != '' "
+                    "AND (TRIM(IFNULL(name_en,''))='' OR TRIM(IFNULL(name_zh,''))='' OR TRIM(IFNULL(smiles,''))='') "
+                    "ORDER BY id DESC LIMIT 30"
+                ).fetchall()
+                if not rows:
+                    return
+                changed = False
+                for r in rows:
+                    cas = (r['cas'] or '').strip()
+                    if not re.fullmatch(r'\d{2,7}-\d{2}-\d', cas):
+                        continue
+                    old_zh = (r['name_zh'] or '').strip()
+                    old_en = (r['name_en'] or '').strip()
+                    old_smi = (r['smiles'] or '').strip()
+                    old_fm = (r['formula'] or '').strip()
+                    old_mw = float(r['mw'] or 0.0)
+                    info = lookup_cas_names_and_structure(cas, db_path=None)
+                    new_zh = old_zh or (info.get('name_zh') or '').strip()
+                    new_en = old_en or (info.get('name_en') or '').strip()
+                    new_smi = old_smi or (info.get('smiles') or '').strip()
+                    new_fm = old_fm or (info.get('formula') or '').strip()
+                    new_mw = old_mw if old_mw > 0 else float(info.get('mw') or 0.0)
+                    if (new_zh != old_zh) or (new_en != old_en) or (new_smi != old_smi) or (new_fm != old_fm) or (new_mw != old_mw):
+                        con.execute(
+                            "UPDATE reagents SET name_zh=?, name_en=?, smiles=?, formula=?, mw=?, updated_at=? WHERE id=?",
+                            (new_zh, new_en, new_smi, new_fm, new_mw, now_iso(), r['id']),
+                        )
+                        changed = True
+                if changed:
+                    con.commit()
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name='ms-auto-backfill', daemon=True).start()
+
+
+_CONFIRM_DELETE_PHRASES = {
+    'zh': '确认删除',
+    'zh-cn': '确认删除',
+    'zh-tw': '確認刪除',
+    'en': 'Confirm Delete',
+    'ja': '削除を確認',
+    'ko': '삭제 확인',
+    'fr': 'Confirmer la suppression',
+    'de': 'Löschen bestätigen',
+    'es': 'Confirmar eliminación',
+    'ru': 'Подтвердить удаление',
+    'pt': 'Confirmar exclusão',
+    'it': 'Conferma eliminazione',
+    'ar': 'تأكيد الحذف',
+    'hi': 'हटाने की पुष्टि करें',
+    'id': 'Konfirmasi penghapusan',
+    'vi': 'Xác nhận xóa',
+}
+
+
+def _prune_expired_trash(reg: Dict[str, Any]) -> bool:
+    """Remove recycle-bin metadata entries older than 30 days (never silently deletes disk files)."""
+    trashed = reg.get('trashed_libraries')
+    if not isinstance(trashed, list) or not trashed:
+        return False
+    now_dt = datetime.now()
+    kept = []
+    changed = False
+    for entry in trashed:
+        exp_raw = str(entry.get('expires_at') or '').strip()
+        if exp_raw:
+            try:
+                if datetime.strptime(exp_raw[:19], '%Y-%m-%d %H:%M:%S') <= now_dt:
+                    changed = True
+                    continue
+            except Exception:
+                pass
+        kept.append(entry)
+    if changed:
+        reg['trashed_libraries'] = kept
+    return changed
+
+
+def _get_members_map(reg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    wa = reg.setdefault('web_access', {})
+    members = wa.get('members')
+    if not isinstance(members, dict):
+        members = {}
+        wa['members'] = members
+    return members
+
+
+def _clean_member_id(raw_id: str) -> str:
+    mid = re.sub(r'[^a-zA-Z0-9_\-]', '', (raw_id or '').strip())[:64]
+    if mid.startswith('ip_'):
+        return ''
+    return mid
+
+
+def _validate_pin4(pin: str) -> str:
+    p = (pin or '').strip()
+    if not re.fullmatch(r'\d{4}', p):
+        raise ValueError('访问密码必须是 4 位数字（例如：1234）')
+    return p
+
+
+def _approve_or_touch_member(
+    reg: Dict[str, Any],
+    member_id: str,
+    name: str,
+    ip: str,
+    cfg_path: Optional[Path] = None,
+    status: str = 'approved',
+) -> Optional[Dict[str, Any]]:
+    """Create or update a real member entry (never creates ip_* ghosts)."""
+    mid = _clean_member_id(member_id)
+    if not mid:
+        return None
+    members = _get_members_map(reg)
+    now = now_iso()
+    clean_name = (name or '').strip()[:48]
+    changed = False
+    m = members.get(mid)
+    if not isinstance(m, dict):
+        m = {
+            'id': mid,
+            'name': clean_name or f'访客 ({ip})',
+            'ip': ip or '',
+            'status': status,
+            'first_seen': now,
+            'last_seen': now,
+            'can_edit': False,   # Default: read-only
+            'can_export': True,  # Default: allowed to export
+        }
+        members[mid] = m
+        changed = True
+    else:
+        if status == 'approved' and m.get('status') != 'approved':
+            m['status'] = 'approved'
+            changed = True
+        if clean_name and m.get('name') != clean_name:
+            m['name'] = clean_name
+            changed = True
+        if ip and m.get('ip') != ip:
+            m['ip'] = ip
+            changed = True
+        prev = str(m.get('last_seen') or '')
+        if not prev or prev[:16] != now[:16]:
+            m['last_seen'] = now
+            changed = True
+        if 'status' not in m:
+            m['status'] = 'approved'
+            changed = True
+        if 'can_edit' not in m:
+            m['can_edit'] = False
+            changed = True
+        if 'can_export' not in m:
+            m['can_export'] = True
+            changed = True
+    if changed:
+        save_registry(reg, cfg_path)
+    return m
+
+
+def _register_or_touch_member(
+    reg: Dict[str, Any],
+    member_id: str,
+    name: str,
+    ip: str,
+    cfg_path: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Backwards-compatible wrapper used by tests; creates approved member with default perms."""
+    return _approve_or_touch_member(reg, member_id, name, ip, cfg_path, status='approved') or {}
+
+
+def _probe_share_url(raw_url: str) -> Dict[str, Any]:
+    """Server-side probe of a pasted share link (avoids browser CORS issues)."""
+    url = (raw_url or '').strip().rstrip('/')
+    if not url:
+        raise ValueError('请输入分享链接')
+    if not re.match(r'^https?://', url, re.IGNORECASE):
+        url = 'http://' + url
+    # Strip query/hash for base probe while keeping optional ?pw=
+    parsed = urllib.parse.urlparse(url)
+    base = f'{parsed.scheme}://{parsed.netloc}'
+    qs = urllib.parse.parse_qs(parsed.query)
+    pw_hint = (qs.get('pw', [''])[0] or '').strip()
+
+    # 1. Check MoleculeStudio Web App health (/api/health)
+    try:
+        req = urllib.request.Request(f'{base}/api/health')
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            info = json.loads(resp.read().decode('utf-8'))
+            if info.get('service') == 'MoleculeStudio-Database-Web':
+                return {
+                    'ok': True,
+                    'mode': 'web_app',
+                    'url': base,
+                    'hostname': info.get('hostname', ''),
+                    'owner': info.get('user', ''),
+                    'pw_hint': pw_hint,
+                }
+    except Exception:
+        pass
+
+    # 2. Check P2P shared library host (/api/sync/info)
+    try:
+        req = urllib.request.Request(f'{base}/api/sync/info')
+        with urllib.request.urlopen(req, timeout=2.5) as resp:
+            info = json.loads(resp.read().decode('utf-8'))
+            return {
+                'ok': True,
+                'mode': 'sync_host',
+                'url': base,
+                'group_name': info.get('group_name', ''),
+                'kind': info.get('kind', 'reagent'),
+            }
+    except Exception:
+        pass
+
+    raise ValueError(f'无法连接到 {base}，请检查链接地址、对方是否开启共享以及是否在同一局域网')
 
 
 def _default_documents_db_dir() -> str:
@@ -4056,11 +5329,13 @@ def _set_windows_autostart(enabled: bool) -> None:
 
 def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Path] = None) -> int:
     """Serve the modern MoleculeStudio Database Web UI on localhost and LAN."""
+    cfg_path = cfg_path or default_config_path()
     web_html_path = SCRIPT_DIR / 'database_web.html'
     state_lock = threading.Lock()
     state: Dict[str, Any] = {
         'bridge_file': '',
         'intents': {},
+        'edit_sessions': {},
     }
 
     def _is_local_addr(addr: str) -> bool:
@@ -4105,23 +5380,56 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
             raw = self.rfile.read(length)
             return json.loads(raw.decode('utf-8'))
 
-        def _check_web_auth(self, qs: Optional[Dict[str, List[str]]] = None) -> Tuple[bool, bool, str]:
-            """Returns (authorized, can_edit, error_msg)."""
+        def _get_member_id(self, qs: Optional[Dict[str, List[str]]] = None) -> str:
+            mid = urllib.parse.unquote(self.headers.get('X-MS-Member-Id', '') or '').strip()
+            if not mid and qs and 'mid' in qs:
+                mid = (qs['mid'][0] or '').strip()
+            return mid
+
+        def _get_member_name(self, qs: Optional[Dict[str, List[str]]] = None) -> str:
+            nm = urllib.parse.unquote(self.headers.get('X-MS-Member-Name', '') or '').strip()
+            if not nm and qs and 'mname' in qs:
+                nm = (qs['mname'][0] or '').strip()
+            return nm
+
+        def _check_web_auth(self, qs: Optional[Dict[str, List[str]]] = None) -> Tuple[bool, bool, bool, str]:
+            """Returns (authorized, can_edit, can_export, error_msg). Never silently auto-creates guests."""
             if self._is_local():
-                return True, True, ''
+                return True, True, True, ''
             reg = load_registry(cfg_path)
             wa = reg.get('web_access') or {}
             if not bool(wa.get('lan_enabled', True)):
-                return False, False, '主机已关闭局域网/手机网页访问'
+                return False, False, False, '主机已关闭局域网/手机网页访问'
+            ip = self.client_address[0]
+            mid = _clean_member_id(self._get_member_id(qs))
+            mname = self._get_member_name(qs)
+            members = _get_members_map(reg)
+
+            # 1. Valid 4-digit PIN grants immediate approved membership (default read-only + exportable)
             pw_hash = wa.get('lan_password_hash', '')
-            if pw_hash:
-                pw = urllib.parse.unquote(self.headers.get('X-MS-Web-Password', '') or '')
-                if not pw and qs and 'pw' in qs:
-                    pw = qs['pw'][0]
-                if not pw or not hmac.compare_digest(hash_password(pw), pw_hash):
-                    return False, False, '需要访问密码'
-            can_edit = not bool(wa.get('lan_readonly', False))
-            return True, can_edit, ''
+            pw = urllib.parse.unquote(self.headers.get('X-MS-Web-Password', '') or '')
+            if not pw and qs and 'pw' in qs:
+                pw = qs['pw'][0]
+            if pw and pw_hash and hmac.compare_digest(hash_password(pw.strip()), pw_hash):
+                m = _approve_or_touch_member(reg, mid, mname, ip, cfg_path, status='approved') if mid else None
+                can_edit = False if bool(wa.get('lan_readonly', False)) else bool((m or {}).get('can_edit', False))
+                can_export = bool((m or {}).get('can_export', True))
+                return True, can_edit, can_export, ''
+
+            # 2. Existing approved member (by persistent member_id)
+            if mid and mid in members:
+                m = members[mid]
+                status = m.get('status', 'approved')
+                if status == 'approved':
+                    _approve_or_touch_member(reg, mid, mname, ip, cfg_path, status='approved')
+                    can_edit = False if bool(wa.get('lan_readonly', False)) else bool(m.get('can_edit', False))
+                    can_export = bool(m.get('can_export', True))
+                    return True, can_edit, can_export, ''
+                if status == 'pending':
+                    return False, False, False, 'PENDING_APPROVAL'
+
+            # 3. Unverified or previously removed member -> require 4-digit PIN or owner approval
+            return False, False, False, 'JOIN_REQUIRED'
 
         def do_GET(self):
             parsed = urllib.parse.urlparse(self.path)
@@ -4129,14 +5437,19 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
             qs = urllib.parse.parse_qs(parsed.query)
 
             if path == '/api/health':
+                beacon = _build_web_app_beacon(cfg_path, actual_port)
                 self._send_json(200, {
                     'ok': True,
                     'service': 'MoleculeStudio-Database-Web',
                     'pid': os.getpid(),
                     'port': actual_port,
-                    'lan_ip': get_local_lan_ip(),
-                    'hostname': socket.gethostname(),
-                    'user': os.environ.get('USERNAME') or os.environ.get('USER') or 'Researcher',
+                    'lan_ip': beacon['ip'],
+                    'hostname': beacon['hostname'],
+                    'user': beacon['owner'],
+                    'lan_enabled': beacon['lan_enabled'],
+                    'has_pin': beacon['has_pin'],
+                    'library_count': beacon['library_count'],
+                    'library_names': beacon['library_names'],
                 })
                 return
 
@@ -4144,16 +5457,20 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 is_local = self._is_local()
                 reg = load_registry(cfg_path)
                 wa = reg.get('web_access') or {}
-                authorized, can_edit, err = self._check_web_auth(qs)
+                authorized, can_edit, can_export, err = self._check_web_auth(qs)
                 with state_lock:
                     has_bridge = bool(state.get('bridge_file'))
                 lan_ip = get_local_lan_ip()
+                m_status = 'owner' if is_local else ('approved' if authorized else ('pending' if err == 'PENDING_APPROVAL' else 'unverified'))
                 self._send_json(200, {
                     'ok': True,
                     'is_local': is_local,
                     'authorized': authorized,
+                    'member_status': m_status,
                     'can_edit': can_edit,
-                    'auth_required': (not is_local) and bool(wa.get('lan_password_hash', '')),
+                    'can_export': can_export,
+                    'auth_required': (not is_local) and (not authorized),
+                    'has_pin': bool(wa.get('lan_password_hash', '')),
                     'lan_enabled': bool(wa.get('lan_enabled', True)),
                     'lan_readonly': bool(wa.get('lan_readonly', False)),
                     'error': err,
@@ -4175,7 +5492,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 self._send_bytes(200, 'text/html; charset=utf-8', web_html_path.read_bytes())
                 return
 
-            authorized, _, err = self._check_web_auth(qs)
+            authorized, _, can_export, err = self._check_web_auth(qs)
             if not authorized:
                 self._send_json(401, {'ok': False, 'error': err, 'auth_required': True})
                 return
@@ -4200,6 +5517,51 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 )
                 return
 
+            if path == '/api/reaction_preview.png':
+                lib_id = (qs.get('lib_id', [''])[0] or '').strip()
+                rxn_uuid = (qs.get('uuid', [''])[0] or '').strip()
+                rxn_id = int(qs.get('id', ['0'])[0] or '0')
+                try:
+                    reg = load_registry(cfg_path)
+                    lib = _find_lib(reg, lib_id)
+                    with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
+                        row = None
+                        if rxn_uuid:
+                            row = con.execute('SELECT id, preview_png, raw_cdxml, preview_rev FROM reactions WHERE uuid = ?', (rxn_uuid,)).fetchone()
+                        elif rxn_id:
+                            row = con.execute('SELECT id, preview_png, raw_cdxml, preview_rev FROM reactions WHERE id = ?', (rxn_id,)).fetchone()
+                        if not row:
+                            self._send_json(404, {'ok': False, 'error': '反应不存在'})
+                            return
+                        png = row['preview_png']
+                        if not png and (row['raw_cdxml'] or '').strip():
+                            png = render_cdxml_to_png_bytes(row['raw_cdxml'])
+                            if png:
+                                new_rev = int(row['preview_rev'] or 0) + 1
+                                con.execute('UPDATE reactions SET preview_png=?, preview_rev=? WHERE id=?', (png, new_rev, row['id']))
+                                con.commit()
+                    if not png:
+                        self._send_json(404, {'ok': False, 'error': '暂无原图预览'})
+                        return
+                    self._send_bytes(200, 'image/png', bytes(png), {'Cache-Control': 'public, max-age=3600'})
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
+                return
+
+            if path.startswith('/api/desktop/edit_reaction_status/'):
+                if not self._is_local():
+                    self._send_json(403, {'ok': False, 'error': '仅限本机桌面调用'})
+                    return
+                sid = path.rsplit('/', 1)[-1]
+                with state_lock:
+                    sess = state['edit_sessions'].get(sid)
+                    snap = dict(sess) if sess else None
+                if not snap:
+                    self._send_json(404, {'ok': False, 'error': 'edit session not found'})
+                    return
+                self._send_json(200, {'ok': True, **snap})
+                return
+
             if path.startswith('/api/desktop/intent/'):
                 if not self._is_local():
                     self._send_json(403, {'ok': False, 'error': '仅限本机桌面调用'})
@@ -4214,6 +5576,9 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 return
 
             if path in ('/api/export/reagents.xlsx', '/api/export/reactions.xlsx'):
+                if not can_export:
+                    self._send_json(403, {'ok': False, 'error': '暂无导出权限，请联系主机管理员开启'})
+                    return
                 lib_id = (qs.get('lib_id', [''])[0] or '').strip()
                 try:
                     reg = load_registry(cfg_path)
@@ -4307,10 +5672,123 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                         'tab': body.get('tab', 'reactions'),
                         'action': body.get('action', 'open'),
                         'cdxml': body.get('cdxml', ''),
+                        'preview_png_b64': body.get('preview_png_b64', ''),
                         'insert_bridge': bridge,
                         'ts': time.time(),
                     }
                 self._send_json(200, {'ok': True, 'intent_id': intent_id})
+                return
+
+            if path == '/api/desktop/edit_reaction':
+                if not self._is_local():
+                    self._send_json(403, {'ok': False, 'error': '仅限本机桌面编辑反应式'})
+                    return
+                exe = find_studio_exe()
+                if not exe:
+                    self._send_json(400, {'ok': False, 'error': '未找到 MoleculeStudio.exe'})
+                    return
+                lib_id = (body.get('lib_id') or '').strip()
+                rxn_uuid = (body.get('uuid') or '').strip()
+                rxn_id = int(body.get('id') or 0)
+                title = (body.get('title') or '反应式').strip()
+                actor = (body.get('actor') or os.environ.get('USERNAME') or 'local').strip()
+                try:
+                    reg = load_registry(cfg_path)
+                    lib = _find_lib(reg, lib_id)
+                    db_path = Path(lib['db_path'])
+                    existing_row = None
+                    if rxn_uuid or rxn_id:
+                        with closing(open_db(db_path, lib['id'])) as con:
+                            if rxn_uuid:
+                                existing_row = con.execute('SELECT * FROM reactions WHERE uuid=?', (rxn_uuid,)).fetchone()
+                            elif rxn_id:
+                                existing_row = con.execute('SELECT * FROM reactions WHERE id=?', (rxn_id,)).fetchone()
+                    cdxml = (body.get('raw_cdxml') or '').strip()
+                    if not cdxml and existing_row:
+                        cdxml = (existing_row['raw_cdxml'] or '').strip()
+                    if not cdxml:
+                        smi = (body.get('rxn_smiles') or (existing_row['rxn_smiles'] if existing_row else '') or '').strip()
+                        cond = (body.get('conditions_text') or (existing_row['conditions_text'] if existing_row else '') or '').strip()
+                        yp = body.get('yield_pct') if body.get('yield_pct') not in (None, '') else (existing_row['yield_pct'] if existing_row else None)
+                        if smi:
+                            cdxml = rxn_smiles_to_cdxml(smi, cond, yp)
+                    if not cdxml:
+                        cdxml = '<?xml version="1.0" encoding="UTF-8"?><CDXML><page id="1"></page></CDXML>'
+
+                    sid = secrets.token_hex(6)
+                    td = Path(tempfile.mkdtemp(prefix='msdb_edit_'))
+                    in_cdxml = td / 'in.cdxml'
+                    out_cdxml = td / 'out.cdxml'
+                    out_png = td / 'out.png'
+                    in_cdxml.write_text(cdxml, encoding='utf-8')
+                    proc = subprocess.Popen(
+                        [str(exe), '--db-edit-reaction', str(in_cdxml), str(out_cdxml), str(out_png), title[:48]],
+                    )
+                    with state_lock:
+                        if len(state['edit_sessions']) > 40:
+                            state['edit_sessions'].clear()
+                        state['edit_sessions'][sid] = {
+                            'session_id': sid,
+                            'status': 'editing',
+                            'lib_id': lib['id'],
+                            'uuid': rxn_uuid or (existing_row['uuid'] if existing_row else ''),
+                            'id': rxn_id or (existing_row['id'] if existing_row else 0),
+                            'error': '',
+                            'item': None,
+                            'raw_cdxml': '',
+                            'preview_png_b64': '',
+                        }
+
+                    def _watch_edit():
+                        try:
+                            proc.wait()
+                            if not out_cdxml.is_file():
+                                with state_lock:
+                                    state['edit_sessions'][sid].update({'status': 'cancelled', 'error': '未收到画布输出'})
+                                return
+                            new_cdxml = out_cdxml.read_text(encoding='utf-8', errors='replace').strip()
+                            new_png = out_png.read_bytes() if out_png.is_file() else b''
+                            if new_cdxml and not (len(new_png) >= 8 and new_png[:4] == b'\x89PNG'):
+                                new_png = render_cdxml_to_png_bytes(new_cdxml)
+                            parsed_new = parse_reaction_cdxml(new_cdxml) if new_cdxml else {}
+                            new_smi = (parsed_new.get('rxn_smiles') or '').strip()
+                            new_png_b64 = base64.b64encode(new_png).decode('ascii') if new_png else ''
+                            saved_item = None
+                            if rxn_uuid or rxn_id or existing_row:
+                                with closing(open_db(db_path, lib['id'])) as con:
+                                    cur = None
+                                    if rxn_uuid:
+                                        cur = con.execute('SELECT * FROM reactions WHERE uuid=?', (rxn_uuid,)).fetchone()
+                                    elif rxn_id:
+                                        cur = con.execute('SELECT * FROM reactions WHERE id=?', (rxn_id,)).fetchone()
+                                    if cur:
+                                        cur_d = dict(cur)
+                                        cur_d['raw_cdxml'] = new_cdxml
+                                        if new_smi:
+                                            cur_d['rxn_smiles'] = new_smi
+                                        if new_png:
+                                            cur_d['preview_png_bytes'] = new_png
+                                        cur_d['auto_render_preview'] = False
+                                        saved_item = upsert_reaction(con, cur_d, actor=actor)
+                            with state_lock:
+                                state['edit_sessions'][sid].update({
+                                    'status': 'done',
+                                    'item': saved_item,
+                                    'raw_cdxml': new_cdxml,
+                                    'rxn_smiles': new_smi,
+                                    'preview_png_b64': new_png_b64,
+                                    'error': '',
+                                })
+                        except Exception as exc:
+                            with state_lock:
+                                state['edit_sessions'][sid].update({'status': 'error', 'error': str(exc)})
+                        finally:
+                            shutil.rmtree(td, ignore_errors=True)
+
+                    threading.Thread(target=_watch_edit, daemon=True).start()
+                    self._send_json(200, {'ok': True, 'session_id': sid})
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
                 return
 
             if path == '/api/desktop/insert_canvas':
@@ -4370,17 +5848,76 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     self._send_json(500, {'ok': False, 'error': str(exc)})
                 return
 
+            # Public join endpoints (4-digit PIN or owner approval request)
+            if path == '/api/join_with_pin':
+                try:
+                    reg = load_registry(cfg_path)
+                    wa = reg.get('web_access') or {}
+                    if not bool(wa.get('lan_enabled', True)):
+                        self._send_json(403, {'ok': False, 'error': '主机已关闭局域网访问'})
+                        return
+                    pw_hash = wa.get('lan_password_hash', '')
+                    if not pw_hash:
+                        self._send_json(400, {'ok': False, 'error': '主机尚未设置 4 位访问密码，请点击「申请主机同意」'})
+                        return
+                    pin = str(body.get('pin') or '').strip()
+                    if not re.fullmatch(r'\d{4}', pin):
+                        self._send_json(400, {'ok': False, 'error': '请输入 4 位数字密码'})
+                        return
+                    if not hmac.compare_digest(hash_password(pin), pw_hash):
+                        self._send_json(401, {'ok': False, 'error': '4 位密码不正确，请重试或申请主机同意'})
+                        return
+                    mid = _clean_member_id(body.get('member_id') or self._get_member_id(qs))
+                    if not mid:
+                        self._send_json(400, {'ok': False, 'error': '缺少设备标识，请刷新页面重试'})
+                        return
+                    mname = str(body.get('member_name') or self._get_member_name(qs) or '').strip()
+                    m = _approve_or_touch_member(reg, mid, mname, self.client_address[0], cfg_path, status='approved')
+                    self._send_json(200, {'ok': True, 'status': 'approved', 'member': m})
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
+                return
+
+            if path == '/api/join_request':
+                try:
+                    reg = load_registry(cfg_path)
+                    wa = reg.get('web_access') or {}
+                    if not bool(wa.get('lan_enabled', True)):
+                        self._send_json(403, {'ok': False, 'error': '主机已关闭局域网访问'})
+                        return
+                    mid = _clean_member_id(body.get('member_id') or self._get_member_id(qs))
+                    if not mid:
+                        self._send_json(400, {'ok': False, 'error': '缺少设备标识，请刷新页面重试'})
+                        return
+                    mname = str(body.get('member_name') or self._get_member_name(qs) or '').strip()
+                    existing_m = _get_members_map(reg).get(mid)
+                    if existing_m and existing_m.get('status', 'approved') == 'approved':
+                        self._send_json(200, {'ok': True, 'status': 'approved', 'member': existing_m})
+                        return
+                    m = _approve_or_touch_member(reg, mid, mname, self.client_address[0], cfg_path, status='pending')
+                    self._send_json(200, {'ok': True, 'status': 'pending', 'member': m})
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
+                return
+
             # Auth check for all general API endpoints
-            authorized, can_edit, err = self._check_web_auth(qs)
+            authorized, can_edit, can_export, err = self._check_web_auth(qs)
             if not authorized:
                 self._send_json(401, {'ok': False, 'error': err, 'auth_required': True})
                 return
 
             if path == '/api/rpc':
                 op = (body.get('op') or '').strip()
-                if op in _WRITE_OPS and not can_edit:
-                    self._send_json(403, {'ok': False, 'error': '当前局域网访问为只读模式，无法修改数据'})
+                if op in _OWNER_ONLY_OPS and not self._is_local():
+                    self._send_json(403, {'ok': False, 'error': '此操作仅限主机本机管理员执行'})
                     return
+                if op in _WRITE_OPS and not can_edit:
+                    self._send_json(403, {'ok': False, 'error': '当前账号为只读权限（可导出，不可修改），请联系主机管理员开启修改权限'})
+                    return
+                # Keep member display name synced from RPC actor on non-local calls
+                if not self._is_local() and (body.get('actor') or '').strip():
+                    reg_tmp = load_registry(cfg_path)
+                    _register_or_touch_member(reg_tmp, self._get_member_id(qs), str(body.get('actor')).strip(), self.client_address[0], cfg_path)
                 try:
                     resp = handle_request(body, cfg_path)
                     self._send_json(200, resp)
@@ -4402,14 +5939,15 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     reg = load_registry(cfg_path)
                     lib = _find_lib(reg, lib_id)
                     nmr_dir = (reg.get('nmr_library_dir') or '').strip() or None
+                    att_dir = (reg.get('attachments_dir') or '').strip() or None
                     with tempfile.TemporaryDirectory(prefix='msdb_up_') as td:
                         tmp_f = Path(td) / filename
                         tmp_f.write_bytes(raw)
                         with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
                             if target_kind == 'reagent':
-                                att = add_reagent_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy=True, nmr_library_dir=nmr_dir)
+                                att = add_reagent_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy=True, nmr_library_dir=nmr_dir, attachments_dir=att_dir)
                             else:
-                                att = add_reaction_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy=True, nmr_library_dir=nmr_dir)
+                                att = add_reaction_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy=True, nmr_library_dir=nmr_dir, attachments_dir=att_dir)
                     self._send_json(200, {'ok': True, 'attachment': att})
                 except Exception as exc:
                     self._send_json(400, {'ok': False, 'error': str(exc)})
@@ -4445,6 +5983,39 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
 
     httpd = ReusableThreadingHTTPServer((host, int(port)), WebAppHandler)
     actual_port = httpd.server_address[1]
+    udp_stop = threading.Event()
+
+    def _web_udp_responder() -> None:
+        sock = None
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(('0.0.0.0', WEB_UDP_DISCOVERY_PORT))
+            sock.settimeout(0.6)
+            while not udp_stop.is_set():
+                try:
+                    pkt, addr = sock.recvfrom(512)
+                    if pkt.startswith(UDP_MAGIC):
+                        beacon = _build_web_app_beacon(cfg_path, actual_port)
+                        if beacon.get('lan_enabled') and int(beacon.get('library_count') or 0) > 0:
+                            payload = json.dumps(beacon, ensure_ascii=False).encode('utf-8')
+                            sock.sendto(WEB_UDP_OFFER_PREFIX + payload, addr)
+                except socket.timeout:
+                    continue
+                except Exception:
+                    break
+        except Exception:
+            pass
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+
+    t_udp = threading.Thread(target=_web_udp_responder, daemon=True)
+    t_udp.start()
+
     print(json.dumps({
         'ok': True,
         'mode': 'web_app',
@@ -4457,6 +6028,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
     except KeyboardInterrupt:
         pass
     finally:
+        udp_stop.set()
         httpd.server_close()
     return 0
 

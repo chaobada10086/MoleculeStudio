@@ -16,14 +16,20 @@ inline std::wstring inputTempFile() {
     return std::wstring(temp) + L"MoleculeStudio_db_query_" + std::to_wstring(GetCurrentProcessId()) + L".cdxml";
 }
 
-inline bool launch(HWND owner, const std::wstring& tab, const std::wstring& action, const std::string& cdxmlPayload = "") {
+inline std::wstring previewTempFile() {
+    wchar_t temp[MAX_PATH] = {};
+    if (!GetTempPathW(MAX_PATH, temp)) return L"";
+    return std::wstring(temp) + L"MoleculeStudio_db_preview_" + std::to_wstring(GetCurrentProcessId()) + L".png";
+}
+
+inline bool launch(HWND owner, const std::wstring& tab, const std::wstring& action, const std::string& cdxmlPayload = "", const std::wstring& previewPngPath = L"") {
     const std::wstring exe = apppaths::assetFile(L"DatabaseWorkspace.exe");
     if (GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
         studio_i18n::messageBox(owner, L"未找到数据库工作区程序（DatabaseWorkspace.exe）。请重新编译或检查安装目录。", L"MoleculeStudio 数据库", MB_OK | MB_ICONERROR);
         return false;
     }
     std::wstring bridge = bridgeFile();
-    std::wstring args = L"\"" + exe + L"\" --tab " + tab + L" --action " + action;
+    std::wstring args = L"\"" + exe + L"\" --tab " + tab + L" --lang " + studio_i18n::code(studio_i18n::current()) + L" --action " + action;
     if (!bridge.empty()) {
         args += L" --insert-bridge \"" + bridge + L"\"";
     }
@@ -35,6 +41,9 @@ inline bool launch(HWND owner, const std::wstring& tab, const std::wstring& acti
                 args += L" --input-cdxml \"" + inFile + L"\"";
             } catch (...) {}
         }
+    }
+    if (!previewPngPath.empty() && GetFileAttributesW(previewPngPath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        args += L" --preview-png \"" + previewPngPath + L"\"";
     }
     STARTUPINFOW startup = {};
     startup.cb = sizeof(startup);
