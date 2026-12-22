@@ -89,15 +89,7 @@ struct TabHost {
     }
     std::wstring tabTitle(int index)const{
         if(index<0||index>=int(tabs.size()))return L"";
-        wchar_t buf[512]={};studio_i18n::getWindowText(tabs[index]->h,buf,512);
-        std::wstring text(buf);
-        size_t dot=text.find(L'\u00b7');
-        if(dot!=std::wstring::npos){
-            text=text.substr(dot+1);
-            size_t first=text.find_first_not_of(L" \t");
-            text=first==std::wstring::npos?L"":text.substr(first);
-        }
-        while(!text.empty()&&(text.back()==L' '||text.back()==L'*'||text.back()==L'\t'))text.pop_back();
+        std::wstring text=W(tabs[index]->fileName);
         if(text.empty())text=L"\u672a\u547d\u540d\u7ed3\u6784";
         if(text==L"未命名结构"&&tabs[index]->s.sourcePath.empty())text=studio_i18n::tr(text)+numberSuffix(tabs[index]);
         return text;
@@ -433,7 +425,7 @@ struct TabHost {
         tabs[index]->layoutTabBand();
         ensureVisible(index);
         tabs[index]->layoutTabBand();
-        studio_i18n::setWindowText(hwnd,(tabTitle(index)+L"  \u00b7  Molecule Studio").c_str());
+        titleChanged(tabs[index]);
         SetFocus(tabs[index]->focusSurface());
     }
     void selectIndex(int index){if(index>=0&&index<int(tabs.size()))selectTab(index);}
@@ -485,7 +477,13 @@ struct TabHost {
     }
     void titleChanged(App* app){
         if(active>=0&&active<int(tabs.size())&&tabs[active]==app)
-            studio_i18n::setWindowText(hwnd,(tabTitle(active)+L"  \u00b7  Molecule Studio").c_str());
+        {
+            const auto& name=app->fileName;
+            const bool untitled=name.empty()||name=="未命名结构"||
+                (app->s.sourcePath.empty()&&name.find("未保存的草稿(")==0);
+            const std::wstring caption=untitled?studio_i18n::tr(L"未保存文件")+numberSuffix(app):W(name);
+            SetWindowTextW(hwnd,caption.c_str());
+        }
     }
     void reap(){
         for(size_t i=0;i<retired.size();++i)delete retired[i];
@@ -632,7 +630,7 @@ struct TabHost {
             RegisterClassW(&wc);
             registered=true;
         }
-        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"Molecule Studio 1.1.13.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
+        hwnd=studio_i18n::createWindowEx(0,L"MoleculeStudioTabs",L"未保存文件",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,this);
         scale=GetDpiForWindow(hwnd)/96.f;
         DragAcceptFiles(hwnd,TRUE);
     }

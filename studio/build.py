@@ -20,6 +20,9 @@ engine=out/'engine'; engine.mkdir(parents=True,exist_ok=True)
 shutil.copyfile(studio/'chemistry_3d.py',out/'chemistry_3d.py')
 shutil.copyfile(studio/'chemistry_open.py',out/'chemistry_open.py')
 shutil.copyfile(studio/'iupac_zh.py',out/'iupac_zh.py')
+# Preserve the developer's local dictionary. Package only public data in a clean build.
+if not (out/'cas_zh_dict.sqlite').exists() or out != root/'out/Studio':
+    shutil.copyfile(studio/'assets/cas_zh_public.sqlite',out/'cas_zh_dict.sqlite')
 shutil.copyfile(studio/'database_service.py',out/'database_service.py')
 shutil.copyfile(studio/'database_web.html',out/'database_web.html')
 shutil.copyfile(studio/'nmr_spin.py',out/'nmr_spin.py')
@@ -51,7 +54,7 @@ shutil.copyfile(studio/'trace_image.py',out/'trace_image.py')
 shutil.copyfile(studio/'ai_vector.py',out/'ai_vector.py')
 shutil.copyfile(studio/'ai_scene.py',out/'ai_scene.py')
 shutil.copyfile(studio/'ai_local_sources.py',out/'ai_local_sources.py')
-for name in ('ocsr_geometry.py', 'ocsr_projection.py', 'ocsr_glyphs.onnx', 'ocsr_junctions.onnx', 'ocsr_formula.onnx', 'ocsr_sequence.onnx', 'ocsr_indices.onnx', 'ocsr_salt_words.onnx', 'ocsr_salt_words.json', 'ocsr_condensed_sequence.onnx'):
+for name in ('ocsr_native.py', 'ocsr_geometry.py', 'ocsr_projection.py', 'ocsr_glyphs.onnx', 'ocsr_junctions.onnx', 'ocsr_formula.onnx', 'ocsr_sequence.onnx', 'ocsr_indices.onnx', 'ocsr_salt_words.onnx', 'ocsr_salt_words.json', 'ocsr_condensed_sequence.onnx'):
     shutil.copyfile(studio/name,out/name)
 shutil.copyfile(studio/'ocsr_service.py',out/'ocsr_service.py')
 shutil.copyfile(studio/'ocsr_client.py',out/'ocsr_client.py')
@@ -86,6 +89,8 @@ compiler_arg=(sys.argv[sys.argv.index('--compiler')+1] if '--compiler' in sys.ar
 compiler=shutil.which(compiler_arg)
 if not compiler: raise SystemExit('MinGW-w64 g++ not found. Use --compiler C:/path/to/mingw64/bin/g++.exe or set MOLECULE_STUDIO_CXX.')
 compiler=str(Path(compiler).resolve())
+subprocess.run([compiler,'-std=c++17','-O3','-ffp-contract=off','-shared','-static',
+                str(studio/'ocsr_native.cpp'),'-o',str(out/'OcsrGeometry.dll')],check=True)
 subprocess.run([compiler,'-std=c++11','-O2','-shared','-static','-I'+str(snap),
                 str(studio/'brush_swatch.cpp'),str(snap/'third_party/tinyxml2/tinyxml2.cpp'),
                 '-lgdiplus','-lgdi32','-o',str(out/'BrushSwatch.dll')],check=True)
@@ -170,6 +175,8 @@ shutil.copy2(debug,archive/'MoleculeStudio.debug')
 if dx11:
     subprocess.run([sys.executable,str(studio/'tools/resolve_dump.py'),'--self-test',str(archive),
                     '--addr2line',str(Path(compiler).with_name('addr2line.exe'))],check=True)
-record={'native_stdio':True,'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_vector.py',studio/'trace_image.py',studio/'ocsr_geometry.py',studio/'ocsr_projection.py',studio/'ocsr_glyphs.onnx',studio/'ocsr_junctions.onnx',studio/'ocsr_formula.onnx',studio/'ocsr_sequence.onnx',studio/'ocsr_indices.onnx',studio/'ocsr_salt_words.onnx',studio/'ocsr_salt_words.json',studio/'ocsr_condensed_sequence.onnx',studio/'ocsr_service.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json',studio/'drug_library/drugs_chembl.tsv']}}
+record={'native_stdio':True,'exe':str(exe),'exe_sha256':hashlib.sha256(exe.read_bytes()).hexdigest(),'headers_sha256':header_digest,'engine_sources':{s:{'path':str(overrides.get(s,snap/s)),'sha256':hashlib.sha256(overrides.get(s,snap/s).read_bytes()).hexdigest()} for s in sources},'studio_sources':{str(p.relative_to(studio)):hashlib.sha256(p.read_bytes()).hexdigest() for p in [source]+list(studio.glob('*.hpp'))},'old_ui_linked':False,'backend_sources':{p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in [studio/'chemistry_open.py',studio/'physical_properties.py',studio/'projection_stereo.py',studio/'branched_alkyl_layout.py',studio/'chemistry_3d.py',studio/'nicknames.json',studio/'ai_assistant.py',studio/'ai_scene.py',studio/'ai_vector.py',studio/'trace_image.py',studio/'ocsr_native.py',studio/'ocsr_native.cpp',studio/'ocsr_geometry.py',studio/'ocsr_projection.py',studio/'ocsr_glyphs.onnx',studio/'ocsr_junctions.onnx',studio/'ocsr_formula.onnx',studio/'ocsr_sequence.onnx',studio/'ocsr_indices.onnx',studio/'ocsr_salt_words.onnx',studio/'ocsr_salt_words.json',studio/'ocsr_condensed_sequence.onnx',studio/'ocsr_service.py',studio/'ai_fragment_edit.py',studio/'ai_graph_edit.py',studio/'ai_library.py',studio/'ai_ring_catalog.json',studio/'AI_TOOL_REFERENCE.json',studio/'drug_library/drugs_chembl.tsv']}}
 (out/'manifest.json').write_text(json.dumps(record,indent=2),encoding='utf-8')
+if dx11 and '--skip-interaction-check' not in sys.argv:
+    subprocess.run([sys.executable, str(studio/'tools/check_interaction.py'), str(exe)], check=True)
 print(exe)

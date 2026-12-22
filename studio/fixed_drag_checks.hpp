@@ -24,13 +24,25 @@ static void fixedDragCheck(App& app,const std::string& dir){
     reset();a=atom(0,0);b=atom(30,0);c=atom(60,0);bond(a,b);bond(b,c);ObjectId txt,group;require(s.doc.addText(Vec2(30,40),10,"test",&txt).ok(),"add text");GroupRecord g;g.members={ObjectRef(ObjectKind::Atom,b),ObjectRef(ObjectKind::Text,txt)};require(s.doc.addGroup(g,&group).ok(),"add group");s.refresh();before=lengths();initial=positions();s.selected={ObjectRef(ObjectKind::Group,group)};
     require(s.moveFixedLength(s.selected,Vec2(7,15)).ok(),"group move");checkLengths(before);require(core::length(s.doc.atoms().get(b)->position-Vec2(37,15))<1e-6,"group atom position");require(core::length(s.doc.texts().get(txt)->position-Vec2(37,55))<1e-6,"group text position");require(s.undo().ok(),"group undo");same(initial);
     reset();a=atom(0,0);b=atom(30,0);c=atom(60,0);bond(a,b);bond(b,c);s.refresh();before=lengths();s.dragFixedLength=false;s.selected={ObjectRef(ObjectKind::Atom,b)};require(s.move(s.selected,Vec2(0,15)).ok(),"unlocked move");require(std::abs(lengths().begin()->second-before.begin()->second)>1,"unlocked drag should be free");
-    // Exercise the shell's higher-priority handle hit before the gesture, just
-    // as WM_LBUTTONDOWN does when an endpoint overlaps a resize handle.
-    reset();a=atom(0,0);b=atom(30,0);auto ab=bond(a,b);s.refresh();before=lengths();initial=positions();s.selected={ObjectRef(ObjectKind::Bond,ab)};
+    // A lone bond exposes only its rotation handle. Select the endpoints
+    // together to exercise the resize handles that can overlap the atoms.
+    reset();
+    a=atom(0,0); b=atom(30,0);
+    const auto ab=bond(a,b);
+    s.refresh();
+    auto view=s.view();
+    view.scale=1;view.dpiScale=1;s.setView(view);app.scale=1;
+    before=lengths();initial=positions();
+    s.selected={ObjectRef(ObjectKind::Bond,ab)};
+    auto single=app.selectionHandlePoints();
+    require(single.size()==9&&app.selectionHandleAt(view.toDevice(single[8]))==8,"single bond rotation handle");
+    require(app.selectionHandleAt(view.toDevice(single[4]))<0,"single bond has no resize target");
+    const std::vector<ObjectRef> endpoints={ObjectRef(ObjectKind::Atom,a),ObjectRef(ObjectKind::Atom,b)};
+    s.selected=endpoints;
     auto endpointPixel=s.view().toDevice(Vec2(30,0));require(app.selectionHandleAt(endpointPixel)>=0,"fixture endpoint must overlap a handle");
     require(!app.beginSelectionTransform(endpointPixel,0),"locked endpoint must not start resize");require(s.selected.size()==1&&s.selected[0]==ObjectRef(ObjectKind::Atom,b),"endpoint must become drag target");
     s.gesture(PointerPhase::Down,Vec2(30,0));s.gesture(PointerPhase::Move,Vec2(40,15));checkLengths(before);preview=positions();s.gesture(PointerPhase::Up,Vec2(40,15));same(preview);checkLengths(before);require(core::length(s.doc.atoms().get(a)->position-initial[a])<1e-8,"endpoint pivot moved");
-    s.selected={ObjectRef(ObjectKind::Bond,ab)};auto handles=app.selectionHandlePoints();auto corner=s.view().toDevice(handles[0]);require(!app.beginSelectionTransform(corner,0),"locked resize handle must not scale chemistry");
-    s.dragFixedLength=false;s.selected={ObjectRef(ObjectKind::Bond,ab)};handles=app.selectionHandlePoints();require(app.beginSelectionTransform(s.view().toDevice(handles[0]),0),"unlocked resize handle");app.cancelSelectionTransform();
+    s.selected=endpoints;auto handles=app.selectionHandlePoints();auto corner=s.view().toDevice(handles[5]);require(!app.beginSelectionTransform(corner,0),"locked resize handle must not scale chemistry");
+    s.dragFixedLength=false;s.selected=endpoints;handles=app.selectionHandlePoints();require(app.beginSelectionTransform(s.view().toDevice(handles[5]),0),"unlocked resize handle");app.cancelSelectionTransform();
     std::ofstream(dir+"/fixed-drag-check.json")<<"{\"single_branch\":true,\"multiple_attachments\":true,\"ring\":true,\"group_and_text\":true,\"endpoint_handle\":true,\"resize_blocked\":true,\"unlocked\":true,\"preview_matches_commit\":true,\"undo_redo\":true,\"return_to_origin\":true}";
 }

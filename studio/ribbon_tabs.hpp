@@ -36,7 +36,7 @@ std::vector<Group> makeExpandedTools(bool text){
         for(auto b:home[source].items)if(b.cmd==command&&b.arg==arg){b.id=(text?"text.":"graphics.")+b.id;if(label)b.label=label;result.back().items.push_back(b);return;}
     };
     if(text){
-        group("文字与字体");copy(4,"chooseEdittingTool_Text",0,"插入文字");copy(4,"@font",0,"选择字体");copy(4,"@color",0,"文字颜色");copy(4,"@size",1,"增大字号");copy(4,"@size",-1,"减小字号");
+        group("文字与字体");copy(4,"chooseEdittingTool_Text",0,"插入文字");copy(4,"@font",0,"选择字体");copy(4,"@color",0,"文字颜色");result.back().items.push_back(Button("text.continuous","连续插入","continuousText","@continuousText"));copy(4,"@size",1,"增大字号");copy(4,"@size",-1,"减小字号");
         group("字体样式");copy(4,"@flag",kBold);copy(4,"@flag",kItalic);copy(4,"@flag",kUnderline);
         group("化学式与脚标");copy(4,"@flag",kFormula);copy(4,"@flag",kSubscript);copy(4,"@flag",kSuperscript);
         // Its own card: the compact ribbon only shows the first three items of
