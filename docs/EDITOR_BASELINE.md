@@ -48,4 +48,3 @@ Windows x64，Python 3.12.14，MinGW-w64 GCC 14.2.0，DX11，默认优化与交�
 - 用本机已有的 MoleculeStudio 1.1.8.0 化学 Python 环境提供 NumPy、OpenCV、RDKit 等依赖，以新构建目录为参数运行 studio/tools/test_ocsr_native.py。原生几何内核与 Python 比对通过。
 - 原有数据库测试首次在 Windows 清理临时库时报 WinError 32。诊断栈显示 ms-auto-backfill 仍在在线查询中。等后台线程退出后原测试通过。测试提交 f26278d 将 PubChem 查询替换为空返回，退出前等待本次启动的后台线程，保留原断言。临时数据库测试连续通过三次。此项不覆盖线上服务或真实数据库。
 - 外部输入脚本用临时目录检查了首次导入、原地复核与错误哈希拒绝。错误文件保持原样，未导入其余文件。
-

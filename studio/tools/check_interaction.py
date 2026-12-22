@@ -116,4 +116,3 @@ if __name__ == "__main__":
     parser.add_argument("--extended", action="store_true")
     args = parser.parse_args()
     check(args.exe.resolve(strict=True), args.extended)
-
