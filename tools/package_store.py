@@ -29,7 +29,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from runtime_payload import development_file
+from runtime_payload import development_file, redundant_files
 
 try:
     from PIL import Image
@@ -126,10 +126,11 @@ def stage_component(archive, stage, kind, conflicts, allow_overlay):
         files = manifest.get('files') or {}
         if not files:
             raise SystemExit('组件包清单为空：' + archive.name)
+        omit = redundant_files(files)
         written = skipped = 0
         for key, info in sorted(files.items()):
             rel = Path('App') / Path(key)
-            if excluded(rel):
+            if key in omit or excluded(rel):
                 skipped += 1
                 continue
             target = stage / rel

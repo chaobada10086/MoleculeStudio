@@ -5,8 +5,13 @@ import json
 import os
 import shutil
 import tempfile
+import sys
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+from runtime_payload import development_file, redundant_files
 
 
 def package(stub, app, output, version):
@@ -19,12 +24,12 @@ def package(stub, app, output, version):
         archive = Path(tmp) / output.name
         shutil.copyfile(stub, archive)
         manifest = {"version": version, "package": "Core", "files": {}}
-        with ZipFile(archive, "a", compression=ZIP_DEFLATED, compresslevel=1) as zip_file:
-            for path in sorted(app.rglob("*")):
-                if not path.is_file():
-                    continue
+        with ZipFile(archive, "a", compression=ZIP_DEFLATED, compresslevel=6) as zip_file:
+            files = sorted(p for p in app.rglob("*") if p.is_file())
+            omit = redundant_files(p.relative_to(app).as_posix() for p in files)
+            for path in files:
                 name = path.relative_to(app).as_posix()
-                if name == "MANIFEST-Core.json":
+                if name == "MANIFEST-Core.json" or name in omit or development_file(path.relative_to(app).parts):
                     continue
                 digest = hashlib.sha256()
                 size = 0

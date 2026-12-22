@@ -23,7 +23,7 @@ import hashlib
 import json
 import zipfile
 from audit_release import audit
-from runtime_payload import development_file
+from runtime_payload import development_file, redundant_files
 
 COMPONENTS = ('Core', 'AIBasic', 'AIAdvanced', 'OCSR')
 SUFFIX = {
@@ -71,6 +71,8 @@ def package(staging, out, version, kind):
     validate_layout(base, kind)
     files = sorted(p for p in base.rglob('*') if p.is_file() and p.name != 'MANIFEST-' + kind + '.json'
                    and not development_file(p.relative_to(base).parts))
+    omit = redundant_files(p.relative_to(base).as_posix() for p in files)
+    files = [p for p in files if p.relative_to(base).as_posix() not in omit]
     manifest = {
         'version': version,
         'package': kind,
@@ -80,7 +82,7 @@ def package(staging, out, version, kind):
     mp.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf8')
     files.append(mp)
     target = out / ('MoleculeStudio-' + version + '-' + SUFFIX[kind] + '.zip')
-    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as z:
+    with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as z:
         for p in files:
             stored = p.name.endswith(('.zip', '.gz', '.xz', '.bz2', '.7z'))
             z.write(p, 'MoleculeStudio/' + p.relative_to(base).as_posix(),
