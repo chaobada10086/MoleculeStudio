@@ -450,10 +450,12 @@ inline LRESULT CALLBACK canvasScrollProc(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PT
             auto palette=dialogPalette();auto track=night()?palette.rail:palette.frame;
             SolidBrush bg(track);g.FillRectangle(&bg,0,0,int(rc.right),int(rc.bottom));
             if(limit>0&&span>0){
-                bool hot=held||pointerOver(h);float width=size*(hot?.68f:.48f),pad=(size-width)/2;
+                const bool hot=held||pointerOver(h);
+                // Keep the full control hittable even when the thumb is narrow.
+                const float width=std::max(2.f,size*(held?.50f:hot?.40f:.25f)),pad=(size-width)/2;
                 RectF bar=vert?RectF(pad,begin,width,span):RectF(begin,pad,span,width);
-                auto ink=night()?Color(190,208,226):palette.strong;
-                round(g,bar,width*.48f,held?ink:mix(track,ink,hot?.82:.56));
+                const auto ink=night()?Color(200,207,216):Color(82,92,105);
+                round(g,bar,width*.48f,mix(track,ink,held?.92:hot?.68:.38));
             }
             }
             if(surface){
