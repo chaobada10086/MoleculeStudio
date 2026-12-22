@@ -322,7 +322,31 @@ def run_tests():
         finally:
             ds.opsin_names_to_smiles = orig_opsin
 
+        test_bottle_dedupe(tmp_dir)
+
     print('ALL DATABASE SERVICE TESTS PASSED!')
+
+
+def test_bottle_dedupe(tmp_dir):
+    path = tmp_dir / 'bottles.xlsx'
+    a, b = [ds.make_u9_epc(0xABCD, i, 1)[0] for i in (1, 2)]
+    def bottle(epc, location='A'):
+        row = [''] * len(ds.XMOL_COLUMNS)
+        row[1], row[3], row[11], row[18] = '64-17-5', '乙醇', location, epc
+        return row
+
+    with closing(ds.open_db(tmp_dir / 'bottles.msdb', 'DE04')) as con:
+        ds.write_xlsx(path, ds.XMOL_COLUMNS, [bottle(a)])
+        assert ds.import_reagents_file(con, path)['added'] == 1
+        ds.write_xlsx(path, ds.XMOL_COLUMNS, [
+            bottle(a, 'B'), bottle(b), bottle(b.lower(), 'C'),
+            bottle(''), bottle('', 'D'), bottle('', 'D'),
+        ])
+        result = ds.import_reagents_file(con, path)
+        assert (result['added'], result['skipped']) == (2, 4), result
+        assert ds.import_reagents_file(con, path)['added'] == 0
+        codes = {r[0] for r in con.execute('SELECT epc_hex FROM reagents')}
+        assert len(codes) == 3 and {a, b} <= codes
 
 
 if __name__ == '__main__':

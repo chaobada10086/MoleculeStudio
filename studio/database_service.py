@@ -2506,7 +2506,7 @@ def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 
                    row[3].strip().lower(), row[4].strip().lower(), row[5].strip().lower(), row[6].strip())
             existing_sigs.add(sig)
             if row[7]:
-                existing_epcs.add(row[7].upper())
+                existing_epcs.add(normalize_epc(row[7]))
 
     t0 = time.perf_counter()
     added = 0
@@ -2529,9 +2529,13 @@ def import_reagents_file(con: sqlite3.Connection, file_path: Path, actor: str = 
         epc_hex = normalize_epc(item.get('epc_hex', ''))
         if dedupe:
             sig = (cas.lower(), name_en.lower(), name_zh.lower(), brand.lower(), spec.lower(), location.lower(), created_date)
-            if sig in seen_sigs or (epc_hex and epc_hex in existing_epcs):
+            # A supplied EPC identifies a bottle even when all descriptive fields match.
+            duplicate = epc_hex in existing_epcs if epc_hex else sig in seen_sigs
+            if duplicate:
                 skipped += 1
                 continue
+            if epc_hex:
+                existing_epcs.add(epc_hex)
             seen_sigs.add(sig)
         to_import.append(item)
 
@@ -5100,6 +5104,18 @@ _CONFIRM_DELETE_PHRASES = {
     'zh-cn': '确认删除',
     'zh-tw': '確認刪除',
     'en': 'Confirm Delete',
+    'ja': '削除を確認',
+    'ko': '삭제 확인',
+    'fr': 'Confirmer la suppression',
+    'de': 'Löschen bestätigen',
+    'es': 'Confirmar eliminación',
+    'ru': 'Подтвердить удаление',
+    'pt': 'Confirmar exclusão',
+    'it': 'Conferma eliminazione',
+    'ar': 'تأكيد الحذف',
+    'hi': 'हटाने की पुष्टि करें',
+    'id': 'Konfirmasi penghapusan',
+    'vi': 'Xác nhận xóa',
 }
 
 

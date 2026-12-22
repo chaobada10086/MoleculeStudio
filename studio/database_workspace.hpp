@@ -29,7 +29,7 @@ inline bool launch(HWND owner, const std::wstring& tab, const std::wstring& acti
         return false;
     }
     std::wstring bridge = bridgeFile();
-    std::wstring args = L"\"" + exe + L"\" --tab " + tab + L" --action " + action;
+    std::wstring args = L"\"" + exe + L"\" --tab " + tab + L" --lang " + studio_i18n::code(studio_i18n::current()) + L" --action " + action;
     if (!bridge.empty()) {
         args += L" --insert-bridge \"" + bridge + L"\"";
     }

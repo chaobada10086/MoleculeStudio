@@ -14,6 +14,16 @@ namespace MoleculeStudioDatabase
     {
         private const int DefaultPort = 18680;
 
+        private static readonly string[] Languages = { "zh-CN", "zh-TW", "en", "ja", "ko", "fr", "de", "es", "ru", "pt", "it", "ar", "hi", "id", "vi" };
+        private static readonly string[][] Labels = {
+            new string[] {"MoleculeStudio 数据库", "MoleculeStudio 資料庫", "MoleculeStudio Database", "MoleculeStudio データベース", "MoleculeStudio 데이터베이스", "MoleculeStudio Base de données", "MoleculeStudio Datenbank", "MoleculeStudio Base de datos", "MoleculeStudio База данных", "MoleculeStudio Banco de dados", "MoleculeStudio Database", "MoleculeStudio قاعدة البيانات", "MoleculeStudio डेटाबेस", "MoleculeStudio Basis data", "MoleculeStudio Cơ sở dữ liệu"},
+            new string[] {"无法启动数据库服务。请检查本地端口和 Python 环境。", "無法啟動資料庫服務。請檢查本地埠和 Python 環境。", "Cannot start the database service; check the local port and Python environment", "データベースサービスを起動できません。ローカルポートと Python 環境を確認してください", "데이터베이스 서비스를 시작할 수 없습니다. 로컬 포트와 Python 환경을 확인하십시오", "Impossible de démarrer le service de base de données ; vérifiez le port local et l'environnement Python", "Datenbankdienst kann nicht gestartet werden; prüfen Sie den lokalen Port und die Python-Umgebung", "No se puede iniciar el servicio de la base de datos; compruebe el puerto local y el entorno de Python", "Не удалось запустить службу базы данных; проверьте локальный порт и среду Python", "Não foi possível iniciar o serviço do banco de dados; verifique a porta local e o ambiente Python", "Impossibile avviare il servizio del database; controlla la porta locale e l'ambiente Python", "تعذر بدء خدمة قاعدة البيانات؛ تحقق من المنفذ المحلي وبيئة Python", "डेटाबेस सेवा प्रारंभ करने में विफल; स्थानीय पोर्ट और Python वातावरण जाँचें", "Tidak dapat memulai layanan basis data; periksa port lokal dan lingkungan Python", "Không thể khởi động dịch vụ cơ sở dữ liệu; hãy kiểm tra cổng cục bộ và môi trường Python"},
+            new string[] {"打开数据库网页失败", "開啟資料庫網頁失敗", "Failed to open database web page", "データベースのウェブページを開けませんでした", "데이터베이스 웹 페이지를 열지 못했습니다", "Impossible d'ouvrir la page web de la base de données", "Datenbank-Webseite konnte nicht geöffnet werden", "No se pudo abrir la página web de la base de datos", "Не удалось открыть веб-страницу базы данных", "Não foi possível abrir a página da web do banco de dados", "Impossibile aprire la pagina web del database", "تعذر فتح صفحة ويب قاعدة البيانات", "डेटाबेस वेब पेज खोलने में विफल", "Gagal membuka halaman web basis data", "Không thể mở trang web cơ sở dữ liệu"},
+            new string[] {"找不到数据库后端脚本", "找不到資料庫後端指令碼", "Database backend script not found", "データベースのバックエンドスクリプトが見つかりません", "데이터베이스 백엔드 스크립트를 찾을 수 없습니다", "Script de backend de la base de données introuvable", "Datenbank-Backend-Skript nicht gefunden", "No se encontró el script de backend de la base de datos", "Скрипт бэкенда базы данных не найден", "Script de backend do banco de dados não encontrado", "Script backend del database non trovato", "لم يتم العثور على النص البرمجي الخلفي لقاعدة البيانات", "डेटाबेस बैकएंड स्क्रिप्ट नहीं मिली", "Skrip backend basis data tidak ditemukan", "Không tìm thấy tập lệnh backend của cơ sở dữ liệu"}
+        };
+        private static int lang = 2;
+        private static string T(int index) { return Labels[index][lang]; }
+
         [STAThread]
         private static void Main(string[] args)
         {
@@ -23,10 +33,12 @@ namespace MoleculeStudioDatabase
             string insertBridge = "";
             string previewPng = "";
             bool daemonOnly = false;
+            string language = "";
 
             for (int i = 0; i < args.Length; i++)
             {
-                if (args[i] == "--tab" && i + 1 < args.Length) initialTab = args[++i];
+                if (args[i] == "--lang" && i + 1 < args.Length) language = args[++i];
+                else if (args[i] == "--tab" && i + 1 < args.Length) initialTab = args[++i];
                 else if (args[i] == "--action" && i + 1 < args.Length) action = args[++i];
                 else if (args[i] == "--input-cdxml" && i + 1 < args.Length) inputCdxml = args[++i];
                 else if (args[i] == "--insert-bridge" && i + 1 < args.Length) insertBridge = args[++i];
@@ -36,6 +48,8 @@ namespace MoleculeStudioDatabase
 
             try
             {
+                int selected = Array.IndexOf(Languages, language);
+                if (selected >= 0) lang = selected;
                 int port = ReadConfiguredPort();
                 string baseUrl = "http://127.0.0.1:" + port;
 
@@ -56,8 +70,8 @@ namespace MoleculeStudioDatabase
                     if (!ready)
                     {
                         MessageBox.Show(
-                            "无法在本地端口 " + port + " 启动 MoleculeStudio 数据库网页服务。\n请检查 chemistry_python 环境或端口占用情况。",
-                            "MoleculeStudio 数据库",
+                            T(1) + " (" + port + ")",
+                            T(0),
                             MessageBoxButtons.OK,
                             MessageBoxIcon.Error);
                         return;
@@ -81,6 +95,7 @@ namespace MoleculeStudioDatabase
 
                 string intentId = PostIntent(baseUrl, initialTab, action, insertBridge, cdxmlContent, previewB64);
                 string url = baseUrl + "/?tab=" + Uri.EscapeDataString(initialTab);
+                if (selected >= 0) url += "&lang=" + Languages[selected];
                 if (!string.IsNullOrEmpty(intentId))
                 {
                     url += "&intent=" + Uri.EscapeDataString(intentId);
@@ -95,8 +110,8 @@ namespace MoleculeStudioDatabase
             catch (Exception ex)
             {
                 MessageBox.Show(
-                    "打开数据库网页失败：\n" + ex.Message,
-                    "MoleculeStudio 数据库",
+                    T(2) + "\n" + ex.Message,
+                    T(0),
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
             }
@@ -153,7 +168,7 @@ namespace MoleculeStudioDatabase
             string pythonExe = ResolvePython(exeDir);
             string scriptPath = Path.Combine(exeDir, "database_service.py");
             if (!File.Exists(scriptPath))
-                throw new FileNotFoundException("找不到数据库后端脚本：" + scriptPath);
+                throw new FileNotFoundException(T(3) + " " + scriptPath);
 
             var psi = new ProcessStartInfo
             {

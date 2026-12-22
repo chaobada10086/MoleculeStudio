@@ -5287,7 +5287,7 @@ static App* createEditorTab(HINSTANCE inst,HWND parent,const std::string& path,b
     a.tabChild=true;
     a.quitOnDestroy=false;
     // TabHost shows the child after its document and final layout are ready.
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.14.0",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.15.0",WS_CHILD|WS_CLIPCHILDREN|WS_CLIPSIBLINGS,0,0,1400,900,parent,0,inst,ap);
     if(!h){delete ap;return nullptr;}
     a.scale=GetDpiForWindow(h)/96.f;
     DragAcceptFiles(h,TRUE);
@@ -5809,7 +5809,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
         return code;
     }
     g_currentApp=&a;
-    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.14.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
+    HWND h=studio_i18n::createWindowEx(0,L"MoleculeStudioShell",L"Molecule Studio 1.1.15.0",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,CW_USEDEFAULT,CW_USEDEFAULT,1560,950,0,0,inst,&a);
     a.scale=(a.testing||shotMode||perfMode)?1.f:GetDpiForWindow(h)/96.f;{UINT dpi=GetDpiForWindow(h);olepreview::previewDpi()=dpi?dpi:96;}
     SetWindowPos(h,0,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_FRAMECHANGED);
     studio_i18n::createWindowEx(0,L"MoleculeStudioCanvas",L"",WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS,0,0,100,100,h,0,inst,&a);
@@ -5823,7 +5823,7 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
     wireTextEditor(a);
     a.initializeTextControls();
     a.createGraphics();
-    a.layout();if(dbEditMode){a.dbEditMode=true;a.dbEditOutCdxml=U(argv[3]);a.dbEditOutPng=U(argv[4]);a.dbEditTitle=(argc>=6)?U(argv[5]):std::string("反应式");auto p=U(argv[2]);auto opened=a.s.open(p);if(!opened.ok()){try{std::string xml=chemservice::read(argv[2]);if(persistence::readCdxml(xml,a.s.doc).ok())studioio::readArrows(xml,a.s.doc);}catch(...){}}bool repaired=false;studio::bond_hydrogens::repairCondensedHydroxyls(a.s.doc,repaired);a.s.sourcePath.clear();a.s.dirty=false;a.s.refresh();a.fileName=a.dbEditTitle;a.status="正在编辑数据库反应式 · 关闭窗口自动上传回数据库（无需确认）";SetWindowTextW(h,(L"编辑反应式 · "+W(a.dbEditTitle)+L"  ·  关闭窗口自动上传  ·  Molecule Studio").c_str());}else if(clipboardCopyMode){if(argc>2)a.error(a.s.open(U(argv[2])));else a.demo();a.s.selected=a.s.all();auto copyError=studioio::copy(a.s,a.canvas,false);a.status=copyError.ok()?a.s.status:copyError.message;a.s.refresh();a.invalidate();}else if(shotMode){auto p=U(argv[2]);a.error(a.s.open(p));a.fileName=p.substr(p.find_last_of("/\\")+1);}else if(argc>1&&!embeddingMode&&!a.testing&&!a.benchmarking&&!a.closeChecking&&!probing&&!shotMode&&!perfMode&&!firstEditMode){auto p=U(argv[1]);if(p=="--demo")a.demo();else{a.error(file_open::open(a.h,a.s,p));a.fileName=p.substr(p.find_last_of("/\\")+1);}}a.textEditor.nextFamily=U(a.drawingSettings.captionFontName);a.textEditor.nextSize=a.drawingSettings.captionFontSize;a.updateInfo();LocalFree(argv);
+    a.layout();if(dbEditMode){a.dbEditMode=true;a.dbEditOutCdxml=U(argv[3]);a.dbEditOutPng=U(argv[4]);a.dbEditTitle=(argc>=6)?U(argv[5]):std::string("反应式");auto p=U(argv[2]);auto opened=a.s.open(p);if(!opened.ok()){try{std::string xml=chemservice::read(argv[2]);if(persistence::readCdxml(xml,a.s.doc).ok())studioio::readArrows(xml,a.s.doc);}catch(...){}}bool repaired=false;studio::bond_hydrogens::repairCondensedHydroxyls(a.s.doc,repaired);a.s.sourcePath.clear();a.s.dirty=false;a.s.refresh();a.fileName=a.dbEditTitle;a.status="正在编辑数据库反应式 · 关闭窗口自动上传回数据库（无需确认）";SetWindowTextW(h,(studio_i18n::tr(L"编辑反应式")+L" · "+W(a.dbEditTitle)+L"  ·  "+studio_i18n::tr(L"关闭窗口自动上传")).c_str());}else if(clipboardCopyMode){if(argc>2)a.error(a.s.open(U(argv[2])));else a.demo();a.s.selected=a.s.all();auto copyError=studioio::copy(a.s,a.canvas,false);a.status=copyError.ok()?a.s.status:copyError.message;a.s.refresh();a.invalidate();}else if(shotMode){auto p=U(argv[2]);a.error(a.s.open(p));a.fileName=p.substr(p.find_last_of("/\\")+1);}else if(argc>1&&!embeddingMode&&!a.testing&&!a.benchmarking&&!a.closeChecking&&!probing&&!shotMode&&!perfMode&&!firstEditMode){auto p=U(argv[1]);if(p=="--demo")a.demo();else{a.error(file_open::open(a.h,a.s,p));a.fileName=p.substr(p.find_last_of("/\\")+1);}}a.textEditor.nextFamily=U(a.drawingSettings.captionFontName);a.textEditor.nextSize=a.drawingSettings.captionFontSize;a.updateInfo();LocalFree(argv);
     // Unknown tool names are never silently mapped to a different shape.
     for(auto* list:{&a.groups,&a.graphicsGroups,&a.textGroups})for(auto& gr:*list)for(auto& b:gr.items)if(!b.cmd.empty()&&b.cmd[0]!='@'){bool found=false;for(auto& e:a.s.entries)if(e.command==b.cmd&&e.limitation.empty())found=true;b.enabled=found;}
     a.leftToolbar.validateCommands(a.s);
