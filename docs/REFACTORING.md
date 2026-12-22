@@ -1,6 +1,6 @@
 # MoleculeStudio 分步重构计划
 
-**下一步 R01。每次只做一个编号，独立验证、提交和回退。** 完成后勾选，记录实测结果、未覆盖项和下一编号。功能需求另见 [改进清单](IMPROVEMENTS.md)。
+**下一步 R05。每次只做一个编号，独立验证、提交和回退。** 完成后勾选，记录实测结果、未覆盖项和下一编号。功能需求另见 [改进清单](IMPROVEMENTS.md)。
 
 ## R00 现状盘点
 
@@ -11,10 +11,12 @@
 
 ## 第一轮　先确保能从 Git 还原
 
-- [ ] **R01 核对构建输入。** 对照 git status --short、git diff、git ls-files。当前 studio.cpp 直接引用的未跟踪文件有 studio/ 下的 workspace_refresh.hpp、pointer_frames.hpp、ribbon_paint.hpp、canvas_pointer.hpp、ribbon_hover.hpp、interaction_benchmark.hpp。核对间接依赖及调用点。build.py 另引用未跟踪的 tools/check_interaction.py、ocsr_native.cpp、ocsr_native.py 和 assets/cas_zh_public.sqlite。输出逐项清单，标明应提交、可再生成、本机专用或待确认。此步不改源码。
-- [ ] **R02 补齐基线提交。** 按功能将引用、实现、构建和测试放到同一可构建提交。用 git add -p 选择相关片段，新文件逐个指定。先确认公开数据来源和生成方式，排除本地 cas_zh_dict.sqlite、个人配置、识别记录和密钥。不可分发的依赖写明生成或安装步骤。不要整仓暂存或覆盖已有改动。
-- [ ] **R03 干净构建。** 用 git worktree add --detach <新目录> HEAD，在新目录运行下方构建命令。禁止复制旧 out 来通过此项。分别记录编译、启动、运行时组件缺口、首次和无改动再构建耗时。补齐缺口后记录基准提交号。
-- [ ] **R04 固定回归样例。** 临时文档新建两个标签、关闭第一个、画环、拖动、缩放、撤销重做、保存与重开。记录对象数、键数、坐标和标题。自动与手工结果分列，原有失败在改前复现并记录。
+2026-12-22 已完成。源码基线为 da06c56。见 [输入审计](BUILD_INPUT_AUDIT.md) 与 [构建和回归记录](EDITOR_BASELINE.md)。复现需另备八份通过校验的外部输入。
+
+- [x] **R01 核对构建输入。** 对照 git status --short、git diff、git ls-files。盘点时 studio.cpp 直接引用的未跟踪文件有 studio/ 下的 workspace_refresh.hpp、pointer_frames.hpp、ribbon_paint.hpp、canvas_pointer.hpp、ribbon_hover.hpp、interaction_benchmark.hpp。核对间接依赖及调用点。build.py 另引用未跟踪的 tools/check_interaction.py、ocsr_native.cpp、ocsr_native.py 和 assets/cas_zh_public.sqlite。输出逐项清单，标明应提交、可再生成、本机专用或待确认。此步不改源码。
+- [x] **R02 补齐基线提交。** 按功能将引用、实现、构建和测试放到同一可构建提交。用 git add -p 选择相关片段，新文件逐个指定。先确认公开数据来源和生成方式，排除本地 cas_zh_dict.sqlite、个人配置、识别记录和密钥。不可分发的依赖写明生成或安装步骤。不要整仓暂存或覆盖已有改动。
+- [x] **R03 干净构建。** 用 git worktree add --detach <新目录> HEAD，在新目录运行下方构建命令。禁止复制旧 out 来通过此项。分别记录编译、启动、运行时组件缺口、首次和无改动再构建耗时。补齐缺口后记录基准提交号。
+- [x] **R04 固定回归样例。** 临时文档新建两个标签、关闭第一个、画环、拖动、缩放、撤销重做、保存与重开。记录对象数、键数、坐标和标题。自动与手工结果分列，原有失败在改前复现并记录。
 
 ## 第二轮　拿滚动条做第一次小拆分
 

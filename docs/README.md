@@ -7,6 +7,8 @@
 | 文件 | 用途 |
 | --- | --- |
 | [REFACTORING.md](REFACTORING.md) | 分步重构顺序、验收与回退 |
+| [BUILD_INPUT_AUDIT.md](BUILD_INPUT_AUDIT.md) | 外部模型、公开字典及构建输入核验 |
+| [EDITOR_BASELINE.md](EDITOR_BASELINE.md) | 第一阶段构建计时、回归样例与已知限制 |
 | [IMPROVEMENTS.md](IMPROVEMENTS.md) | 产品功能与体验改进清单 |
 | [RELEASE.md](RELEASE.md) | 发版流程、包组成与在线清单（stable.json）规则 |
 | [STORE_PUBLISH.md](STORE_PUBLISH.md) | 发布到 Microsoft Store 的完整流程：账号、打包、政策对照、提交清单、过审风险 |
