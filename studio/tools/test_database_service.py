@@ -1,11 +1,28 @@
 """End-to-end verification tests for MoleculeStudio database_service.py."""
-from contextlib import closing
+from contextlib import closing, contextmanager
+import threading
+from unittest.mock import patch
 from pathlib import Path
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import database_service as ds
+
+
+@contextmanager
+def isolated_backfill():
+    # A live worker holds an SQLite handle, blocking Windows temp directory cleanup.
+    existing = set(threading.enumerate())
+    with patch.object(ds, "_online_lookup_cas_pubchem", return_value={}):
+        try:
+            yield
+        finally:
+            for worker in threading.enumerate():
+                if worker not in existing and worker.name == "ms-auto-backfill":
+                    worker.join(timeout=30)
+                    if worker.is_alive():
+                        raise RuntimeError("Test database backfill did not finish")
 
 
 def run_tests():
@@ -19,7 +36,7 @@ def run_tests():
     bad_epc = epc[:-1] + ('0' if epc[-1] != '0' else '1')
     assert ds.parse_u9_epc(bad_epc) is None
 
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, isolated_backfill():
         tmp_dir = Path(tmp)
         cfg = tmp_dir / 'databases.json'
 
@@ -35,7 +52,6 @@ def run_tests():
         for kind, ext in (('xmol', '.xlsx'), ('cheminventory', '.xlsx'), ('csv', '.csv'), ('sdf', '.sdf')):
             tp = tmp_dir / f'tpl_{kind}{ext}'
             # Keep the sample inventory between the fixed March and December sort fixtures.
-            from unittest.mock import patch
             from datetime import datetime
             with patch.object(ds, 'datetime', wraps=datetime) as clock:
                 clock.now.return_value = datetime(2026, 12, 18, 12, 0)
