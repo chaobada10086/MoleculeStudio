@@ -9,11 +9,18 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.14.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.14.0/MoleculeStudio-1.1.14.0-Setup-x64.exe)（约 989 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.14.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.14.0/MoleculeStudio-1.1.14.0-win64.zip)（约 988 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.15.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.15.0/MoleculeStudio-1.1.15.0-Setup-x64.exe)（约 989 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.15.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.15.0/MoleculeStudio-1.1.15.0-win64.zip)（约 988 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.14.0 更新说明](updates/v1.1.14.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.14.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.15.0 更新说明](updates/v1.1.15.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.15.0)
+
+## 1.1.15.0 更新亮点
+
+- 修复 Excel 导入时不同试剂瓶被误判为重复的问题。有 EPC 时按 EPC 去重，无 EPC 时沿用原字段匹配。上次导入有遗漏时，可在备份后重新导入原表，补齐带有不同 EPC 的记录。
+- 数据库网页支持 15 种界面语言，可跟随桌面程序或独立切换。补充桌面程序的数据库提示和未保存文件标题翻译。
+- Windows 任务栏显示当前文件名，新建文档显示“未保存文件”。
+- 试剂详情按 EPC 实际长度显示位数，移除固定的贴纸型号。
 
 ## 1.1.14.0 更新亮点
 
