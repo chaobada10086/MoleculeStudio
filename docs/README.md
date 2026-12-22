@@ -6,6 +6,8 @@
 
 | 文件 | 用途 |
 | --- | --- |
+| [REFACTORING.md](REFACTORING.md) | 分步重构顺序、验收与回退 |
+| [IMPROVEMENTS.md](IMPROVEMENTS.md) | 产品功能与体验改进清单 |
 | [RELEASE.md](RELEASE.md) | 发版流程、包组成与在线清单（stable.json）规则 |
 | [STORE_PUBLISH.md](STORE_PUBLISH.md) | 发布到 Microsoft Store 的完整流程：账号、打包、政策对照、提交清单、过审风险 |
 | [privacy.html](privacy.html) | 中英隐私声明页面，可直接部署（商店必填） |
