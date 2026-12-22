@@ -17,16 +17,17 @@ def main():
         if not target.resolve().is_relative_to(studio):
             raise SystemExit(f"Invalid input path: {name}")
         source = args.source / name if args.source and not target.exists() else target
-        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+        data = source.read_bytes() if source.is_file() else None
+        if data is None or hashlib.sha256(data).hexdigest() != digest:
             errors.append(f"Missing or mismatched: {source}")
         elif not target.exists():
-            pending.append((source, target))
+            pending.append((data, target))
     if errors:
         raise SystemExit("\n".join(errors))
-    for source, target in pending:
+    for data, target in pending:
         target.parent.mkdir(parents=True, exist_ok=True)
         with target.open("xb") as out:
-            out.write(source.read_bytes())
+            out.write(data)
     print(f"Verified build inputs, imported {len(pending)} files.")
 
 if __name__ == "__main__":

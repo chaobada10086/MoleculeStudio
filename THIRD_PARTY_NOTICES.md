@@ -794,3 +794,7 @@ runtime. COMO (CC-BY-NC-4.0) is **not** bundled. Component versions, weight
 SHA-256 values, source URLs and license texts are listed in licenses/notices/OCSR_NOTICES.md and
 ocsr_runtime\LICENSES\. Recognition is local; no document or image is uploaded.
 
+
+## CAS bilingual lookup
+
+The standalone cas_zh_dict.sqlite contains Wikidata entries marked wikidata in the source catalog. Source: https://www.wikidata.org/ (CC0).
