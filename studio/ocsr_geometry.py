@@ -611,6 +611,14 @@ def resolution_vote(im, base):
     return base
 
 def join_contours(lines, length, L):
+    from ocsr_native import native_join
+    result = native_join(lines, length, L)
+    if result is None:
+        return _python_join_contours(lines, length, L)
+    return result
+
+
+def _python_join_contours(lines, length, L):
     """Reconnect same-side stroke contours interrupted at a crossing."""
     ids = np.flatnonzero((length>.14*L)&(length<.94*L))
     if len(ids)>3000 or not len(ids):
@@ -961,38 +969,7 @@ def text_graph(features,level=180):
     return expand_printed(([(s,(x+.5)/fac+x0-.5,(y+.5)/fac+y0-.5) for s,x,y in n],e,L/fac),features)
 
 
-def _graph(im, fine=None, typed=False):
-    # Process at original scale. LSD sees the two edges of each stroke.
-    if im.width*im.height>32000000:raise ValueError('选区超过 3200 万像素，请缩小选区')
-    gray=_min_channel(im)
-    mask=(gray<175).astype('uint8')
-    raw=cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD).detect(gray)[0]
-    if raw is None:raise ValueError('未找到清晰的键线')
-    lines=raw.reshape(-1,2,2).astype(float)
-    length=np.linalg.norm(lines[:,1]-lines[:,0],axis=1)
-    # Length-weighted median suppresses numerous short glyph strokes.
-    idx=np.argsort(length)
-    L=float(length[idx[np.searchsorted(np.cumsum(length[idx]),(.78 if typed else .60)*length.sum())]])
-    if L<12:raise ValueError('键线过短，请使用更清晰的原图')
-    labels,removed=letters(mask,L) if fine is None else (fine,np.zeros(mask.shape,bool))
-    if fine is None and L>=28 and len(lines)>32:
-        labels,removed=recover_letters(gray,L,labels,removed)
-    if labels:
-        typical=np.median([x[2] for x in labels])
-        L=max(L,1.42*typical)
-        if fine is None and len(lines)<400 and L<1.95*typical:
-            # In large type, short letter strokes dominate the length median.
-            full=length[idx[np.searchsorted(np.cumsum(length[idx]),.85*length.sum())]]
-            L=max(L,min(full,1.91*typical))
-    mask[removed]=0
-    near=cv2.dilate(removed.astype('uint8'),np.ones((5,5),np.uint8))
-    if L>=32 and 40<len(lines)<8000:
-        lines,length=join_contours(lines,length,L)
-    centers=lines.mean(axis=1).astype(int)
-    keep=(length>L*.31)&(length<L*1.75)&(near[centers[:,1],centers[:,0]]==0)
-    long_lines=lines[(length>=1.75*L)&(length<2.65*L)]
-    lines=lines[keep];length=length[keep]
-    if not len(lines) or len(lines)>8000:raise ValueError('未找到可处理的键线，请单独框选分子')
+def _python_bonds(lines, length, L, mask, labels):
     vec=(lines[:,1]-lines[:,0])/length[:,None];mid=lines.mean(axis=1)
     used=np.zeros(len(lines),bool);segments=[]
     for i in np.argsort(-length):
@@ -1021,7 +998,7 @@ def _graph(im, fine=None, typed=False):
         runs=[]
         for f in (-.13,0,.13):
             xy=np.rint(mid[i]+f*length[i]*u+t[:,None]*v).astype(int)
-            ink=mask[xy[:,1].clip(0,im.height-1),xy[:,0].clip(0,im.width-1)]
+            ink=mask[xy[:,1].clip(0,mask.shape[0]-1),xy[:,0].clip(0,mask.shape[1]-1)]
             runs.append(int(np.count_nonzero(np.diff(np.r_[0,ink,0])==1)))
         order=int(np.median(runs))
         if not 1<=order<=3:continue
@@ -1056,6 +1033,50 @@ def _graph(im, fine=None, typed=False):
         x,y=endpoint(a,b),endpoint(b,a)
         if x!=y:
             pair=tuple(sorted([x,y]));edges[pair]=max(order,edges.get(pair,0))
+    return coords, symbols, edges
+
+
+def _extract_bonds(lines, length, L, mask, labels):
+    from ocsr_native import native_bonds
+    result = native_bonds(lines, length, L, mask, labels)
+    if result is None:
+        return _python_bonds(lines, length, L, mask, labels)
+    return result
+
+
+def _graph(im, fine=None, typed=False):
+    # Process at original scale. LSD sees the two edges of each stroke.
+    if im.width*im.height>32000000:raise ValueError('选区超过 3200 万像素，请缩小选区')
+    gray=_min_channel(im)
+    mask=(gray<175).astype('uint8')
+    raw=cv2.createLineSegmentDetector(cv2.LSD_REFINE_STD).detect(gray)[0]
+    if raw is None:raise ValueError('未找到清晰的键线')
+    lines=raw.reshape(-1,2,2).astype(float)
+    length=np.linalg.norm(lines[:,1]-lines[:,0],axis=1)
+    # Length-weighted median suppresses numerous short glyph strokes.
+    idx=np.argsort(length)
+    L=float(length[idx[np.searchsorted(np.cumsum(length[idx]),(.78 if typed else .60)*length.sum())]])
+    if L<12:raise ValueError('键线过短，请使用更清晰的原图')
+    labels,removed=letters(mask,L) if fine is None else (fine,np.zeros(mask.shape,bool))
+    if fine is None and L>=28 and len(lines)>32:
+        labels,removed=recover_letters(gray,L,labels,removed)
+    if labels:
+        typical=np.median([x[2] for x in labels])
+        L=max(L,1.42*typical)
+        if fine is None and len(lines)<400 and L<1.95*typical:
+            # In large type, short letter strokes dominate the length median.
+            full=length[idx[np.searchsorted(np.cumsum(length[idx]),.85*length.sum())]]
+            L=max(L,min(full,1.91*typical))
+    mask[removed]=0
+    near=cv2.dilate(removed.astype('uint8'),np.ones((5,5),np.uint8))
+    if L>=32 and 40<len(lines)<8000:
+        lines,length=join_contours(lines,length,L)
+    centers=lines.mean(axis=1).astype(int)
+    keep=(length>L*.31)&(length<L*1.75)&(near[centers[:,1],centers[:,0]]==0)
+    long_lines=lines[(length>=1.75*L)&(length<2.65*L)]
+    lines=lines[keep];length=length[keep]
+    if not len(lines) or len(lines)>8000:raise ValueError('未找到可处理的键线，请单独框选分子')
+    coords,symbols,edges=_extract_bonds(lines,length,L,mask,labels)
     # An elongated connector must terminate at two independently
     # detected atoms, with no intervening vertex on its centerline.
     if coords:

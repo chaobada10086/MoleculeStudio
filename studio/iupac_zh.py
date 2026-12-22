@@ -812,9 +812,73 @@ EXACT_CAS: Dict[str, Tuple[str, str]] = {
     '3375-31-3': ('醋酸钯', 'Palladium(II) acetate'),
     '14221-01-3': ('四(三苯基膦)钯', 'Tetrakis(triphenylphosphine)palladium(0)'),
     '7553-56-2': ('碘', 'Iodine'),
+    '7727-54-0': ('过硫酸铵', 'Ammonium persulfate'),
+    '7727-21-1': ('过硫酸钾', 'Potassium persulfate'),
+    '7775-27-1': ('过硫酸钠', 'Sodium persulfate'),
+    '7722-64-7': ('高锰酸钾', 'Potassium permanganate'),
+    '7778-50-9': ('重铬酸钾', 'Potassium dichromate'),
+    '7790-28-5': ('高碘酸钠', 'Sodium periodate'),
+    '7783-20-2': ('硫酸铵', 'Ammonium sulfate'),
+    '7757-83-7': ('亚硫酸钠', 'Sodium sulfite'),
+    '7631-90-5': ('亚硫酸氢钠', 'Sodium bisulfite'),
+    '7681-57-4': ('焦亚硫酸钠', 'Sodium metabisulfite'),
+    '7772-98-7': ('硫代硫酸钠', 'Sodium thiosulfate'),
+    '7632-00-0': ('亚硝酸钠', 'Sodium nitrite'),
+    '7631-99-4': ('硝酸钠', 'Sodium nitrate'),
+    '7757-79-1': ('硝酸钾', 'Potassium nitrate'),
+    '7722-84-1': ('过氧化氢', 'Hydrogen peroxide'),
+    '7681-11-0': ('碘化钾', 'Potassium iodide'),
+    '7681-49-4': ('氟化钠', 'Sodium fluoride'),
+    '7789-23-3': ('氟化钾', 'Potassium fluoride'),
+    '13400-13-0': ('氟化铯', 'Cesium fluoride'),
+    '7705-08-0': ('三氯化铁', 'Iron(III) chloride'),
+    '7758-98-7': ('无水硫酸铜', 'Copper(II) sulfate'),
+    '7758-99-8': ('五水硫酸铜', 'Copper(II) sulfate pentahydrate'),
+    '7646-85-7': ('氯化锌', 'Zinc chloride'),
+    '7446-70-0': ('三氯化铝', 'Aluminum chloride'),
+    '10043-35-3': ('硼酸', 'Boric acid'),
+    '7778-77-0': ('磷酸二氢钾', 'Potassium dihydrogen phosphate'),
+    '7758-11-4': ('磷酸氢二钾', 'Dipotassium hydrogen phosphate'),
+    '7558-79-4': ('磷酸氢二钠', 'Disodium hydrogen phosphate'),
+    '7558-80-7': ('磷酸二氢钠', 'Sodium dihydrogen phosphate'),
+    '10025-87-3': ('三氯氧磷', 'Phosphoryl chloride'),
+    '7719-12-2': ('三氯化磷', 'Phosphorus trichloride'),
+    '10026-13-8': ('五氯化磷', 'Phosphorus pentachloride'),
 }
 
 
+_EXT_CAS_ZH: Dict[str, Tuple[str, str]] | None = None
+
+
+def _load_ext_cas_zh() -> Dict[str, Tuple[str, str]]:
+    global _EXT_CAS_ZH
+    if _EXT_CAS_ZH is not None:
+        return _EXT_CAS_ZH
+    _EXT_CAS_ZH = {}
+    try:
+        import os
+        import sqlite3
+        db_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cas_zh_dict.sqlite')
+        if os.path.isfile(db_path):
+            con = sqlite3.connect(db_path)
+            try:
+                for cas, zh, en in con.execute('SELECT cas, name_zh, name_en FROM cas_zh'):
+                    c = (cas or '').strip()
+                    if c and zh:
+                        _EXT_CAS_ZH[c] = ((zh or '').strip(), (en or '').strip())
+            finally:
+                con.close()
+    except Exception:
+        pass
+    return _EXT_CAS_ZH
+
+
 def lookup_exact_cas(cas: str) -> Tuple[str, str]:
-    """Return (name_zh, name_en) for common lab reagents by CAS, or ('', '')."""
-    return EXACT_CAS.get((cas or '').strip(), ('', ''))
+    """Return (name_zh, name_en) from verified personal+Wikidata SQLite dict and EXACT_CAS, or ('', '')."""
+    c = (cas or '').strip()
+    if not c:
+        return ('', '')
+    ext = _load_ext_cas_zh()
+    if c in ext:
+        return ext[c]
+    return EXACT_CAS.get(c, ('', ''))
