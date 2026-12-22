@@ -9,7 +9,30 @@
 // row, which keeps every piece of chrome inside the editor window and lets the
 // shell double-buffer it together with the rest of the header.
 #include <functional>
+#include <map>
 struct TabHost {
+    // One lease per unnamed tab, shared across processes in this Windows session.
+    struct UntitledNumber {
+        HANDLE lease=nullptr;
+        unsigned number=0;
+        UntitledNumber(){
+            for(unsigned i=1;i<=65535;++i){
+                auto key=L"Local\\MoleculeStudio.Untitled."+std::to_wstring(i);
+                HANDLE handle=CreateMutexW(nullptr,FALSE,key.c_str());
+                if(!handle)break;
+                if(GetLastError()!=ERROR_ALREADY_EXISTS){lease=handle;number=i;break;}
+                CloseHandle(handle);
+            }
+        }
+        UntitledNumber(const UntitledNumber&)=delete;
+        ~UntitledNumber(){if(lease)CloseHandle(lease);}
+    };
+    std::map<App*,UntitledNumber> untitledNumbers;
+    std::wstring numberSuffix(App* app)const{
+        auto it=untitledNumbers.find(app);
+        if(it==untitledNumbers.end()||!it->second.number)return {};
+        return L" "+std::to_wstring(it->second.number);
+    }
     HWND hwnd=0;HINSTANCE inst=0;
     std::vector<App*> tabs,retired;
     int active=-1;float scale=1.f;int width=1280,height=820;
@@ -76,7 +99,7 @@ struct TabHost {
         }
         while(!text.empty()&&(text.back()==L' '||text.back()==L'*'||text.back()==L'\t'))text.pop_back();
         if(text.empty())text=L"\u672a\u547d\u540d\u7ed3\u6784";
-        if(text==L"未命名结构")text=studio_i18n::tr(text);
+        if(text==L"未命名结构"&&tabs[index]->s.sourcePath.empty())text=studio_i18n::tr(text)+numberSuffix(tabs[index]);
         return text;
     }
     // Tab labels drop the document extension; the tooltip keeps the full name.
@@ -425,6 +448,8 @@ struct TabHost {
         App* app=factory(hwnd,path,demo);
         if(!app)return;
         app->host=this;
+        if(app->s.sourcePath.empty()&&(app->fileName.empty()||app->fileName=="未命名结构"))
+            (void)untitledNumbers[app];
         tabs.push_back(app);
         scroll=1e9f;
         selectTab(int(tabs.size())-1);
@@ -450,6 +475,7 @@ struct TabHost {
         size_t index=size_t(-1);
         for(size_t i=0;i<tabs.size();++i)if(tabs[i]==app){index=i;break;}
         if(index==size_t(-1))return;
+        untitledNumbers.erase(app);
         tabs.erase(tabs.begin()+index);
         retired.push_back(app);
         if(active>int(index))--active;
