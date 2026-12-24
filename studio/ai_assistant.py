@@ -117,7 +117,8 @@ class LayoutError(ValueError):
         self.diagnostics = diagnostics
 
 from ai_scene import write_styled_text, EditingTools, extra_tools, validate_xml_strings, mechanism_tools, MECHANISM_GUIDE
-SYSTEM += "\n" + MECHANISM_GUIDE
+from ai_database import DATABASE_GUIDE, DATABASE_TOOL_NAMES, database_tools, handle_database_tool
+SYSTEM += "\n" + MECHANISM_GUIDE + "\n" + DATABASE_GUIDE
 
 SYSTEM += "\n已有结构的取代基替换优先调用 replace_fragment。保留骨架，用 * 表示唯一连接点，例：乙基换苯基 old=*CC,new=*c1ccccc1。明确所有位点才设 multiple=true。已选中完整待换支链时 old 可为空。成功后结束本轮。"
 from ai_graph_edit import OPERATIONS as GRAPH_OPERATIONS
@@ -177,6 +178,7 @@ TOOLS += [
     tool("search_drawing_templates", "查询与新版软件结构库同步的 110 类母体、112 个环变体；支持中文、英文、别名和分类。返回准确模板 ID，离线可用。", {"query":STR,"category":STR,"limit":{"type":"integer"},"offset":{"type":"integer"}}),
     tool("draw_library_template", "按查询返回的模板 ID 绘制新版环库的精确二维骨架，保持原子、键级、楔键和当前文档键长。返回可继续编辑的引用。", {"template":STR,**POS,**STYLE}, ["template"]),
 ]
+TOOLS += database_tools(tool, STR, NUM, POS, STYLE)
 
 
 # Generate the reference from the same schemas used for function calling so the
@@ -196,6 +198,11 @@ search_drawing_templates({"query":"BCP"}) → draw_library_template({"template":
 inspect_document({"target":"document","kind":"atom","element":"O"})
 style_objects({"target":"document","kind":"atom","element":"O","color":"#FF0000"})
 lookup_compound({"name":"artemisinin"}) → draw_compound({"cid":68827,"x":0,"y":0}) → 返回 ref=new:1
+lookup_cas_offline({"cas":"98-59-9"})：100% 离线查 CAS 中英文名与结构；translate_chemical_name({"smiles":"CCO"})：离线中英文 IUPAC 命名
+db_manage_libraries({"action":"list"}) → db_search_reagents({"text":"对甲苯磺酰氯"}) → db_draw_reagent({"cas":"98-59-9","x":0,"y":0})
+db_save_reagent({"cas":"98-59-9","location":"A柜/2层","spec":"100g","brand":"Energy"})：入库并自动补全中英文名、SMILES 与 128 位 EPC
+db_search_reactions({"project_tag":"偶联","min_yield":70}) → db_find_linked({"mode":"reaction_to_reagents","rxn_smiles":"..."})
+db_draw_reaction({"query":"Suzuki","x":0,"y":0})：将反应库记录直接绘制为可编辑反应式
 style_objects({"target":"new:1","kind":"atom","element":"O","color":"#FF0000"})
 draw_smiles({"smiles":"CCO","x":150,"y":0})：用户给出的结构或明确请求的自定义结构
 draw_shape({"shape":"rectangle","x":-60,"y":-50,"x2":60,"y2":50,"color":"#008080"})
@@ -367,6 +374,7 @@ class DrawingTools(EditingTools):
         self.compounds, self.actions, self.sources = {}, [], []
         self.lookup_matches = {}
         self.molecules = 0
+        self.db_operations = 0
         self._ocsr_staged = False
         self.load_scene(None)
 
@@ -567,6 +575,8 @@ class DrawingTools(EditingTools):
             raise ValueError("未知工具或参数")
         if set(schema["parameters"]["required"]) - set(args):
             raise ValueError("缺少工具参数")
+        if name in DATABASE_TOOL_NAMES:
+            return handle_database_tool(self, name, args, BASE)
         if name in ("brush_presets","save_brush_preset"):
             return brush_tools.call(name,args,BASE)
         if name == "paint_brush":
@@ -1010,11 +1020,13 @@ def drawing_tool_catalog(attachments):
 
 
 
-def canvas_reply(result, actions, reply, reason="", drawing=False):
+def canvas_reply(result, actions, reply, reason="", drawing=False, db_operations=0):
     """Use actual staged actions for the outcome; keep ordinary Q&A intact."""
     reply = str(reply or "").strip()
     if actions:
         return reply or f"本轮已提交 {len(actions)} 个画布动作。"
+    if db_operations and reply and not reason:
+        return reply
     claims_edit = bool(re.search(r'已(?:经)?(?:为.{0,10})?(?:绘制|绘入|生成|画好|画出|插入|添加|完成)|绘制完成|画好了|已经画|successfully (?:drawn|created)', reply,re.I))
     if not drawing and reply and not reason and not claims_edit:
         return reply
@@ -1511,7 +1523,7 @@ def run_basic(request, progress, plugins=None):
             if reason and reason not in reply:
                 reply = str(reply).strip()+" "+reason
         else:
-            reply = canvas_reply(result,engine.actions,reply,reason,asks_for_drawing(request))
+            reply = canvas_reply(result,engine.actions,reply,reason,asks_for_drawing(request),getattr(engine,'db_operations',0))
         ET.SubElement(result, "message").text = redact_secret(reply)
         actions = ET.SubElement(result, "actions")
         actions.extend(engine.actions)

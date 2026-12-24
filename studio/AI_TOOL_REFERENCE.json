@@ -1,9 +1,9 @@
 {
   "application": "MoleculeStudio",
-  "revision": "2026-12-04",
-  "application_version": "1.1.16.0",
+  "revision": "2026-12-24",
+  "application_version": "1.1.17.0",
   "plugin_version": "1.9.0",
-  "count": 82,
+  "count": 94,
   "functions": [
     {
       "name": "set_structure_query",
@@ -1752,6 +1752,665 @@
         "required": [
           "template"
         ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "lookup_cas_offline",
+      "description": "100% 本地离线查询 CAS 号，依次检索本库历史、常用试剂词典、114.8 万离线 CAS 库及本地 OPSIN/RDKit，返回中英文名称、SMILES、分子式、分子量与 InChIKey。无需联网。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cas": {
+            "type": "string",
+            "description": "CAS 登记号，如 98-59-9 或 67-68-5"
+          },
+          "lib_id": {
+            "type": "string",
+            "description": "可选，优先参考的本地试剂库 ID；省略使用当前激活试剂库"
+          }
+        },
+        "required": [
+          "cas"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "translate_chemical_name",
+      "description": "100% 本地离线化学命名与互译：传入 smiles 生成英文 IUPAC 名、中文化学名、分子式与分子量；传入 name_en 离线翻译为中文化学名并可选用本地 OPSIN 解析 SMILES。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "smiles": {
+            "type": "string",
+            "description": "可选，待命名的 SMILES 字符串"
+          },
+          "name_en": {
+            "type": "string",
+            "description": "可选，待翻译或解析的英文 IUPAC/常用名"
+          },
+          "resolve_smiles": {
+            "type": "boolean",
+            "description": "仅传入 name_en 时是否同时用本地 OPSIN 解析 SMILES，默认 true"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_manage_libraries",
+      "description": "管理本地试剂库与反应库：list 列出全部库、当前激活库、回收站及离线 CAS 库状态；create 新建本地库；set_active 切换激活库；restore 从 30 天回收站恢复库。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "create",
+              "set_active",
+              "restore"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "action=create 时的库名称"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "reagent",
+              "reaction"
+            ],
+            "description": "action=create 时的库类型，默认 reagent"
+          },
+          "lib_id": {
+            "type": "string",
+            "description": "action=set_active/restore 时的库 ID"
+          },
+          "storage_dir": {
+            "type": "string",
+            "description": "可选，action=create 时的存放目录绝对路径"
+          },
+          "lab_code": {
+            "type": "string",
+            "description": "可选，4 位十六进制库编号，如 0501"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_search_reagents",
+      "description": "检索本地试剂库库存。支持关键词（名称/CAS/瓶号/EPC）、多字段筛选（位置/状态/品牌/规格/纯度/供应商/类别）及基于 SMILES 的结构/子结构/精确匹配（100% 匹配自动置顶）。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lib_id": {
+            "type": "string",
+            "description": "可选，试剂库 ID；省略使用当前激活试剂库"
+          },
+          "text": {
+            "type": "string",
+            "description": "关键词，匹配中英文名、CAS、短码、EPC、货号、备注等"
+          },
+          "query_smiles": {
+            "type": "string",
+            "description": "可选，用于子结构或精确结构检索的 SMILES"
+          },
+          "exact_match": {
+            "type": "boolean",
+            "description": "搭配 query_smiles 使用，true 表示精确匹配，默认 false（子结构）"
+          },
+          "location": {
+            "type": "string",
+            "description": "存放位置模糊筛选，如 A柜"
+          },
+          "status": {
+            "type": "string",
+            "description": "状态筛选，如 在库、已用完、借出"
+          },
+          "brand": {
+            "type": "string",
+            "description": "品牌精确筛选"
+          },
+          "spec": {
+            "type": "string",
+            "description": "规格精确筛选"
+          },
+          "purity": {
+            "type": "string",
+            "description": "纯度精确筛选"
+          },
+          "supplier": {
+            "type": "string",
+            "description": "供应商精确筛选"
+          },
+          "category": {
+            "type": "string",
+            "description": "分类精确筛选"
+          },
+          "group_by_molecule": {
+            "type": "boolean",
+            "description": "是否按分子合并同结构多瓶记录，默认 false"
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "created_date_desc",
+              "created_date_asc",
+              "updated_at_desc",
+              "name_asc",
+              "location_asc"
+            ],
+            "description": "排序方式，默认 created_date_desc（入库时间倒序）"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "最多返回条数，默认 30"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_save_reagent",
+      "description": "向本地试剂库新增、更新或软删除试剂记录。新增时若仅填 CAS 会自动离线补全中英文名、SMILES、分子式与 128 位 RFID EPC；传入 uuid 更新时仅修改提供的字段，其余字段自动保留。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "upsert",
+              "delete"
+            ],
+            "description": "默认 upsert；delete 按 uuid 软删除"
+          },
+          "lib_id": {
+            "type": "string",
+            "description": "可选，试剂库 ID；省略使用当前激活试剂库"
+          },
+          "uuid": {
+            "type": "string",
+            "description": "更新或删除时必填；新增时省略"
+          },
+          "cas": {
+            "type": "string"
+          },
+          "name_zh": {
+            "type": "string"
+          },
+          "name_en": {
+            "type": "string"
+          },
+          "smiles": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string",
+            "description": "存放位置，如 A柜/2层/左"
+          },
+          "spec": {
+            "type": "string",
+            "description": "规格，如 100g、500mL"
+          },
+          "quantity": {
+            "type": "string",
+            "description": "数量，如 1"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "supplier": {
+            "type": "string"
+          },
+          "purity": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "如 在库、已用完、借出"
+          },
+          "product_code": {
+            "type": "string"
+          },
+          "batch_no": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": "string"
+          },
+          "expiry_date": {
+            "type": "string"
+          },
+          "created_date": {
+            "type": "string",
+            "description": "入库日期 YYYY-MM-DD"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string",
+            "description": "记录人名称"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_search_reactions",
+      "description": "检索本地反应库。支持关键词、课题标签、参与角色（反应物/试剂/产物）、基于 SMILES 的结构/子结构匹配及产率范围筛选。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lib_id": {
+            "type": "string",
+            "description": "可选，反应库 ID；省略使用当前激活反应库"
+          },
+          "text": {
+            "type": "string",
+            "description": "关键词，匹配标题、课题、条件、溶剂、催化剂、备注等"
+          },
+          "project_tag": {
+            "type": "string",
+            "description": "课题/项目标签筛选"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "any",
+              "reactant",
+              "reagent",
+              "product"
+            ],
+            "description": "搭配 query_smiles 限定检索角色，默认 any"
+          },
+          "query_smiles": {
+            "type": "string",
+            "description": "可选，用于子结构检索的 SMILES"
+          },
+          "min_yield": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "max_yield": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "sort_by": {
+            "type": "string",
+            "enum": [
+              "created_date_desc",
+              "created_date_asc",
+              "yield_desc",
+              "yield_asc",
+              "updated_at_desc"
+            ],
+            "description": "排序方式，默认 created_date_desc"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "最多返回条数，默认 20"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_save_reaction",
+      "description": "向本地反应库新增、更新或软删除反应记录。支持反应 SMILES（A.B>reagent>C）或 CDXML，传入 uuid 更新时自动保留未修改字段与原有画布 CDXML。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "upsert",
+              "delete"
+            ],
+            "description": "默认 upsert；delete 按 uuid 软删除"
+          },
+          "lib_id": {
+            "type": "string",
+            "description": "可选，反应库 ID；省略使用当前激活反应库"
+          },
+          "uuid": {
+            "type": "string",
+            "description": "更新或删除时必填；新增时省略"
+          },
+          "title": {
+            "type": "string"
+          },
+          "project_tag": {
+            "type": "string"
+          },
+          "rxn_smiles": {
+            "type": "string",
+            "description": "反应 SMILES，格式如 reactants>reagents>products"
+          },
+          "conditions_text": {
+            "type": "string"
+          },
+          "catalyst": {
+            "type": "string"
+          },
+          "solvent": {
+            "type": "string"
+          },
+          "wavelength": {
+            "type": "string"
+          },
+          "temperature": {
+            "type": "string"
+          },
+          "time_text": {
+            "type": "string"
+          },
+          "atmosphere": {
+            "type": "string"
+          },
+          "yield_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "reactant_amount": {
+            "type": "string"
+          },
+          "product_amount": {
+            "type": "string"
+          },
+          "purification": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "created_date": {
+            "type": "string",
+            "description": "实验日期 YYYY-MM-DD"
+          },
+          "raw_cdxml": {
+            "type": "string",
+            "description": "可选，原始 CDXML 文本"
+          },
+          "actor": {
+            "type": "string"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_find_linked",
+      "description": "试剂库与反应库双向关联查询：reagent_to_reactions 查某试剂（按 smiles/inchikey/cas）参与或生成的所有反应；reaction_to_reagents 查某反应（按 rxn_smiles）在库存中已有的匹配试剂及位置。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "reagent_to_reactions",
+              "reaction_to_reagents"
+            ]
+          },
+          "smiles": {
+            "type": "string",
+            "description": "mode=reagent_to_reactions 时的分子 SMILES"
+          },
+          "inchikey": {
+            "type": "string",
+            "description": "mode=reagent_to_reactions 时的 InChIKey"
+          },
+          "cas": {
+            "type": "string",
+            "description": "可选，mode=reagent_to_reactions 时若未给 SMILES 可按 CAS 自动解析"
+          },
+          "rxn_smiles": {
+            "type": "string",
+            "description": "mode=reaction_to_reagents 时的反应 SMILES"
+          },
+          "reagent_lib_id": {
+            "type": "string",
+            "description": "可选，指定试剂库 ID"
+          },
+          "reaction_lib_id": {
+            "type": "string",
+            "description": "可选，指定反应库 ID"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_attachments",
+      "description": "解析或归档核磁（Bruker 目录 / .mnova / JCAMP-DX / .jdf 等）及其他表征附件。inspect 只读取核磁核素、频率、溶剂与脉冲序列等元数据；attach_reagent / attach_reaction 将文件关联到指定记录并自动分流归档。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "inspect",
+              "attach_reagent",
+              "attach_reaction"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "本地文件或 Bruker 文件夹绝对路径"
+          },
+          "record_id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "action=attach_* 时的数字记录 id"
+          },
+          "lib_id": {
+            "type": "string",
+            "description": "可选，库 ID；省略使用对应类型的当前激活库"
+          },
+          "copy": {
+            "type": "boolean",
+            "description": "归档时是否复制到库附件目录，默认 true"
+          }
+        },
+        "required": [
+          "action",
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_import_export",
+      "description": "数据库批量导入、导出与 RFID 盘点：import_reagents 导入 Excel/CSV/SDF 试剂表；export_reagents / export_reactions 导出为 .xlsx；export_template 导出空白导入模板；uhf_audit 核对 RFID EPC 盘点清单。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "import_reagents",
+              "export_reagents",
+              "export_reactions",
+              "export_template",
+              "uhf_audit"
+            ]
+          },
+          "lib_id": {
+            "type": "string",
+            "description": "可选，库 ID；省略使用对应类型的当前激活库"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "action=import_reagents 时的绝对路径（.xlsx/.xls/.csv/.sdf）"
+          },
+          "out_path": {
+            "type": "string",
+            "description": "action=export_* 时的导出 .xlsx 绝对路径"
+          },
+          "template": {
+            "type": "string",
+            "enum": [
+              "xmol",
+              "reagents",
+              "reactions"
+            ],
+            "description": "action=export_template 时的模板类型，默认 xmol"
+          },
+          "dedupe": {
+            "type": "boolean",
+            "description": "导入时是否按 EPC/瓶号去重，默认 true"
+          },
+          "status": {
+            "type": "string",
+            "description": "export_reagents 时的状态过滤"
+          },
+          "project_tag": {
+            "type": "string",
+            "description": "export_reactions 时的课题过滤"
+          },
+          "epcs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "action=uhf_audit 时扫描到的 EPC 十六进制列表"
+          },
+          "target_location": {
+            "type": "string",
+            "description": "action=uhf_audit 时的盘点目标位置"
+          },
+          "actor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_draw_reagent",
+      "description": "从本地试剂库检索并直接将指定试剂的二维结构绘制到可编辑画布，可附带名称/CAS/位置标注。按 uuid、short_code、cas 或 query 定位。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lib_id": {
+            "type": "string",
+            "description": "可选，试剂库 ID；省略使用当前激活试剂库"
+          },
+          "uuid": {
+            "type": "string",
+            "description": "精确指定试剂 uuid"
+          },
+          "short_code": {
+            "type": "string",
+            "description": "精确指定瓶号短码"
+          },
+          "cas": {
+            "type": "string",
+            "description": "按 CAS 号定位试剂"
+          },
+          "query": {
+            "type": "string",
+            "description": "按名称或关键词定位首个匹配试剂"
+          },
+          "include_label": {
+            "type": "boolean",
+            "description": "是否在结构下方自动添加名称/CAS/位置标签，默认 true"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "color": {
+            "type": "string",
+            "description": "#RRGGBB；省略使用软件当前颜色"
+          },
+          "width": {
+            "type": "number",
+            "description": "线宽（磅），0.1–12；省略沿用当前值"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "db_draw_reaction",
+      "description": "从本地反应库读取指定反应并直接绘制为可编辑反应式（含反应物、箭头、产物、条件与产率）。按 uuid、id 或 query 定位。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lib_id": {
+            "type": "string",
+            "description": "可选，反应库 ID；省略使用当前激活反应库"
+          },
+          "uuid": {
+            "type": "string",
+            "description": "精确指定反应 uuid"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "精确指定反应数字 id"
+          },
+          "query": {
+            "type": "string",
+            "description": "按标题或关键词定位首个匹配反应"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "color": {
+            "type": "string",
+            "description": "#RRGGBB；省略使用软件当前颜色"
+          },
+          "width": {
+            "type": "number",
+            "description": "线宽（磅），0.1–12；省略沿用当前值"
+          }
+        },
+        "required": [],
         "additionalProperties": false
       }
     },
@@ -4233,7 +4892,7 @@
     },
     {
       "name": "structure_to_format",
-      "description": "读取分子的 SMILES、Molfile、HELM 或系统名称。",
+      "description": "读取分子的 SMILES、Molfile、HELM、英文系统名称（name）或离线中文系统名称（name_zh）。",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4244,7 +4903,8 @@
               "mol2000",
               "mol3000",
               "helm",
-              "name"
+              "name",
+              "name_zh"
             ]
           }
         },

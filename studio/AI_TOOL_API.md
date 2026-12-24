@@ -1,7 +1,7 @@
 # MoleculeStudio AI 绘图工具（当前版）
 
-适配 MoleculeStudio 1.1.16.0，绘图增强插件 1.9.0，更新于 2026-12-04。
-基础工具 46 个，插件工具 24 个，文件工具 12 个，合计 82 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
+适配 MoleculeStudio 1.1.17.0，绘图增强插件 1.9.0，更新于 2026-12-24。
+基础工具 58 个，插件工具 24 个，文件工具 12 个，合计 94 个；完整参数由实际函数 schema 生成在 AI_TOOL_REFERENCE.json，运行时提示词也从同一套 schema 生成。
 
 ## 桌面助手、文件批绘与 MCP
 
@@ -93,6 +93,18 @@
 | `draw_curve` | 绘制可编辑的平滑二次贝塞尔曲线。points 为起点和若干段：每段传控制点、终点；末段也可传两个控制点、终点（三次贝塞尔）。三点示例 [[0,0],[12,24],[30,0]]，四点示例 [[0,0],[10,20],[20,20],[30,0]]。可设置线宽、颜色或闭合填充。 |
 | `search_drawing_templates` | 查询与新版软件结构库同步的 110 类母体、112 个环变体；支持中文、英文、别名和分类。返回准确模板 ID，离线可用。 |
 | `draw_library_template` | 按查询返回的模板 ID 绘制新版环库的精确二维骨架，保持原子、键级、楔键和当前文档键长。返回可继续编辑的引用。 |
+| `lookup_cas_offline` | 100% 本地离线查询 CAS 号，依次检索本库历史、常用试剂词典、114.8 万离线 CAS 库及本地 OPSIN/RDKit，返回中英文名称、SMILES、分子式、分子量与 InChIKey。无需联网。 |
+| `translate_chemical_name` | 100% 本地离线化学命名与互译：传入 smiles 生成英文 IUPAC 名、中文化学名、分子式与分子量；传入 name_en 离线翻译为中文化学名并可选用本地 OPSIN 解析 SMILES。 |
+| `db_manage_libraries` | 管理本地试剂库与反应库：list 列出全部库、当前激活库、回收站及离线 CAS 库状态；create 新建本地库；set_active 切换激活库；restore 从 30 天回收站恢复库。 |
+| `db_search_reagents` | 检索本地试剂库库存。支持关键词（名称/CAS/瓶号/EPC）、多字段筛选（位置/状态/品牌/规格/纯度/供应商/类别）及基于 SMILES 的结构/子结构/精确匹配（100% 匹配自动置顶）。 |
+| `db_save_reagent` | 向本地试剂库新增、更新或软删除试剂记录。新增时若仅填 CAS 会自动离线补全中英文名、SMILES、分子式与 128 位 RFID EPC；传入 uuid 更新时仅修改提供的字段，其余字段自动保留。 |
+| `db_search_reactions` | 检索本地反应库。支持关键词、课题标签、参与角色（反应物/试剂/产物）、基于 SMILES 的结构/子结构匹配及产率范围筛选。 |
+| `db_save_reaction` | 向本地反应库新增、更新或软删除反应记录。支持反应 SMILES（A.B>reagent>C）或 CDXML，传入 uuid 更新时自动保留未修改字段与原有画布 CDXML。 |
+| `db_find_linked` | 试剂库与反应库双向关联查询：reagent_to_reactions 查某试剂（按 smiles/inchikey/cas）参与或生成的所有反应；reaction_to_reagents 查某反应（按 rxn_smiles）在库存中已有的匹配试剂及位置。 |
+| `db_attachments` | 解析或归档核磁（Bruker 目录 / .mnova / JCAMP-DX / .jdf 等）及其他表征附件。inspect 只读取核磁核素、频率、溶剂与脉冲序列等元数据；attach_reagent / attach_reaction 将文件关联到指定记录并自动分流归档。 |
+| `db_import_export` | 数据库批量导入、导出与 RFID 盘点：import_reagents 导入 Excel/CSV/SDF 试剂表；export_reagents / export_reactions 导出为 .xlsx；export_template 导出空白导入模板；uhf_audit 核对 RFID EPC 盘点清单。 |
+| `db_draw_reagent` | 从本地试剂库检索并直接将指定试剂的二维结构绘制到可编辑画布，可附带名称/CAS/位置标注。按 uuid、short_code、cas 或 query 定位。 |
+| `db_draw_reaction` | 从本地反应库读取指定反应并直接绘制为可编辑反应式（含反应物、箭头、产物、条件与产率）。按 uuid、id 或 query 定位。 |
 | `paint_brush` | 用命名画笔预设或自定义笔尖在当前页面绘制独立笔迹或套索渐变。坐标与 draw_path 一致。 |
 | `brush_presets` | List brush presets shared with the graphics ribbon. |
 | `save_brush_preset` | Save a named brush preset for the desktop and MCP. |
@@ -128,7 +140,7 @@
 | `clean_structure` | 按文档默认键长整理文件中的分子。 |
 | `clean_structure_3d` | 对文件内元素原子调用桌面三维构象整理，写回三维坐标和立体键。缩写须先展开。 |
 | `expand_abbreviations` | 展开文件中的结构缩写。 |
-| `structure_to_format` | 读取分子的 SMILES、Molfile、HELM 或系统名称。 |
+| `structure_to_format` | 读取分子的 SMILES、Molfile、HELM、英文系统名称（name）或离线中文系统名称（name_zh）。 |
 | `inspect_stereochemistry` | 读取结构中的立体化学标注与位置。 |
 | `predict_properties` | 预测单分子物性。pressure 单位 kPa。 |
 | `predict_nmr` | 使用桌面本地预测服务计算单分子核磁共振谱。 |

@@ -10,7 +10,7 @@ functions=[t['function'] for t in ai.drawing_tool_catalog(True)]
 plugin_count=len(functions)-base_count
 sys.path.insert(0,str(root.parent/'skills/moleculestudio-draw/scripts'))
 from draw import document_catalog
-revision='2026-12-04'
+revision='2026-12-24'
 version_match=re.search(r'^PRODUCTVERSION\s+([\d,]+)',(root/'app.rc').read_text(encoding='utf-8'),re.M)
 app_version=version_match.group(1).replace(',','.')
 names={f['name'] for f in functions}

@@ -143,8 +143,16 @@ def spectrum(mol, solvent, mhz, flags, predictor):
         fields=line.split('\t')
         for raw in fields[3].split(','):
             parent_shifts[parent_index[int(raw)]].append((float(fields[1]),row))
-    work=Chem.AddHs(tagged)
-    _embed_conformer(work, seed=737)
+    work = None
+    try:
+        import chemistry_open as _co
+        if hasattr(_co, 'get_cached_nmr_conformer'):
+            work = _co.get_cached_nmr_conformer(tagged, error_message='无法建立用于估算 J 的三维构象')
+    except Exception:
+        work = None
+    if work is None:
+        work = Chem.AddHs(tagged)
+        _embed_conformer(work, seed=737)
     conf=work.GetConformer()
     hs=[a for a in work.GetAtoms() if a.GetAtomicNum()==1 and a.GetIsotope() in (0,1) and a.GetDegree()==1]
     if not hs: raise ValueError('结构中没有可观察的氢')

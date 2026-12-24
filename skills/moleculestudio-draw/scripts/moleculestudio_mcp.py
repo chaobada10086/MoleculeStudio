@@ -38,7 +38,11 @@ STATE = (Path(worker_args['--state-dir']) if '--state-dir' in worker_args else
 STATE.mkdir(parents=True,exist_ok=True)
 DB = STATE/'jobs.sqlite3'
 DIRECT = {'lookup_compound','draw_scheme','draw_reaction','draw_smiles','render_preview',
-          'export_document','inspect_document','set_page_layout','move_objects','add_text','list_native_tools'}
+          'export_document','inspect_document','set_page_layout','move_objects','add_text','list_native_tools',
+          'db_draw_reagent','db_draw_reaction'}
+DB_STANDALONE = {'lookup_cas_offline','translate_chemical_name','db_manage_libraries','db_search_reagents',
+                 'db_save_reagent','db_import_export','db_search_reactions','db_save_reaction',
+                 'db_find_linked','db_attachments'}
 LATEST = None
 COMPOUNDS = {}
 
@@ -135,6 +139,7 @@ def engine_key():
     # A server started after an app update must not reuse modules loaded before the update.
     app=Path(CLI).resolve().parents[3]
     modules = (HERE, Path(CLI), app/'manifest.json', app/'ai_assistant.py', app/'ai_scene.py',
+               app/'ai_database.py', app/'database_service.py', app/'iupac_zh.py',
                app/'ai_ocsr_bridge.py', app/'ai_plugins'/'draw_plugin.py')
     stamps = ','.join(str(p.stat().st_mtime_ns) if p.exists() else '-' for p in modules)
     data_dir = os.environ.get('MOLECULE_STUDIO_DATA_DIR')
@@ -274,7 +279,14 @@ async def serve():
              {'source':string,'detail':{'enum':['summary','full'],'type':'string'}},['source']),
         tool('job_status','Read the result of a long draw, including across MCP restarts.',
              {'job_id':string,'wait_seconds':{'type':'integer','minimum':0,'maximum':10}},['job_id'])]
+    for name in sorted(DB_STANDALONE):
+        if name in schemas:
+            f=schemas[name]
+            params=f['parameters']
+            entries.append(tool(name,f['description'],dict(params.get('properties',{})),params.get('required',())))
     for name in sorted(DIRECT):
+        if name not in schemas:
+            continue
         f=schemas[name]
         params=f['parameters']
         props=dict(params.get('properties',{}))
@@ -290,6 +302,12 @@ async def serve():
         args=dict(arguments or {})
         if name in ('paint_brush','brush_presets','save_brush_preset'):
             value=await asyncio.to_thread(brush_tools.call,name,args,Path(CLI).resolve().parents[3])
+        elif name in DB_STANDALONE:
+            script=Path(CLI).resolve().parents[3]/'ai_database.py'
+            run=await asyncio.to_thread(subprocess.run,[PYTHON,'-X','utf8',str(script),'--mcp',name],
+                input=json.dumps(args,ensure_ascii=False).encode('utf-8'),capture_output=True,timeout=90)
+            if run.returncode:raise ValueError(run.stderr.decode('utf8','replace').strip()[-1200:] or f'{name} failed')
+            value=json.loads(run.stdout.decode('utf-8'))
         elif name=='trace_image':
             script=Path(CLI).resolve().parents[3]/'trace_image.py'
             run=await asyncio.to_thread(subprocess.run,[PYTHON,'-X','utf8',str(script),'--mcp'],

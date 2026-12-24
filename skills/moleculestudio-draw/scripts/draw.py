@@ -108,7 +108,8 @@ def render(app, data):
 
 
 FORMATS = {'smiles':'chemical/x-daylight-smiles','mol2000':'chemical/x-mdl-molfile',
-           'mol3000':'chemical/x-mdl-molfile-v3000','helm':'chemical/x-helm','name':'chemical/x-name'}
+           'mol3000':'chemical/x-mdl-molfile-v3000','helm':'chemical/x-helm',
+           'name':'chemical/x-name','name_zh':'chemical/x-name-zh'}
 
 
 def document_catalog(ai):
@@ -125,7 +126,7 @@ def document_catalog(ai):
         ai.tool('clean_structure','按文档默认键长整理文件中的分子。',{}),
         ai.tool('clean_structure_3d','对文件内元素原子调用桌面三维构象整理，写回三维坐标和立体键。缩写须先展开。',{}),
         ai.tool('expand_abbreviations','展开文件中的结构缩写。',{}),
-        ai.tool('structure_to_format','读取分子的 SMILES、Molfile、HELM 或系统名称。',
+        ai.tool('structure_to_format','读取分子的 SMILES、Molfile、HELM、英文系统名称（name）或离线中文系统名称（name_zh）。',
                 {'format':enum(FORMATS)},['format']),
         ai.tool('inspect_stereochemistry','读取结构中的立体化学标注与位置。',{}),
         ai.tool('predict_properties','预测单分子物性。pressure 单位 kPa。',

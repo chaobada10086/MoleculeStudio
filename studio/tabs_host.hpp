@@ -10,6 +10,7 @@
 // shell double-buffer it together with the rest of the header.
 #include <functional>
 #include <map>
+#include "tab_title.hpp"
 struct TabHost {
     // One lease per unnamed tab, shared across processes in this Windows session.
     struct UntitledNumber {
@@ -87,29 +88,28 @@ struct TabHost {
         }
         return total;
     }
+    tab_title::TabTitleInput titleInput(const App* app)const{
+        tab_title::TabTitleInput in;
+        if(!app)return in;
+        in.fileName=W(app->fileName);
+        in.sourcePath=W(app->s.sourcePath);
+        in.numberSuffix=numberSuffix(const_cast<App*>(app));
+        in.dirty=app->s.dirty;
+        in.isNmrPage=app->isNmrPage();
+        return in;
+    }
     std::wstring tabTitle(int index)const{
         if(index<0||index>=int(tabs.size()))return L"";
-        std::wstring text=W(tabs[index]->fileName);
-        if(text.empty())text=L"\u672a\u547d\u540d\u7ed3\u6784";
-        if(text==L"未命名结构"&&tabs[index]->s.sourcePath.empty())text=studio_i18n::tr(text)+numberSuffix(tabs[index]);
-        return text;
+        return tab_title::resolveTabTitle(titleInput(tabs[index]),studio_i18n::tr);
     }
     // Tab labels drop the document extension; the tooltip keeps the full name.
     std::wstring displayName(int index)const{
-        std::wstring text=tabTitle(index);
-        size_t dot=text.find_last_of(L'.');
-        if(dot!=std::wstring::npos&&dot>0&&text.size()-dot<=6)text=text.substr(0,dot);
-        return text;
+        if(index<0||index>=int(tabs.size()))return L"";
+        return tab_title::resolveTabDisplayName(titleInput(tabs[index]),studio_i18n::tr);
     }
     std::wstring tooltipText(int index)const{
         if(index<0||index>=int(tabs.size()))return L"";
-        std::wstring text=tabTitle(index);
-        if(tabs[index]->isNmrPage())return text+studio_i18n::tr(L"\n基于打开时的结构快照；可以切回结构标签页继续编辑");
-        if(tabs[index]->s.dirty)text+=studio_i18n::tr(L"  \u2022  \u672a\u4fdd\u5b58");
-        const std::string& path=tabs[index]->s.sourcePath;
-        if(!path.empty())text+=L"\n"+W(path);
-        else text+=studio_i18n::tr(L"\n\u5c1a\u672a\u4fdd\u5b58\u5230\u6587\u4ef6");
-        return text;
+        return tab_title::resolveTabTooltip(titleInput(tabs[index]),studio_i18n::tr);
     }
     float tabWidth(int index)const{
         float text=labelWidth(U(displayName(index)),13.f);
@@ -478,10 +478,7 @@ struct TabHost {
     void titleChanged(App* app){
         if(active>=0&&active<int(tabs.size())&&tabs[active]==app)
         {
-            const auto& name=app->fileName;
-            const bool untitled=name.empty()||name=="未命名结构"||
-                (app->s.sourcePath.empty()&&name.find("未保存的草稿(")==0);
-            const std::wstring caption=untitled?studio_i18n::tr(L"未保存文件")+numberSuffix(app):W(name);
+            const std::wstring caption=tab_title::resolveWindowCaption(titleInput(app),studio_i18n::tr);
             SetWindowTextW(hwnd,caption.c_str());
         }
     }

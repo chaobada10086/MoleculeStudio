@@ -338,6 +338,21 @@ def run_tests():
         finally:
             ds.opsin_names_to_smiles = orig_opsin
 
+        # 8b. Read-only search_reagents edge cases (R13): default params, empty result, missing/invalid lib_id
+        default_res = ds.handle_request({'op': 'search_reagents', 'lib_id': reag_id}, cfg)
+        assert default_res['ok'] is True and isinstance(default_res['items'], list) and default_res['matched_count'] >= 5, default_res
+        empty_res = ds.handle_request({'op': 'search_reagents', 'lib_id': reag_id, 'text': '__NON_EXISTENT_REAGENT_9999__'}, cfg)
+        assert empty_res['ok'] is True and empty_res['items'] == [] and empty_res['matched_count'] == 0, empty_res
+        for bad_req in (
+            {'op': 'search_reagents', 'lib_id': 'no-such-lib'},
+            {'op': 'search_reagents', 'lib_id': ''},
+        ):
+            try:
+                ds.handle_request(bad_req, cfg)
+                raise AssertionError(f'Expected ValueError for {bad_req}')
+            except ValueError as exc:
+                assert '未找到数据库' in str(exc), str(exc)
+
         test_bottle_dedupe(tmp_dir)
 
     print('ALL DATABASE SERVICE TESTS PASSED!')

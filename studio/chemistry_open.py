@@ -975,30 +975,75 @@ def embed_3d_conformer(mol, seed, num_threads=2, opt_iters=200, timeout_per_stag
     raise ValueError(error_message)
 
 
+_NMR_CONFORMER_CACHE = collections.OrderedDict()
+_NMR_SHIFT_CACHE = collections.OrderedDict()
+_TORCH_THREADS_CONFIGURED = False
+
+
+def _nmr_mol_key(mol):
+    """Order-sensitive fingerprint so cached 3D coords and atom indices always match."""
+    atoms = tuple((a.GetAtomicNum(), a.GetFormalCharge(), int(a.GetChiralTag()), a.GetTotalNumHs(), a.GetIsotope()) for a in mol.GetAtoms())
+    bonds = tuple((b.GetBeginAtomIdx(), b.GetEndAtomIdx(), int(b.GetBondType()), int(b.GetStereo())) for b in mol.GetBonds())
+    return (Chem.MolToSmiles(mol, isomericSmiles=True), atoms, bonds)
+
+
+def _nmr_cpu_threads():
+    import os
+    return min(4, max(2, (os.cpu_count() or 2) // 2))
+
+
+def get_cached_nmr_conformer(mol, *, seed=20261020, opt_iters=200, error_message='无法为该分子生成有效的三维构象'):
+    """Return a fresh explicit-H copy with cached 3D coordinates (identical across 1H/13C/19F/spin/2D)."""
+    key = (_nmr_mol_key(mol), seed, opt_iters)
+    cached = _NMR_CONFORMER_CACHE.get(key)
+    if cached is not None:
+        _NMR_CONFORMER_CACHE.move_to_end(key)
+        return Chem.Mol(cached)
+    explicit = Chem.AddHs(Chem.Mol(mol))
+    embed_3d_conformer(explicit, seed=seed, num_threads=_nmr_cpu_threads(), opt_iters=opt_iters, error_message=error_message)
+    _NMR_CONFORMER_CACHE[key] = Chem.Mol(explicit)
+    if len(_NMR_CONFORMER_CACHE) > 32:
+        _NMR_CONFORMER_CACHE.popitem(last=False)
+    return explicit
+
+
 def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
+    global _TORCH_THREADS_CONFIGURED
     if solvent in (None, "", "unknown"):
         solvent = "cdcl3"
     # Isolated, CPU-only Python runtime. Bundled checkpoints are verified by CSP5;
     # refuse missing checkpoints instead of letting the package fetch at runtime.
     import os
+    import warnings
     target_number={'1H':1,'13C':6,'19F':9}[nucleus]
     target_count=sum(a.GetTotalNumHs() for a in mol.GetAtoms()) if nucleus=='1H' else sum(a.GetAtomicNum()==target_number for a in mol.GetAtoms())
     if not target_count: raise ValueError({'1H':'当前结构不含可预测的氢原子','13C':'当前结构不含碳原子','19F':'当前结构不含氟原子，无需预测氟谱'}[nucleus])
-    os.environ.setdefault('OMP_NUM_THREADS', '2')
-    os.environ.setdefault('MKL_NUM_THREADS', '2')
+    n_threads = _nmr_cpu_threads()
+    os.environ.setdefault('OMP_NUM_THREADS', str(n_threads))
+    os.environ.setdefault('MKL_NUM_THREADS', str(n_threads))
     # Prefer the interpreter's ABI-matched native packages; this directory
     # supplies CSP5 and its checkpoints when not installed in the runtime.
-    sys.path.append(str(RUNTIME / 'nmr-ml-site'))
+    nmr_site = str(RUNTIME / 'nmr-ml-site')
+    if nmr_site not in sys.path:
+        sys.path.append(nmr_site)
+    warnings.filterwarnings('ignore', category=FutureWarning, module=r'csp5\..*')
     try:
         import torch
         from csp5 import predict_mols
         from csp5.model_registry import get_model_spec
     except ModuleNotFoundError as exc:
         raise ValueError('核磁运行时缺少组件：' + str(exc.name) + '，请修复核磁运行时') from exc
-    torch.set_num_threads(2)
-    from rdkit.Chem import AllChem
+    if not _TORCH_THREADS_CONFIGURED:
+        torch.set_num_threads(n_threads)
+        _TORCH_THREADS_CONFIGURED = True
     atom_number = {'1H':1, '13C':6, '19F':9}[nucleus]
-    explicit = Chem.AddHs(Chem.Mol(mol))
+    if mol.GetNumAtoms()>120: raise ValueError('CSP5 本地预测支持最多 120 个重原子，请缩小选区')
+    model = 'CSP5q-'+nucleus
+    spec = get_model_spec(nucleus, model_name=model)
+    if solvent is not None and solvent not in spec.solvent_vocab:
+        raise ValueError('当前模型不支持所选溶剂：'+str(solvent))
+    if not spec.weights_path.exists(): raise ValueError('缺少本地模型：'+model+'，请修复核磁运行时')
+    explicit = get_cached_nmr_conformer(mol, seed=20261020, opt_iters=200, error_message='无法为该分子生成有效的三维构象')
     target_count = sum(a.GetAtomicNum()==atom_number for a in explicit.GetAtoms())
     if not target_count: raise ValueError({'1H':'当前结构不含可预测的氢原子', '13C':'当前结构不含碳原子', '19F':'当前结构不含氟原子，无需预测氟谱'}[nucleus])
     # Preserve isotope identities for observability, and feed the shift model
@@ -1006,19 +1051,25 @@ def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
     isotope_mass={'1H':1,'13C':13,'19F':19}[nucleus]
     silent={a.GetIdx() for a in explicit.GetAtoms() if a.GetAtomicNum()==atom_number and a.GetIsotope() not in (0,isotope_mass)}
     for atom in explicit.GetAtoms(): atom.SetIsotope(0)
-    if mol.GetNumAtoms()>120: raise ValueError('CSP5 本地预测支持最多 120 个重原子，请缩小选区')
-    model = 'CSP5q-'+nucleus
-    spec = get_model_spec(nucleus, model_name=model)
-    if solvent is not None and solvent not in spec.solvent_vocab:
-        raise ValueError('当前模型不支持所选溶剂：'+str(solvent))
-    if not spec.weights_path.exists(): raise ValueError('缺少本地模型：'+model+'，请修复核磁运行时')
-    embed_3d_conformer(explicit, seed=20261020, num_threads=2, opt_iters=200, error_message='无法为该分子生成有效的三维构象')
-    result = predict_mols([explicit], nucleus=nucleus, model_name=model, device='cpu', solvent=solvent)
-    if solvent is not None and result.solvent_key != solvent:
-        raise ValueError('预测模型未使用所选溶剂，已拒绝返回不匹配的结果')
-    if result.predictions.empty or result.failures: raise ValueError('CSP5 无法预测该结构：'+'; '.join(map(str,result.failures)))
-    rows = result.predictions.to_dict('records')
-    if len(rows)!=target_count: raise ValueError('模型输出原子数不完整，已拒绝错标')
+    shift_key = (_nmr_mol_key(mol), nucleus, solvent)
+    cached_pred = _NMR_SHIFT_CACHE.get(shift_key)
+    if cached_pred is not None:
+        _NMR_SHIFT_CACHE.move_to_end(shift_key)
+        raw_rows, res_solvent_key, res_warnings = cached_pred
+        rows = [dict(r) for r in raw_rows]
+    else:
+        result = predict_mols([explicit], nucleus=nucleus, model_name=model, device='cpu', solvent=solvent)
+        if solvent is not None and result.solvent_key != solvent:
+            raise ValueError('预测模型未使用所选溶剂，已拒绝返回不匹配的结果')
+        if result.predictions.empty or result.failures: raise ValueError('CSP5 无法预测该结构：'+'; '.join(map(str,result.failures)))
+        raw_rows = result.predictions.to_dict('records')
+        if len(raw_rows)!=target_count: raise ValueError('模型输出原子数不完整，已拒绝错标')
+        res_solvent_key = result.solvent_key
+        res_warnings = list(result.warnings)
+        _NMR_SHIFT_CACHE[shift_key] = (raw_rows, res_solvent_key, res_warnings)
+        if len(_NMR_SHIFT_CACHE) > 64:
+            _NMR_SHIFT_CACHE.popitem(last=False)
+        rows = [dict(r) for r in raw_rows]
     rows=[row for row in rows if int(row['atom_index']) not in silent]
     target_count-=len(silent)
     if not rows: raise ValueError('所选结构没有该核种的可观察原子')
@@ -1047,14 +1098,14 @@ def predict_ml_nmr(mol, nucleus, solvent=None, salt=None):
     sample = salt if salt is not None else mol
     records=['NMR'+nucleus+'\t1', 'formula\t'+rdMolDescriptors.CalcMolFormula(sample), f'coverage\t{len(rows)}\t{target_count}', 'engine\t'+model+' 0.3.1 / CPU',
              'mapping\t'+str(int(all(a.HasProp('_STUDIO_CDX_ID') for a in mol.GetAtoms()))),
-             'solvent\t'+(result.solvent_key or 'unknown'),
+             'solvent\t'+(res_solvent_key or 'unknown'),
              'warning\t单个三维构象；'+('溶剂未指定' if solvent is None else '溶剂条件：'+solvent)+'；'+('一阶裂分示意：相邻氢统一假定 J=7 Hz，未预测真实耦合；不含偕偶合、长程耦合和强耦合。' if nucleus=='1H' else '仅显示化学位移，不模拟 J 耦合。'),
              'warning\tσ 来源于模型分位区间，不代表实验准确率；罕见或训练集之外的环境仍可能失准。']
     if salt is not None:
         records.append('warning\t分子式包含反离子；位移、积分和覆盖数对应有机离子。')
     if solvent in ('d2o','cd3od'):
         records.append('warning\t未模拟 H/D 交换：OH/NH 等可交换氢的预测峰可能在该溶剂的实验谱中消失。')
-    records.extend('warning\t'+str(w).replace('\t',' ').replace('\n',' ') for w in result.warnings)
+    records.extend('warning\t'+str(w).replace('\t',' ').replace('\n',' ') for w in res_warnings)
     peaks=[]
     for entries in groups.values():
         ppm=sum(float(r['shift_ppm']) for r in entries)/len(entries)
@@ -1363,8 +1414,7 @@ def correlation_map(mol, experiment, solvent, *, structured=False, salt=None):
     distances = Chem.GetDistanceMatrix(mol)
     contacts = set()
     if experiment == 'NOESY':
-        explicit = Chem.AddHs(mol)
-        embed_3d_conformer(explicit, seed=42, num_threads=2, opt_iters=200, error_message='无法生成 NOESY 示意图所需构象')
+        explicit = get_cached_nmr_conformer(mol, seed=20261020, opt_iters=200, error_message='无法生成 NOESY 示意图所需构象')
         coordinates = Chem.Get3DDistanceMatrix(explicit)
         hydrogen = [(a.GetIdx(), a.GetNeighbors()[0].GetIdx()) for a in explicit.GetAtoms() if a.GetAtomicNum()==1]
         contacts = {(a,b) for i,a in hydrogen for j,b in hydrogen if a!=b and coordinates[i,j]<3.5}

@@ -47,3 +47,10 @@ description: 使用 MoleculeStudio 本地化学引擎生成可编辑的分子结
 在「图形 → 画笔」选择页面画笔后，直接在文档上拖动。每次按下到松开创建一个路径对象。按 Esc 或右键切回选择工具，拖动单笔，也可撤销、重做或删除。「画笔参数」提供笔尖、颜色和预设。套索渐变可在当前页面圈出填充区域。
 
 MCP 的 paint_brush 输出 CDXML 时，每笔保存为独立的原生 curve，背景色可生成一个额外的底色对象。颜色使用 #RRGGBB，坐标以画布左上角为原点。PNG 使用像素笔尖叠印，CDXML 使用可编辑的填充轮廓，两者在纸纹与柔边的表现上有差异。使用 brush_presets 读取预设，save_brush_preset 保存命名预设。旧版 .msbrush 可作为 source 转成独立矢量笔画。
+
+## 本地数据库与离线中英文命名
+
+内置 AI 与 MCP 现已共享本地数据库与离线命名工具：
+- **离线命名与 CAS 查询**：`lookup_cas_offline`（本地库 + 常用词典 + 114.8 万离线 CAS 库 + OPSIN/RDKit）、`translate_chemical_name`（SMILES ↔ 英文 IUPAC ↔ 本地中文名），以及 `structure_to_format(format="name_zh")` 离线中文系统命名。
+- **试剂库与反应库管理**：`db_manage_libraries`、`db_search_reagents`、`db_save_reagent`、`db_search_reactions`、`db_save_reaction`、`db_find_linked`（试剂↔反应双向关联）、`db_attachments`（Bruker/mnova/JCAMP 核磁解析与归档）、`db_import_export`（Excel/CSV/SDF 导入导出与 UHF 盘点）。
+- **数据库画布联动**：`db_draw_reagent`、`db_draw_reaction` 可直接将本地试剂库或反应库中的记录绘制为可编辑 CDXML 结构或反应式。

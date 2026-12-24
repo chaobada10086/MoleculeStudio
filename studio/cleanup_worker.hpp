@@ -60,8 +60,26 @@ public:
     }
     // false means the configured runtime lacks worker support or exited.
     bool attempt(HWND owner,const std::string& input,std::string* output,bool& success,const std::atomic<bool>* cancellation,
-                 DWORD limit,std::function<void()> largeNotice){
-        if(busy.exchange(true))return false;
+                 DWORD limit,std::function<void()> largeNotice,bool waitIfBusy=false){
+        ULONGLONG waitStart=GetTickCount64();
+        while(busy.exchange(true)){
+            if(!waitIfBusy)return false;
+            bool cancel=(owner&&(GetAsyncKeyState(VK_ESCAPE)&1))||(cancellation&&cancellation->load());
+            if(cancel||GetTickCount64()-waitStart>=limit){
+                *output=cancel?"已取消化学服务":"开源化学计算超时";
+                success=false;
+                return true;
+            }
+            if(owner){
+                MSG msg;
+                while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                    if(msg.message==WM_QUIT){PostQuitMessage(int(msg.wParam));*output="已取消化学服务";success=false;return true;}
+                    if(msg.message==WM_KEYDOWN&&msg.wParam==VK_ESCAPE){*output="已取消化学服务";success=false;return true;}
+                    TranslateMessage(&msg);DispatchMessageW(&msg);
+                }
+            }
+            Sleep(5);
+        }
         Release release{busy};
         if(!start())return false;
         bool handled=false;
@@ -133,7 +151,7 @@ inline bool run(HWND owner,const std::string& input,const std::string& inMime,co
     auto worker=serviceLane(nmr?2:auxiliary?1:0);
     bool success=false;
     if(worker->attempt(owner,action+"\n"+inMime+"\n"+outMime+"\n"+input,output,success,cancel,
-                       nmr?300000:action=="conformer3d"?30000:35000,notice))return success;
+                       nmr?300000:action=="conformer3d"?30000:35000,notice,nmr))return success;
     return runOnce(owner,input,inMime,outMime,action,output,cancel,notice);
 }
 inline bool runDrawing(HWND owner,const std::string& input,const std::string& inMime,const std::string& outMime,const std::string& action,std::string* output){

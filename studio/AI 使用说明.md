@@ -1,8 +1,8 @@
 # AI 绘图与 MCP 使用说明
 
-适用 MoleculeStudio 1.1.16.0 / 绘图增强插件 1.9.0（2026-12-24）。
+适用 MoleculeStudio 1.1.17.0 / 绘图增强插件 1.9.0（2026-12-24）。
 
-MoleculeStudio 目前提供 **外部 AI 通过 MCP 接入** 和 **软件内置 AI 助手** 两种绘图方式，共用本机化学引擎与结构库（当前共 82 个工具：基础 46 个、插件 24 个、文件 12 个）。
+MoleculeStudio 目前提供 **外部 AI 通过 MCP 接入** 和 **软件内置 AI 助手** 两种绘图方式，共用本机化学引擎、结构库与本地数据库（当前共 94 个工具：基础 58 个、插件 24 个、文件 12 个）。
 
 ## 方式一：外部 AI 通过 MCP 接入（推荐）
 
@@ -13,6 +13,7 @@ MoleculeStudio 目前提供 **外部 AI 通过 MCP 接入** 和 **软件内置 A
    - **查库与单步绘图**：调用 `lookup_compound`、`draw_smiles`、`draw_reaction`、`draw_scheme`、`add_text`、`move_objects`、`set_page_layout` 等直连入口。
    - **批量编排**：通过 `catalog(scope="batch")` 查询全部批绘函数，将一组 `{tool, args}` 交给 `draw` 顺序执行，输出可编辑 CDXML（文件路径使用绝对路径，坐标原点在页面左上角，单位 pt）。
    - **画笔与矢量描图**：使用 `paint_brush` / `brush_presets` / `save_brush_preset` 绘制可编辑矢量笔迹，或用 `trace_image` 将位图描成矢量 CDXML 作为后续绘图的 `source`。
+   - **本地数据库与离线命名**：直接调用 `lookup_cas_offline`、`translate_chemical_name`、`db_manage_libraries`、`db_search_reagents`、`db_save_reagent`、`db_search_reactions`、`db_save_reaction`、`db_find_linked`、`db_attachments`、`db_import_export`，以及支持直接上画布的 `db_draw_reagent`、`db_draw_reaction`。
    - **任务回读与导出**：长任务返回 `running` 时用 `job_status` 轮询；完成后可用 `inspect_file` 核对对象数与页面边界，用 `render_preview` 检查排版，或用 `export_document` 导出整页 PNG / SVG / PDF。
 3. 生成的 CDXML 可直接在 MoleculeStudio 中通过「文件 → 打开」继续编辑。如需从命令行操作已打开的桌面画布，也可配合 `skills/moleculestudio-draw` 使用 `draw.py --windows` 与 `--window <编号> --inspect / --revision` 提交可撤销编辑。
 
@@ -33,7 +34,7 @@ MoleculeStudio 目前提供 **外部 AI 通过 MCP 接入** 和 **软件内置 A
 ## 工具能力与查询
 
 - 原生环库包含 110 类母体、112 个变体，另内置试剂库与生物组件库；模板 ID 请从实际结构库查询，不要硬记旧编号。
-- 当前已支持原子/键级/楔键原位编辑、取代基接入与替换、原生表格逐格写入、结构透视、页面画笔与套索渐变等操作。
+- 当前已支持原子/键级/楔键原位编辑、取代基接入与替换、原生表格逐格写入、结构透视、页面画笔与套索渐变、100% 本地离线 CAS/中英文化学命名、本地试剂库/反应库检索管理与画布联动、试剂↔反应双向关联及核磁附件解析等操作。
 - 详细支持范围和完整函数清单见 `AI_TOOL_API.md`，机器可读 schema 见 `AI_TOOL_REFERENCE.json`，或直接通过 MCP 的 `catalog` / CLI 的 `draw.py --catalog` 查询。
 
 ## 机理绘图

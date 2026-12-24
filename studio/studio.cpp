@@ -80,6 +80,9 @@
 #include "engine/reactive_centers.hpp"
 using namespace Gdiplus;
 #include "ui_theme.hpp"
+#include "canvas_scroll.hpp"
+#include "view_commands.hpp"
+#include "canvas_wheel.hpp"
 #include "page_dialog.hpp"
 #include "canvas_context.hpp"
 #include "tlc_dialog.hpp"
@@ -3206,7 +3209,8 @@ void App::execute(const Button& b){
         if(IsWindowVisible(tableEditor.hwnd))tableEditor.refresh();
         if(result.ok()&&atom!=kInvalidObjectId){rapidSprout.clear();captureBondTip(atom);}
         else if(result.ok()&&spot.kind==interaction::HotspotKind::Bond)restoreBondCapture(spot.object.id);
-    }else if(op=="all")s.selected=s.all();else if(op=="fit")s.fit();
+    }else if(op=="all")s.selected=s.all();
+    else if(studio_view::tryExecuteViewCommand(s,op,b.arg,status)){}
     else if(op=="open"){
         if(host){auto p=file(false);if(!p.empty())host->newTab(p);}
         else if(leave()){
@@ -3228,9 +3232,6 @@ void App::execute(const Button& b){
     else if(op=="export")save(true,true);
     else if(op=="demo"){if(leave())demo();}
     else if(op=="close"){if(host){host->closeTab(this);return;}if(leave()){s.cancel();s.doc=Document();drawingSettings.apply(s.doc);s.graphicsWidth=0;s.history.clear();s.selected.clear();s.sourcePath.clear();s.input.bindDocument(s.doc.id());s.refresh();s.dirty=false;textEditor.nextFamily=U(drawingSettings.captionFontName);textEditor.nextSize=drawingSettings.captionFontSize;textEditor.nextFlags=0;fileName="未命名结构";}}
-    else if(op=="actual"||op=="zoom"){auto v=s.view();v.scale=op=="actual"?1:std::max(.02,std::min(80.,v.scale*(b.arg>0?1.25:.8)));s.setView(v);}
-    else if(op=="fixedLength"){s.dragFixedLength=!s.dragFixedLength;status=s.dragFixedLength?"锁定键长：开":"锁定键长：关";}
-    else if(op=="fixedAngles"){s.fixedAngle=!s.fixedAngle;status=s.fixedAngle?"固定角度：开":"固定角度：关";}
     else if(op=="delete"){if(!deleteSelectedElectronMarker()){auto result=s.submit(deleteCanvasObjects(s.selected),"删除");error(result);if(result.ok())s.selected.clear();}}
     else if(op=="repeat"){error(s.history.repeat(s.doc));s.dirty=true;s.refresh();}
     else if(op=="nudge"){UINT key=UINT(b.arg&255);double step=(b.arg&256)?10:1;error(s.move(s.selected,Vec2(key==VK_LEFT?-step:key==VK_RIGHT?step:0,key==VK_UP?-step:key==VK_DOWN?step:0)));}
@@ -4003,39 +4004,9 @@ LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         return 0;
     }
     case WM_MOUSELEAVE:if(!a->down&&s.input.hotspot().valid()&&!s.input.holdingHotspot())a->holdCapture(s.input.hotspot(),true);if(a->virtualBondTool&&!a->down){s.ghost.clear();}if(a->rotationHot){a->rotationHot=false;InvalidateRect(h,0,FALSE);}a->hideNameLinkTip();a->nameLinkTipText.clear();a->pointerOverCanvas=false;if(!a->draggingRingOrChain())a->insertionPreviewPending=false;if(!a->down)if(auto tool=dynamic_cast<arrows::ArrowTool*>(s.entries[s.activeIndex].tool.get()))if(tool->presetId()==49||tool->presetId()==57){s.ghost.clear();s.ghost.mutableHidden().clear();}a->invalidate(false);return 0;
-    case WM_MOUSEHWHEEL:case WM_MOUSEWHEEL:{{POINT bandPoint={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};POINT shellPoint=bandPoint;ScreenToClient(a->h,&shellPoint);float bh=a->tabBandH();float sy=shellPoint.y/a->scale;if(bh>0&&sy>=0.f&&sy<bh){int delta=GET_WHEEL_DELTA_WPARAM(wp);a->host->scrollBy(delta>0?-60.f:60.f);a->layoutTabBand();RECT br={0,0,a->width,int(std::ceil(bh*a->scale))};InvalidateRect(a->h,&br,FALSE);return 0;}if(a->ribbonTabsOverflow&&sy>=App::kTabRowY&&sy<App::kTabRowY+App::kTabRowH){int delta=GET_WHEEL_DELTA_WPARAM(wp);a->scrollRibbonTabsBy(delta>0?-60.f:60.f);a->layout();RECT br={0,int(App::kTabRowY*a->scale),a->width,int(std::ceil((App::kTabRowY+App::kTabRowH)*a->scale))};InvalidateRect(a->h,&br,FALSE);return 0;}}a->cancelTextWrap();a->cancelSelectionTransform();a->cancelTableDrag();if(a->textEditor.active)a->finishText(true);POINT p={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};ScreenToClient(h,&p);Vec2 pos(p.x,p.y);auto v=s.view();auto anchor=v.toDocument(pos);
-        const auto& controls=studio_ui::currentSkin().canvas.values;
-        const int action=m==WM_MOUSEHWHEEL?2:controls[(GetKeyState(VK_MENU)&0x8000)?4:(wp&MK_CONTROL)?2:(wp&MK_SHIFT)?3:1];
-        const double ticks=double(GET_WHEEL_DELTA_WPARAM(wp))/WHEEL_DELTA;
-        if(action==3)return 0;
-        if(action){
-            const double distance=52*a->scale*v.docPerDevice()*ticks;
-            if(action==1)v.center.y-=distance;else v.center.x+=m==WM_MOUSEHWHEEL?distance:-distance;
-            s.setView(v);a->updateScrollbars();InvalidateRect(h,nullptr,FALSE);return 0;
-        }
-        const double nextScale=std::max(.02,std::min(80.,v.scale*std::pow(1.15,controls[6]?-ticks:ticks)));
-        ++a->zoomEvents;
-        if(nextScale==v.scale)return 0;
-        v.scale=nextScale;v.center=v.center+anchor-v.toDocument(pos);s.setView(v);
-#ifdef MOLECULE_STUDIO_DX11
-        // A wheel gesture is interactive: the renderer may stretch the existing
-        // device batch instead of re-tessellating every glyph per notch.  The exact
-        // rebuild runs once, 180 ms after the last notch.
-        if(a->dx11Renderer)a->dx11Renderer->setInteractive(true);
-#endif
-        SetTimer(h,7,180,0);
-        if(!std::getenv("MOLECULE_STUDIO_ZOOM_LEGACY")){
-            // Commit each anchored zoom immediately, but paint bursts at most once
-            // per display frame so wheel input can keep up with detailed drawings.
-            if(!a->viewportZoomPending){
-                a->viewportZoomPending=true;
-                const double delay=16.0-(App::now()-a->lastMovePaintMs);
-                if(delay<=1.0||!SetTimer(h,20,UINT(std::ceil(delay)),nullptr))InvalidateRect(h,0,FALSE);
-            }
-            return 0;
-        }
-        ++a->zoomChromeSyncs;
-        }break;
+    case WM_MOUSEHWHEEL:case WM_MOUSEWHEEL:
+        if(studio_wheel::handleCanvasWheel(*a,h,m,wp,lp))return 0;
+        break;
     case WM_TIMER:if(wp==App::captureTimer){a->expireCapture();return 0;}if(wp==19){a->commitTlcClick();return 0;}
         if(wp==20){KillTimer(h,20);if(a->viewportZoomPending)InvalidateRect(h,0,FALSE);return 0;}
         if(wp==7){KillTimer(h,7);KillTimer(h,20);
@@ -5457,6 +5428,7 @@ static int runTabbedStudio(HINSTANCE inst,const std::vector<std::string>& initia
     return code;
 }
 #include "symbol_test.hpp"
+#include "formula_check.hpp"
 int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler()=studio_ui::styleNativeButton;studio_i18n::dialogStyler()=studio_ui::styleDialog;apppaths::applyToChildEnvironment();int serviceArgc=0;LPWSTR* serviceArgv=CommandLineToArgvW(GetCommandLineW(),&serviceArgc);if(serviceArgc==3&&std::wstring(serviceArgv[1])==L"--symbol-test-dump")return writeSymbolTestDump(serviceArgv[2]);if(serviceArgc>1&&std::wstring(serviceArgv[1])==L"--chem-service"){int code=chemservice::worker(serviceArgc,serviceArgv);LocalFree(serviceArgv);return code;}LocalFree(serviceArgv);ULONG_PTR token;GdiplusStartupInput gi;GdiplusStartup(&token,&gi,0);int result=0;try{
     // Per-monitor scaling; all hit rectangles use the same logical coordinates.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -5470,26 +5442,8 @@ int WINAPI WinMain(HINSTANCE inst,HINSTANCE,LPSTR,int){studio_i18n::buttonStyler
         return opened?0:2;
     }
     if(first==L"--formula-check"){
-        Session sample;ObjectId c1,c2,o,b;
-        sample.doc.addAtom(Vec2(),6,&c1);sample.doc.addAtom(Vec2(30,0),6,&c2);sample.doc.addAtom(Vec2(60,0),8,&o);
-        sample.doc.addBond(c1,c2,&b);sample.doc.addBond(c2,o,&b);
-        auto f=analyze(sample.doc,{ObjectRef(ObjectKind::Atom,c1)});
-        bool ok=f.valid&&f.plain=="C2H6O"&&std::abs(f.averageMass-46.069)<.02;
-        for(const char* caption:{"CH₂=CHOEt","CH2=CHOEt","EtOCH=CH₂","CH₂=CHOC₂H₅","CH₂=CHOCH₂CH₃","EVE"}){
-            ObjectId textId;
-            if(!sample.doc.addText(Vec2(),11,caption,&textId).ok()){ok=false;continue;}
-            auto ether=analyze(sample.doc,{ObjectRef(ObjectKind::Text,textId)});
-            ok=ok&&ether.valid&&ether.plain=="C4H8O"&&std::abs(ether.averageMass-72.107)<.02;
-        }
-        ok=ok&&captionFormula("CH₂=CHOEt?").empty();
-        for(const auto& input:std::vector<std::pair<std::string,std::string>>{
-            {"v2o5","V2O5"},{"vo2+","VO2+"},{"VO₂⁺","VO2+"},{"VO²⁺","VO+2"},{"na2s2o3","Na2S2O3"},{"k2cro4","K2CrO4"},{"na3vo4","Na3VO4"}}){
-            auto entry=compounddata::find(input.first);
-            if(!entry||entry->name!=input.second)ok=false;
-        }
-        ok=ok&&chemcompletion::normalize("v2o5",true)=="V2O5"&&chemcompletion::normalize("vo2+",true)=="VO2+";
-        if(argc>2){std::ofstream report(U(argv[2]));report<<f.plain<<" "<<f.averageMass<<" "<<(ok?"PASS":"FAIL");}
-        LocalFree(argv);if(SUCCEEDED(oleInit))OleUninitialize();GdiplusShutdown(token);return ok?0:3;
+        int code=studio_checks::runFormulaCheck(argc>2?U(argv[2]):std::string());
+        LocalFree(argv);if(SUCCEEDED(oleInit))OleUninitialize();GdiplusShutdown(token);return code;
     }
     bool embeddingMode=_wcsicmp(first.c_str(),L"-Embedding")==0||_wcsicmp(first.c_str(),L"--embedding")==0;
     bool dbEditMode=(first==L"--db-edit-reaction"&&argc>=5);

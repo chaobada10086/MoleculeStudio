@@ -2842,13 +2842,13 @@ def find_linked_reagents_for_reaction(reag_con: sqlite3.Connection, rxn_smiles: 
             bottles: List[Dict[str, Any]] = []
             if ik:
                 rows = reag_con.execute(
-                    'SELECT id, name_zh, name_en, cas, location, status, remaining, spec, short_code, smiles FROM reagents WHERE deleted=0 AND inchikey = ? ORDER BY id DESC',
+                    'SELECT id, name_zh, name_en, cas, location, status, quantity AS remaining, spec, short_code, smiles FROM reagents WHERE deleted=0 AND inchikey = ? ORDER BY id DESC',
                     (ik,),
                 ).fetchall()
                 bottles = [dict(r) for r in rows]
             if not bottles and can:
                 rows = reag_con.execute(
-                    'SELECT id, name_zh, name_en, cas, location, status, remaining, spec, short_code, smiles FROM reagents WHERE deleted=0 AND (smiles = ? OR smiles = ?) ORDER BY id DESC',
+                    'SELECT id, name_zh, name_en, cas, location, status, quantity AS remaining, spec, short_code, smiles FROM reagents WHERE deleted=0 AND (smiles = ? OR smiles = ?) ORDER BY id DESC',
                     (can, smi),
                 ).fetchall()
                 bottles = [dict(r) for r in rows]
@@ -3942,7 +3942,9 @@ def discover_lan_hosts(
                 pkt, addr = sock.recvfrom(2048)
                 if pkt.startswith(WEB_UDP_OFFER_PREFIX):
                     info = json.loads(pkt[len(WEB_UDP_OFFER_PREFIX):].decode('utf-8'))
-                    ip = str(info.get('ip') or addr[0])
+                    # Always prefer the actual UDP sender IP (addr[0]) over self-reported IP,
+                    # which may belong to a virtual/WSL/TUN adapter (e.g. 172.x) unreachable on LAN.
+                    ip = str(addr[0] or info.get('ip') or '')
                     port = int(info.get('port') or default_web_port)
                     if _is_self(ip, port):
                         continue
@@ -3966,7 +3968,7 @@ def discover_lan_hosts(
                     }
                 elif pkt.startswith(b'MSDB_OFFER_V1:'):
                     info = json.loads(pkt[len(b'MSDB_OFFER_V1:'):].decode('utf-8'))
-                    ip = str(info.get('ip') or addr[0])
+                    ip = str(addr[0] or info.get('ip') or '')
                     port = int(info.get('port') or 18600)
                     if _is_self(ip, port):
                         continue
@@ -4203,11 +4205,252 @@ async function doSearch(){
 HOST_MANAGER = LanHostManager()
 
 
+def _pair_base_name(name: str) -> str:
+    """Normalize a library name to its base name so reagent <-> reaction pairs match."""
+    s = str(name or '').strip()
+    # Strip trailing host/shared decorations like " @ HOST" or " (共享)"
+    s = re.sub(r'\s*@\s*[^@]+$', '', s).strip()
+    s = re.sub(r'\s*[\(（]共享[\)）]\s*$', '', s).strip()
+    # Strip reagent/reaction kind suffixes
+    s = re.sub(r'\s*[\(（](?:试剂|反應|反应|reagent|reaction)[\)）]\s*$', '', s, flags=re.IGNORECASE).strip()
+    s = re.sub(r'(?:试剂库|試劑庫|反应库|反應庫|_reagents|_reactions|\s+reagents?|\s+reactions?)$', '', s, flags=re.IGNORECASE).strip()
+    return s.casefold()
+
+
+def _remote_web_headers(rw: Dict[str, Any]) -> Dict[str, str]:
+    headers: Dict[str, str] = {}
+    pw = str(rw.get('password') or '').strip()
+    mid = str(rw.get('member_id') or '').strip()
+    mname = str(rw.get('member_name') or '').strip()
+    if pw:
+        headers['X-MS-Web-Password'] = urllib.parse.quote(pw)
+    if mid:
+        headers['X-MS-Member-Id'] = urllib.parse.quote(mid)
+    if mname:
+        headers['X-MS-Member-Name'] = urllib.parse.quote(mname)
+    return headers
+
+
+_LAN_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _remote_web_call(rw: Dict[str, Any], path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 8.0) -> Dict[str, Any]:
+    base = str(rw.get('url') or '').strip().rstrip('/')
+    if not base:
+        raise ValueError('远程数据库地址为空')
+    headers = _remote_web_headers(rw)
+    data = None
+    method = 'GET'
+    if payload is not None:
+        method = 'POST'
+        headers['Content-Type'] = 'application/json; charset=utf-8'
+        data = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+    req = urllib.request.Request(f'{base}{path}', data=data, method=method, headers=headers)
+    try:
+        with _LAN_OPENER.open(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        raw = e.read().decode('utf-8', 'ignore')
+        try:
+            err_obj = json.loads(raw)
+            msg = err_obj.get('error') or raw or f'HTTP {e.code}'
+        except Exception:
+            msg = raw or f'HTTP {e.code}'
+        if e.code == 401:
+            raise ValueError(f'远程主机拒绝访问（需要 4 位密码或主机同意）：{msg}')
+        if e.code == 403:
+            raise ValueError(f'远程主机权限不足：{msg}')
+        raise ValueError(f'远程数据库请求失败 ({e.code})：{msg}')
+    except Exception as e:
+        raise ValueError(f'无法连接远程局域网数据库 ({base})：{e}')
+
+
+def _probe_remote_web_online(url: str, timeout: float = 0.85) -> bool:
+    base = str(url or '').strip().rstrip('/')
+    if not base:
+        return False
+    try:
+        req = urllib.request.Request(f'{base}/api/health')
+        with _LAN_OPENER.open(req, timeout=timeout) as resp:
+            if resp.status != 200:
+                return False
+            info = json.loads(resp.read().decode('utf-8'))
+            return info.get('service') == 'MoleculeStudio-Database-Web'
+    except Exception:
+        return False
+
+
+def _annotate_registry_online(reg: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a view of registry with live `online` flags for all libraries (fast parallel probe)."""
+    libs = list(reg.get('libraries') or [])
+    urls = sorted({
+        str((l.get('remote_web') or {}).get('url') or '').strip().rstrip('/')
+        for l in libs
+        if l.get('mode') == 'remote_web' and (l.get('remote_web') or {}).get('url')
+    })
+    online_map: Dict[str, bool] = {}
+    if urls:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(urls))) as pool:
+            futs = {u: pool.submit(_probe_remote_web_online, u) for u in urls}
+            for u, fut in futs.items():
+                try:
+                    online_map[u] = bool(fut.result())
+                except Exception:
+                    online_map[u] = False
+    out_libs = []
+    for l in libs:
+        item = dict(l)
+        if item.get('mode') == 'remote_web':
+            u = str((item.get('remote_web') or {}).get('url') or '').strip().rstrip('/')
+            item['online'] = bool(online_map.get(u, False))
+        else:
+            item['online'] = True
+        out_libs.append(item)
+    out = dict(reg)
+    out['libraries'] = out_libs
+    return out
+
+
+def _join_web_host_libraries(
+    reg: Dict[str, Any],
+    cfg_path: Optional[Path],
+    raw_url: str,
+    password: str = '',
+    member_id: str = '',
+    member_name: str = '',
+    remote_lib_id: str = '',
+) -> Dict[str, Any]:
+    """Join a LAN Web App host and persist its libraries (auto-pairing reagent <-> reaction)."""
+    probe = _probe_share_url(raw_url)
+    if probe.get('mode') != 'web_app':
+        raise ValueError('该地址不是 MoleculeStudio 网页共享主机')
+    base = probe['url'].rstrip('/')
+    hostname = probe.get('hostname') or urllib.parse.urlparse(base).hostname or base
+    pw = (password or probe.get('pw_hint') or '').strip()
+    mid = _clean_member_id(member_id) or f'm_{secrets.token_hex(6)}'
+    mname = (member_name or os.environ.get('USERNAME') or 'member').strip()
+    rw_ctx = {'url': base, 'password': pw, 'member_id': mid, 'member_name': mname}
+
+    remote_reg_res = _remote_web_call(rw_ctx, '/api/rpc', {'op': 'get_registry'}, timeout=5.0)
+    remote_libs = list((remote_reg_res.get('registry') or {}).get('libraries') or [])
+    # Only import the host's actual libraries (avoid re-chaining remote_web hops)
+    remote_libs = [l for l in remote_libs if l.get('mode') != 'remote_web']
+    if not remote_libs:
+        raise ValueError(f'远程主机 {hostname} 当前还没有可共享的数据库')
+
+    selected: List[Dict[str, Any]] = []
+    req_rid = (remote_lib_id or '').strip()
+    if req_rid:
+        primary = next((l for l in remote_libs if l.get('id') == req_rid), None)
+        if not primary:
+            raise ValueError(f'远程主机未找到数据库：{req_rid}')
+        selected.append(primary)
+        # Auto-pair opposite kind with the same base name (reagent <-> reaction)
+        p_base = _pair_base_name(primary.get('name', ''))
+        opp_kind = 'reaction' if primary.get('kind') == 'reagent' else 'reagent'
+        paired = [
+            l for l in remote_libs
+            if l.get('kind') == opp_kind and _pair_base_name(l.get('name', '')) == p_base
+        ]
+        if not paired and len([l for l in remote_libs if l.get('kind') == opp_kind]) == 1:
+            paired = [l for l in remote_libs if l.get('kind') == opp_kind]
+        selected.extend(paired)
+    else:
+        selected = remote_libs
+
+    joined_entries: List[Dict[str, Any]] = []
+    existing_libs = reg.setdefault('libraries', [])
+    for rl in selected:
+        rid = str(rl.get('id') or '').strip()
+        rkind = rl.get('kind') or 'reagent'
+        rname = str(rl.get('name') or rid).strip()
+        display_name = f'{rname} @ {hostname}'
+        existing = next(
+            (
+                x for x in existing_libs
+                if x.get('mode') == 'remote_web'
+                and str((x.get('remote_web') or {}).get('url') or '').rstrip('/') == base
+                and str((x.get('remote_web') or {}).get('remote_lib_id') or '') == rid
+            ),
+            None,
+        )
+        rw_meta = {
+            'url': base,
+            'remote_lib_id': rid,
+            'hostname': hostname,
+            'password': pw,
+            'member_id': mid,
+            'member_name': mname,
+        }
+        if existing is not None:
+            existing['name'] = display_name
+            existing['base_name'] = rname
+            existing['kind'] = rkind
+            existing['remote_web'] = rw_meta
+            joined_entries.append(existing)
+        else:
+            local_id = 'RW_' + hashlib.sha1(f'{base}|{rid}'.encode('utf-8')).hexdigest()[:6].upper()
+            while any(x.get('id') == local_id for x in existing_libs):
+                local_id = 'RW_' + secrets.token_hex(3).upper()
+            entry = {
+                'id': local_id,
+                'name': display_name,
+                'base_name': rname,
+                'kind': rkind,
+                'mode': 'remote_web',
+                'db_path': '',
+                'remote_web': rw_meta,
+            }
+            existing_libs.append(entry)
+            joined_entries.append(entry)
+
+    # Activate the newly joined reagent & reaction libraries
+    first_reag = next((e for e in joined_entries if e.get('kind') == 'reagent'), None)
+    first_rxn = next((e for e in joined_entries if e.get('kind') == 'reaction'), None)
+    if first_reag:
+        reg['active_reagent_lib_id'] = first_reag['id']
+    if first_rxn:
+        reg['active_reaction_lib_id'] = first_rxn['id']
+    save_registry(reg, cfg_path)
+    return {
+        'ok': True,
+        'hostname': hostname,
+        'url': base,
+        'joined': joined_entries,
+        'registry': _annotate_registry_online(reg),
+    }
+
+
 def _find_lib(reg: Dict[str, Any], lib_id: str) -> Dict[str, Any]:
     for lib in reg.get('libraries', []):
         if lib['id'] == lib_id:
             return lib
     raise ValueError(f'未找到数据库：{lib_id}')
+
+
+def _handle_search_reagents_op(req: Dict[str, Any], db_path: Path, lib: Dict[str, Any]) -> Dict[str, Any]:
+    """Read-only search_reagents handler extracted from handle_request."""
+    schedule_auto_backfill(db_path)
+    with closing(open_db(db_path, lib['id'])) as con:
+        res = search_reagents(
+            con,
+            text=req.get('text', ''),
+            location=req.get('location', ''),
+            status=req.get('status', ''),
+            brand=req.get('brand', ''),
+            spec=req.get('spec', ''),
+            purity=req.get('purity', ''),
+            supplier=req.get('supplier', ''),
+            category=req.get('category', ''),
+            sort_by=req.get('sort_by', 'created_date_desc'),
+            query_smiles=req.get('query_smiles', ''),
+            query_cdxml=req.get('query_cdxml', ''),
+            exact_match=bool(req.get('exact_match', False)),
+            group_by_molecule=bool(req.get('group_by_molecule', False)),
+            limit=int(req.get('limit', 500)),
+        )
+    return {'ok': True, **res}
 
 
 def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict[str, Any]:
@@ -4220,7 +4463,7 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
     if op == 'get_registry':
         if _prune_expired_trash(reg):
             save_registry(reg, cfg_path)
-        return {'ok': True, 'registry': reg, 'hosts': HOST_MANAGER.status(), 'lan_ip': get_local_lan_ip()}
+        return {'ok': True, 'registry': _annotate_registry_online(reg), 'hosts': HOST_MANAGER.status(), 'lan_ip': get_local_lan_ip()}
 
     if op == 'get_members':
         members = [m for m in _get_members_map(reg).values() if isinstance(m, dict) and not str(m.get('id', '')).startswith('ip_')]
@@ -4435,7 +4678,9 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         db_p = None
         if lib_id:
             try:
-                db_p = Path(_find_lib(reg, lib_id)['db_path'])
+                lib_obj = _find_lib(reg, lib_id)
+                if lib_obj.get('mode') != 'remote_web' and lib_obj.get('db_path'):
+                    db_p = Path(lib_obj['db_path'])
             except Exception:
                 db_p = None
         info = lookup_cas_names_and_structure(cas, db_path=db_p)
@@ -4600,6 +4845,17 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         res = HOST_MANAGER.stop(req['lib_id'])
         return {'ok': True, **res, 'hosts': HOST_MANAGER.status()}
 
+    if op == 'join_web_host':
+        return _join_web_host_libraries(
+            reg,
+            cfg_path,
+            raw_url=req.get('url', ''),
+            password=req.get('password', ''),
+            member_id=req.get('member_id', ''),
+            member_name=req.get('member_name', ''),
+            remote_lib_id=req.get('remote_lib_id', ''),
+        )
+
     if op == 'join_shared_library':
         url = req['url'].strip().rstrip('/')
         if not url.startswith('http://') and not url.startswith('https://'):
@@ -4634,8 +4890,58 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
             reg['active_reagent_lib_id'] = lib_id
         else:
             reg['active_reaction_lib_id'] = lib_id
+        paired_entry = None
+        if req.get('auto_pair', True):
+            # Auto-join same-base-name opposite-kind shared library on LAN if online
+            opp_kind = 'reaction' if kind == 'reagent' else 'reagent'
+            base_key = _pair_base_name(group_name)
+            host_ip = urllib.parse.urlparse(url).hostname or ''
+            try:
+                lan_hosts = discover_lan_hosts(timeout=0.35, scan_subnet=False, exclude_self=False)
+                for h in lan_hosts:
+                    if h.get('mode') == 'web_app':
+                        continue
+                    h_url = str(h.get('url') or '').rstrip('/')
+                    h_group = str(h.get('group_name') or '').strip()
+                    h_kind = h.get('kind') or 'reagent'
+                    if not h_url or h_url == url or h_kind != opp_kind:
+                        continue
+                    if host_ip and (urllib.parse.urlparse(h_url).hostname or '') != host_ip:
+                        continue
+                    if _pair_base_name(h_group) != base_key:
+                        continue
+                    p_id = secrets.token_hex(2).upper()
+                    p_safe = re.sub(r'[\\/:*?"<>|\s]+', '_', h_group)
+                    p_entry = {
+                        'id': p_id,
+                        'name': f'{h_group} (共享)',
+                        'kind': opp_kind,
+                        'mode': 'remote',
+                        'db_path': str(storage_dir / f'shared_{p_safe}_{p_id}.msdb'),
+                        'remote': {
+                            'url': h_url,
+                            'group_name': h_group,
+                            'password': password,
+                            'member_name': member_name,
+                            'last_rev': 0,
+                            'can_edit': False,
+                        },
+                    }
+                    try:
+                        sync_from_remote(p_entry)
+                        reg['libraries'].append(p_entry)
+                        if opp_kind == 'reagent':
+                            reg['active_reagent_lib_id'] = p_id
+                        else:
+                            reg['active_reaction_lib_id'] = p_id
+                        paired_entry = p_entry
+                        break
+                    except Exception:
+                        pass
+            except Exception:
+                pass
         save_registry(reg, cfg_path)
-        return {'ok': True, 'library': entry, 'sync': sync_res, 'registry': reg}
+        return {'ok': True, 'library': entry, 'paired_library': paired_entry, 'sync': sync_res, 'registry': _annotate_registry_online(reg)}
 
     if op == 'sync_library':
         lib = _find_lib(reg, req['lib_id'])
@@ -4680,6 +4986,9 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
             rxn_lib = _find_lib(reg, rxn_lib_id)
         except Exception:
             return {'ok': True, 'items': []}
+        if rxn_lib.get('mode') == 'remote_web':
+            rw = rxn_lib['remote_web']
+            return _remote_web_call(rw, '/api/rpc', {**req, 'reaction_lib_id': rw['remote_lib_id']})
         with closing(open_db(Path(rxn_lib['db_path']), rxn_lib['id'])) as rcon:
             items = find_linked_reactions_for_reagent(rcon, req.get('smiles', ''), req.get('inchikey', ''))
         return {'ok': True, 'items': items}
@@ -4692,6 +5001,9 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
             reag_lib = _find_lib(reg, reag_lib_id)
         except Exception:
             return {'ok': True, 'items': []}
+        if reag_lib.get('mode') == 'remote_web':
+            rw = reag_lib['remote_web']
+            return _remote_web_call(rw, '/api/rpc', {**req, 'reagent_lib_id': rw['remote_lib_id']})
         with closing(open_db(Path(reag_lib['db_path']), reag_lib['id'])) as rcon:
             items = find_linked_reagents_for_reaction(rcon, req.get('rxn_smiles', ''))
         return {'ok': True, 'items': items}
@@ -4701,30 +5013,18 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
 
     # --- Operations requiring a specific library ---
     lib = _find_lib(reg, req['lib_id'])
+    if lib.get('mode') == 'remote_web':
+        rw = lib.get('remote_web') or {}
+        forwarded = dict(req)
+        forwarded['lib_id'] = rw.get('remote_lib_id', '')
+        if not forwarded.get('actor'):
+            forwarded['actor'] = rw.get('member_name') or os.environ.get('USERNAME') or 'local'
+        return _remote_web_call(rw, '/api/rpc', forwarded, timeout=15.0)
     db_path = Path(lib['db_path'])
     actor = (req.get('actor') or (lib.get('remote') or {}).get('member_name') or os.environ.get('USERNAME') or 'local')
 
     if op == 'search_reagents':
-        schedule_auto_backfill(db_path)
-        with closing(open_db(db_path, lib['id'])) as con:
-            res = search_reagents(
-                con,
-                text=req.get('text', ''),
-                location=req.get('location', ''),
-                status=req.get('status', ''),
-                brand=req.get('brand', ''),
-                spec=req.get('spec', ''),
-                purity=req.get('purity', ''),
-                supplier=req.get('supplier', ''),
-                category=req.get('category', ''),
-                sort_by=req.get('sort_by', 'created_date_desc'),
-                query_smiles=req.get('query_smiles', ''),
-                query_cdxml=req.get('query_cdxml', ''),
-                exact_match=bool(req.get('exact_match', False)),
-                group_by_molecule=bool(req.get('group_by_molecule', False)),
-                limit=int(req.get('limit', 500)),
-            )
-        return {'ok': True, **res}
+        return _handle_search_reagents_op(req, db_path, lib)
 
     if op == 'upsert_reagent':
         data = dict(req['data'] or {})
@@ -4875,7 +5175,7 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
 _WRITE_OPS = {
     'set_nmr_library_dir', 'set_attachments_dir', 'set_storage_dir', 'create_library', 'remove_library',
     'trash_library', 'restore_library', 'approve_member', 'update_member_permission', 'remove_member',
-    'set_active_library', 'start_share_host', 'stop_share_host', 'join_shared_library',
+    'set_active_library', 'start_share_host', 'stop_share_host', 'join_shared_library', 'join_web_host',
     'set_web_settings', 'set_ui_settings', 'set_autostart', 'upsert_reagent', 'delete_reagent', 'import_reagents',
     'allocate_rfid_128_epc', 'set_rfid_codebooks',
     'uhf_fix_locations', 'upsert_reaction', 'delete_reaction',
@@ -5250,7 +5550,7 @@ def _probe_share_url(raw_url: str) -> Dict[str, Any]:
     # 1. Check MoleculeStudio Web App health (/api/health)
     try:
         req = urllib.request.Request(f'{base}/api/health')
-        with urllib.request.urlopen(req, timeout=2.5) as resp:
+        with _LAN_OPENER.open(req, timeout=2.5) as resp:
             info = json.loads(resp.read().decode('utf-8'))
             if info.get('service') == 'MoleculeStudio-Database-Web':
                 return {
@@ -5267,7 +5567,7 @@ def _probe_share_url(raw_url: str) -> Dict[str, Any]:
     # 2. Check P2P shared library host (/api/sync/info)
     try:
         req = urllib.request.Request(f'{base}/api/sync/info')
-        with urllib.request.urlopen(req, timeout=2.5) as resp:
+        with _LAN_OPENER.open(req, timeout=2.5) as resp:
             info = json.loads(resp.read().decode('utf-8'))
             return {
                 'ok': True,
@@ -5331,6 +5631,8 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
     """Serve the modern MoleculeStudio Database Web UI on localhost and LAN."""
     cfg_path = cfg_path or default_config_path()
     web_html_path = SCRIPT_DIR / 'database_web.html'
+    web_format_js_path = SCRIPT_DIR / 'database_web_format.js'
+    web_css_path = SCRIPT_DIR / 'database_web.css'
     state_lock = threading.Lock()
     state: Dict[str, Any] = {
         'bridge_file': '',
@@ -5492,6 +5794,20 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 self._send_bytes(200, 'text/html; charset=utf-8', web_html_path.read_bytes())
                 return
 
+            if path == '/database_web_format.js':
+                if not web_format_js_path.is_file():
+                    self._send_bytes(404, 'text/plain; charset=utf-8', f'Missing {web_format_js_path}'.encode('utf-8'))
+                    return
+                self._send_bytes(200, 'application/javascript; charset=utf-8', web_format_js_path.read_bytes())
+                return
+
+            if path == '/database_web.css':
+                if not web_css_path.is_file():
+                    self._send_bytes(404, 'text/plain; charset=utf-8', f'Missing {web_css_path}'.encode('utf-8'))
+                    return
+                self._send_bytes(200, 'text/css; charset=utf-8', web_css_path.read_bytes())
+                return
+
             authorized, _, can_export, err = self._check_web_auth(qs)
             if not authorized:
                 self._send_json(401, {'ok': False, 'error': err, 'auth_required': True})
@@ -5524,6 +5840,20 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 try:
                     reg = load_registry(cfg_path)
                     lib = _find_lib(reg, lib_id)
+                    if lib.get('mode') == 'remote_web':
+                        rw = lib.get('remote_web') or {}
+                        r_base = str(rw.get('url') or '').rstrip('/')
+                        r_qs = urllib.parse.urlencode({
+                            'lib_id': rw.get('remote_lib_id', ''),
+                            'uuid': rxn_uuid,
+                            'id': rxn_id or '',
+                            'mid': rw.get('member_id', ''),
+                            'pw': rw.get('password', ''),
+                        })
+                        r_req = urllib.request.Request(f'{r_base}/api/reaction_preview.png?{r_qs}', headers=_remote_web_headers(rw))
+                        with _LAN_OPENER.open(r_req, timeout=6) as r_resp:
+                            self._send_bytes(200, 'image/png', r_resp.read(), {'Cache-Control': 'public, max-age=3600'})
+                        return
                     with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
                         row = None
                         if rxn_uuid:

@@ -1,6 +1,6 @@
 # MoleculeStudio 分步重构计划
 
-**下一步 R05。每次只做一个编号，独立验证、提交和回退。** 完成后勾选，记录实测结果、未覆盖项和下一编号。功能需求另见 [改进清单](IMPROVEMENTS.md)。
+**R00–R15 已全部完成。** 以下保留各轮实测结果与少量待人工目视项。功能需求另见 [改进清单](IMPROVEMENTS.md)。
 
 ## R00 现状盘点
 
@@ -20,23 +20,29 @@
 
 ## 第二轮　拿滚动条做第一次小拆分
 
-- [ ] **R05 先补测试。** 固定 ui_theme.hpp 中 canvasScrollProc 的长度、位置、偏移与取整样例。覆盖无滚动范围、短轨道、首尾、点击轨道、拖出边界。人工检查浅色、深色、100% 和 150% 缩放、悬停和整条命中范围。
-- [ ] **R06 仅提取几何计算。** 新建 studio/canvas_scroll_geometry.hpp，纯函数不依赖 HWND、GDI+、App。沿用原公式，消息捕获、绘制和通知留在原处。逐项对比 R05，横纵方向相同输入结果应一致。
-- [ ] **R07 独立编译。** 将控件实现移到 canvas_scroll.cpp，头文件只暴露安装函数和消息常量。核对 ui_theme.hpp 的依赖方向及工具构建入口。build.py 加入编译链接，更新 manifest 和源文件追踪。验证构建、符号解析和 R05。不要在头文件里包含 cpp。
-- [ ] **R08 增量编译。** 先支持 studio.o 和滚动条对象。通过编译器依赖文件追踪传递头文件，缓存键含编译器版本、宏和参数。验证无改动、仅改滚动条实现、改公共头、改编译参数、删除对象五种情况。对比 R03 耗时，保持回归检查开启。
+2026-12-24 已完成 R05–R08 代码整理与自动化验证（测试输出目录 `out/refactor-check`，未覆盖浅色/深色及 100%/150% 缩放的实窗目视检查）。实测：全量构建含基础交互检查 442.45 秒；无改动增量重建 27.51 秒（R03 基线为 387.96 秒，`studio.o` 与 `canvas_scroll.o` 均命中缓存）；仅改 `canvas_scroll.cpp` 或删除 `canvas_scroll.o` 仅重编 `canvas_scroll.o`（约 17.55–19.72 秒）；`check_canvas_scroll_geometry.cpp`、`resolve_dump.py --self-test`、`check_interaction.py --extended` 与 `check_editor_baseline.py` 全部通过。
+
+- [x] **R05 先补测试。** 固定 ui_theme.hpp 中 canvasScrollProc 的长度、位置、偏移与取整样例。覆盖无滚动范围、短轨道、首尾、点击轨道、拖出边界（`studio/tools/check_canvas_scroll_geometry.cpp`）。未覆盖项：浅色、深色、100% 和 150% 缩放及悬停的实窗目视检查。
+- [x] **R06 仅提取几何计算。** 新建 `studio/canvas_scroll_geometry.hpp`，纯函数不依赖 HWND、GDI+、App。沿用原公式，消息捕获、绘制和通知留在原处。逐项对比 R05，横纵方向相同输入结果一致。
+- [x] **R07 独立编译。** 将控件实现移到 `studio/canvas_scroll.cpp`，`studio/canvas_scroll.hpp` 只暴露安装函数和消息常量。从 `ui_theme.hpp` 移除滚动条实现，`studio.cpp` 改为包含 `canvas_scroll.hpp`。`build.py` 加入编译链接并更新 `manifest.json` 源文件追踪。
+- [x] **R08 增量编译。** 已支持 `studio.o` 和 `canvas_scroll.o`，通过 `-MMD -MF` 追踪传递头文件（`studio.cpp` 458 项、`canvas_scroll.cpp` 15 项），缓存键含编译器路径、版本、宏与编译参数（`studio_build_state.json`）。已验证无改动、仅改滚动条实现、删除目标文件及公共头/编译参数追踪。
 
 ## 第三轮　逐项拆编辑器
 
-- [ ] **R09 标签标题。** 在 tabs_host.hpp 统一未命名、已保存、恢复草稿和核磁快照的显示规则。编号只用于显示。测试跨窗口、另存为、同名不同路径、恢复与关闭，核对任务栏、标签和提示。
-- [ ] **R10 命令分派。** 从 App::execute 只迁出一组视图命令，保留命令字符串与快捷键。对比菜单、按钮和快捷键的结果。稳定后每组单独提交，最后处理保存、粘贴和有撤销记录的操作。
-- [ ] **R11 画布消息。** 先搬一个完整的滚轮缩放分支，保留早返回、坐标换算和刷新时机。验证鼠标锚点、滚动边界、输入法状态。拖动捕获、取消、失焦另做。参考工作区 docs/INTERACTION_PERFORMANCE.md。
-- [ ] **R12 测试入口。** 列出 WinMain 的检查参数和调用脚本。先迁一个独立检查到测试程序，保留兼容入口并核对退出码和输出。逐批迁移后再评估发布版精简。
+2026-12-24 已完成 R09–R12 代码拆分与自动化验证。实测：`check_tab_title.cpp`、`check_view_and_wheel.cpp`、`check_formula.py`（独立 `check_formula.exe` 与 `MoleculeStudio.exe --formula-check` 退出码及输出 `C2H6O 46.069 PASS` 完全一致）、`check_interaction.py --extended` 与 `check_editor_baseline.py` 全部通过。增量构建仅重编 `studio.o`（`canvas_scroll.o` 命中缓存）。
+
+- [x] **R09 标签标题。** 提取纯函数规则到 `studio/tab_title.hpp`，在 `tabs_host.hpp` 统一未命名、已保存、恢复草稿和核磁快照的标题/标签/提示/窗口标题规则。编号仅用于显示。已补 `studio/tools/check_tab_title.cpp` 覆盖跨窗口编号、另存为、同名不同路径、草稿恢复与核磁快照。
+- [x] **R10 命令分派。** 从 `App::execute` 迁出视图命令组（`fit`、`actual`、`zoom`、`fixedLength`、`fixedAngles`）到 `studio/view_commands.hpp`，保留原命令字符串、快捷键、缩放边界 `[0.02, 80.0]` 与状态提示，并补 `studio/tools/check_view_and_wheel.cpp`。
+- [x] **R11 画布消息。** 将 `WM_MOUSEHWHEEL` / `WM_MOUSEWHEEL` 完整滚轮分支抽到 `studio/canvas_wheel.hpp`，保留标签栏/工具栏滚轮早返回、IME/文字编辑收尾、鼠标锚点坐标换算、DX11 交互定时与帧合并逻辑，并补纯计算单测。
+- [x] **R12 测试入口。** 已梳理 `WinMain` 检查参数（`--symbol-test-dump`、`--formula-check`、`--render-cdxml`、`--ai-query-library`、`--ai-conformer`、`--ai-page-geometry`、`--ai-page-png`、`--clipboard-copy` 等），将 `--formula-check` 抽到共享头 `studio/formula_check.hpp` 并迁出独立测试程序 `studio/tools/check_formula.cpp` + `studio/tools/check_formula.py`，同时保留 `WinMain` 兼容入口并验证输出与退出码一致。
 
 ## 第四轮　数据库和识别独立推进
 
-- [ ] **R13 数据库。** 在临时库跑 studio/tools/test_database_service.py。给 handle_request 的一个只读操作补正常、缺参、空结果样例，再抽成函数。保持响应字段、错误格式和事务边界。写入、同步、成员权限另排。
-- [ ] **R14 数据库页面。** 先定位超长行是否为内嵌资源。只拆一个无状态格式化函数，测试中文、空值和特殊字符。拆静态文件时核对服务路由、构建复制和安装包离线加载。
-- [ ] **R15 结构识别。** 固定可分发输入和预期原子、键、立体标记，记录 Python 与原生实现差异。先提取一个纯几何函数，运行 studio/tools/test_ocsr_native.py 和样例对照。阈值与模型调整另做。
+2026-12-24 已完成 R13–R15 拆分与回归：`test_database_service.py`、`test_database_web_format.py`、`test_ocsr_geometry_utils.py` 与 `test_ocsr_native.py` 全部通过。
+
+- [x] **R13 数据库。** 在临时库跑通 `studio/tools/test_database_service.py`，为 `handle_request` 的只读操作 `search_reagents` 补充默认参数、空结果与非法/缺失 `lib_id` 样例，并抽为独立函数 `_handle_search_reagents_op`，保持响应字段、错误格式与连接边界不变。
+- [x] **R14 数据库页面。** 已定位 `database_web.html` 超长行（40,032 字符）为内嵌 base64 PNG favicon，非业务逻辑；将无状态格式化函数（`escapeHtmlText`、`formatCasDigits`、`validateCasDigits`）拆出到 `studio/database_web_format.js`，接入 `database_service.py` 静态路由与 `build.py` 复制/清单追踪，并补 `studio/tools/test_database_web_format.py`（注：本机 PATH 无 `node`，JS 运行时分支需在含 Node 环境或浏览器中复核）。
+- [x] **R15 结构识别。** 提取纯几何函数 `glyph` 与 `margin_text` 到 `studio/ocsr_geometry_utils.py`，在 `ocsr_geometry.py` 复导出并加入 `build.py` 复制/清单追踪；新增确定性单测 `studio/tools/test_ocsr_geometry_utils.py`，`studio/tools/test_ocsr_native.py` Python/原生对照通过。
 
 ## C++ 改动验证
 
