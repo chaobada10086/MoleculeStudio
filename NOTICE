@@ -1,9 +1,16 @@
-MoleculeStudio 0.95
+MoleculeStudio
 Copyright (c) 2026 MoleculeStudio contributors
 
-Project-authored source is licensed under the Apache License, Version 2.0.
-See LICENSE and licenses/apache-2.0.txt. Third-party works retain their own
-copyrights and licenses; they are not relicensed as project-authored code.
+The default license for project-owned material and material authorized
+for relicensing is MIT + NO CLAUDE (MITNC-1.0). See LICENSE.
+Template: https://github.com/the-shop/mitnc/blob/c60939f0d38bcd3368c16680de33d2cf96adb87a/LICENSE
+
+Earlier grants under Apache-2.0, including release 1.1.14.0, remain in
+effect. Prior Apache-2.0 contributions without relicensing permission
+retain their original terms. See licenses/apache-2.0.txt.
+Separate licenses, including skills/moleculestudio-draw/LICENSE, apply
+within their own scope. Third-party works retain their copyrights and
+licenses. This notice does not grant trademark rights.
 
 The reviewed inventory is THIRD_PARTY_NOTICES.md and licenses/index.json.
 Full notices and license texts are in licenses/ and the original bundled
@@ -22,7 +29,7 @@ The editor is compiled using MinGW GCC. GCC runtime libraries retain GPLv3
 with the GCC Runtime Library Exception 3.1. That exception permits eligible
 independent modules to be distributed under the project's chosen terms.
 Microsoft runtime DLLs remain proprietary redistributables under their own
-terms; they are not covered by Apache-2.0.
+terms and are outside the scope of MITNC-1.0.
 
 MoleculeStudio is independent and is not affiliated with or endorsed by
 Revvity/ChemDraw, DeepSeek, Microsoft, Oracle, Eclipse Adoptium or The

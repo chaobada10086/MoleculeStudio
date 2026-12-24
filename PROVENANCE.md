@@ -1,9 +1,8 @@
 # Provenance and clean-room status
 
-This file records what is original to MoleculeStudio and what still needs
-attention before the project can be described as a fully clean-room,
-Apache-2.0 release. It is intentionally explicit: an open-source claim is only
-as good as its provenance record.
+This file records the origins of MoleculeStudio material and outstanding
+clean-room review items. See [NOTICE](NOTICE) for the scope of MITNC-1.0
+and the treatment of prior Apache-2.0 grants and third-party materials.
 
 ## Nickname and shortcut data
 

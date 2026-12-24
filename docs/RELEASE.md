@@ -10,7 +10,7 @@ GitHub 自动生成的 Source code (zip/tar.gz) 属于平台源码下载，不�
 .gitignore 只防止新文件误加入 Git，不会移除已跟踪文件，也不会清理已有历史。此交付不含旧 .git。
 不自动发布，不创建远程仓库，不上传私人工作目录。
 
-许可证范围：项目 Apache-2.0 不覆盖所有第三方二进制。各包 legal/ 保留许可与原始来源记录；新版 SOURCE_FILES.json 是实际随附源码清单。旧文件中单独 ThirdPartySources.zip 的说明属于历史记录，以本次包内源码为准。
+许可证范围：按根目录 LICENSE 和 NOTICE 确认 MITNC-1.0 适用范围。第三方二进制和单独授权的组件保留各自许可。各包 legal/ 保留许可与原始来源记录；新版 SOURCE_FILES.json 是实际随附源码清单。旧文件中单独 ThirdPartySources.zip 的说明属于历史记录，以本次包内源码为准。
 原始来源记录是证据，并非当前版本已获法律保证。再发布新增组件需重新核查。
 
 ## 四组件包

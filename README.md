@@ -1,5 +1,7 @@
 # MoleculeStudio
 
+[![License MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
 MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画布上绘制分子和反应式，将文献中的结构图识别为可编辑的原子与键，或把二维结构转到三维窗口调整键长、键角和二面角。软件内置本地化学计算工具，也支持连接自己的 AI 服务辅助绘图。
 
 ## 下载与安装
@@ -7,11 +9,26 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.13.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.13.0/MoleculeStudio-1.1.13.0-Setup-x64.exe)（约 988 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.13.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.13.0/MoleculeStudio-1.1.13.0-win64.zip)（约 987 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.15.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.15.0/MoleculeStudio-1.1.15.0-Setup-x64.exe)（约 989 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.15.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.15.0/MoleculeStudio-1.1.15.0-win64.zip)（约 988 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.13.0 更新说明](updates/v1.1.13.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.13.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.15.0 更新说明](updates/v1.1.15.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.15.0)
+
+## 1.1.15.0 更新亮点
+
+- 修复 Excel 导入时不同试剂瓶被误判为重复的问题。有 EPC 时按 EPC 去重，无 EPC 时沿用原字段匹配。上次导入有遗漏时，可在备份后重新导入原表，补齐带有不同 EPC 的记录。
+- 数据库网页支持 15 种界面语言，可跟随桌面程序或独立切换。补充桌面程序的数据库提示和未保存文件标题翻译。
+- Windows 任务栏显示当前文件名，新建文档显示“未保存文件”。
+- 试剂详情按 EPC 实际长度显示位数，移除固定的贴纸型号。
+
+## 1.1.14.0 更新亮点
+
+- 新增数据库工作区，支持试剂与反应记录、库存筛选排序、附件归档、手机录入和 RFID 手持机对接。局域网共享建议仅在可信网络中使用。
+- 支持离线中文化学命名、CAS 词典查询与 OPSIN 结构补全。复杂名称和三维构象请结合原始结构核对。
+- 在文字选项卡新增「连续插入」。开启后按 Enter 或 Esc 保存，继续点击画布即可输入下一段文字。
+- 减少功能区悬停、普通框选和箭头拖动的重绘开销，修复小写 no2 的价态提示并验证数字下标。
+- 改进三维构象生成失败时的回退处理，更新桌面快捷方式与任务栏图标处理。
 
 ## 1.1.13.0 更新亮点
 
@@ -94,6 +111,10 @@ python studio/build.py --dx11 --compiler C:/tools/mingw64/bin/g++.exe --exe Mole
 
 ## 许可、字体与反馈
 
-项目自有代码采用 Apache-2.0。第三方组件、模型及运行时遵循各自许可，对应说明和源码材料随包存放在 `legal/` 中。界面和画布文字使用系统已安装的字体，缺少指定字体时由系统回退，文档保留原字体名。[许可证](LICENSE) · [NOTICE](NOTICE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码来源](PROVENANCE.md)
+本仓库中由项目拥有版权或获准重新许可的代码和文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)。该许可允许独立开发者使用、修改和商用，排除 Anthropic 及第 2 条指定的相关主体。再分发和衍生作品须保留排除条款。由于限制特定主体使用，本项目采用源码可见许可，不符合 [OSI 开源定义第 5 条](https://opensource.org/osd#criteria-5)。
+
+此前已按 Apache-2.0 发布的版本（包括 1.1.14.0）仍适用原授权。另有许可证的目录、未获重新许可的既有贡献和第三方材料保留各自的许可。详见 [NOTICE](NOTICE)。
+
+第三方组件、模型及运行时遵循各自许可，对应说明和源码材料随包存放在 `legal/` 中。界面和画布文字使用系统已安装的字体，缺少指定字体时由系统回退，文档保留原字体名。[许可证](LICENSE) · [NOTICE](NOTICE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [源码来源](PROVENANCE.md)
 
 提交问题时请附上版本号、复现步骤和必要的示例文件。常规反馈可使用 [GitHub Issues](https://github.com/chaobada10086/MoleculeStudio/issues)，安全问题请按 [安全反馈说明](SECURITY.md) 提交。参与开发请参阅 [贡献指南](CONTRIBUTING.md)。
