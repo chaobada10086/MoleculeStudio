@@ -855,6 +855,14 @@ Error readNode(ReaderContext& ctx, const XMLElement* element) {
         if (!r.ok()) return r;
         std::string label;
         for (size_t i = 0; i < piece.runs.size(); ++i) label += piece.runs[i].utf8;
+        // A single formula run such as H+ also encodes its charge in the
+        // atom record. Let the normal superscript layout place the sign.
+        if(piece.runs.size()==1 && (piece.runs[0].flags & core::kFormula) &&
+           std::abs(int(semantics.charge))==1 && elementNumber>0 &&
+           label==std::string(core::elementSymbol(elementNumber))+(semantics.charge>0?"+":"-")){
+            label.pop_back();
+            piece.runs[0].utf8=label;
+        }
         // Charges in explicit ChemDraw labels are display text as well as an
         // atom property. Do not turn B + superscript '-' into a literal "B-"
         // label and then draw/export the charge a second time.
@@ -1718,16 +1726,115 @@ Error capturePrologue(const std::string& bytes, const tinyxml2::XMLElement* root
     return Error::success();
 }
 
-Error readInto(const std::string& bytes, core::Document& document,
+// ChemDraw uses id=0 for anonymous labels, notes and drawing objects.
+// Reserve all real IDs first. Never reinterpret a bond endpoint or an atom ID.
+static bool assignAnonymousIds(tinyxml2::XMLElement* root) {
+    std::vector<XMLElement*> pending(1,root), anonymous;
+    std::set<int32_t> used;
+    while (!pending.empty()) {
+        auto* node = pending.back();
+        pending.pop_back();
+        for (auto* c=node->FirstChildElement(); c; c=c->NextSiblingElement())
+            pending.push_back(c);
+        const char* raw=node->Attribute("id");
+        if (!raw) continue;
+        if (std::strcmp(raw,"0")!=0) {
+            int32_t id=0;
+            if (parseId(raw,&id).ok()) used.insert(id);
+            continue;
+        }
+        const std::string name=node->Name();
+        if (name=="t" || name=="annotation" || name=="objecttag" ||
+            name=="graphic" || name=="curve" || name=="arrow" || name=="embeddedobject")
+            anonymous.push_back(node);
+    }
+    int32_t next=1;
+    for (auto* node:anonymous) {
+        while (used.count(next)) ++next;
+        node->SetAttribute("id",next++);
+    }
+    return !anonymous.empty();
+}
+
+// A legacy arc may be classified as a path instead of an arrow. Resolve
+// paired representations before that classification, within each container.
+static bool resolveArrowFallbacks(XMLElement* parent) {
+    bool changed=false;
+    std::set<int> arrows;
+    for(auto* a=parent->FirstChildElement("arrow"); a; a=a->NextSiblingElement("arrow")) {
+        const int id=a->IntAttribute("id");
+        if(id<=0 || !a->Attribute("Head3D") || !a->Attribute("Tail3D")) continue;
+        double x,y,u,v;
+        std::istringstream head(a->Attribute("Head3D")),tail(a->Attribute("Tail3D"));
+        if((head>>x>>y) && (tail>>u>>v) && std::hypot(x-u,y-v)>1e-8) arrows.insert(id);
+    }
+    for(auto* e=parent->FirstChildElement(); e;) {
+        auto* next=e->NextSiblingElement();
+        if(e->Attribute("SupersededBy") && arrows.count(e->IntAttribute("SupersededBy")) &&
+           std::strcmp(e->Name(),"graphic")==0 &&
+           (e->Attribute("GraphicType","Arc") || e->Attribute("GraphicType","Line"))){
+            parent->DeleteChild(e);
+            changed=true;
+        } else if(e->FirstChildElement()) changed=resolveArrowFallbacks(e)||changed;
+        e=next;
+    }
+    return changed;
+}
+
+// Some CDX converters keep the represented property but omit its owner.
+// Only associate an orphan with a nearby, compatible atom in its own fragment.
+static bool recoverSymbolOwners(XMLElement* parent) {
+    bool changed=false;
+    if(parent->Attribute("id") && std::strcmp(parent->Name(),"fragment")==0){
+        for(auto* g=parent->FirstChildElement("graphic"); g; g=g->NextSiblingElement("graphic")){
+            const char* box=g->Attribute("BoundingBox");
+            if(!box || !g->Attribute("SymbolType")) continue;
+            const std::string type=g->Attribute("SymbolType");
+            int sign=type=="Plus"||type=="CirclePlus"||type=="RadicalCation"?1:
+                     type=="Minus"||type=="CircleMinus"||type=="RadicalAnion"?-1:0;
+            bool radical=type=="Electron"||type=="RadicalCation"||type=="RadicalAnion";
+            double x,y;
+            std::istringstream pos(box);
+            if(!(pos>>x>>y))continue;
+            for(auto* rep=g->FirstChildElement("represent");rep;rep=rep->NextSiblingElement("represent")){
+                if(rep->Attribute("object") ||
+                   !( (sign && rep->Attribute("attribute","Charge")) ||
+                      (radical && rep->Attribute("attribute","Radical")) )) continue;
+                double best=1e30,second=1e30;
+                int owner=0;
+                for(auto* n=parent->FirstChildElement("n");n;n=n->NextSiblingElement("n")){
+                    if(!n->Attribute("p") || n->IntAttribute("id")<=0 ||
+                       (sign && n->IntAttribute("Charge")!=sign) ||
+                       (radical && (!n->Attribute("Radical") || n->Attribute("Radical","None"))))continue;
+                    double u,v;
+                    std::istringstream point(n->Attribute("p"));
+                    if(!(point>>u>>v))continue;
+                    double distance=std::hypot(x-u,y-v);
+                    if(distance<best){second=best;best=distance;owner=n->IntAttribute("id");}
+                    else second=std::min(second,distance);
+                }
+                if(owner && best<14 && second>best+1){
+                    rep->SetAttribute("object",owner);
+                    changed=true;
+                }
+            }
+        }
+    }
+    for(auto* c=parent->FirstChildElement();c;c=c->NextSiblingElement())
+        if(c->FirstChildElement())changed=recoverSymbolOwners(c)||changed;
+    return changed;
+}
+
+Error readInto(const std::string& original, core::Document& document,
                CdxmlReadReport* report, RefusalReport* refusals,
                const CdxmlReadOptions& options) {
-    Error valid = core::validateUtf8(bytes);
+    Error valid = core::validateUtf8(original);
     if (!valid.ok()) return valid;
-    Error entities = checkEntities(bytes);
+    Error entities = checkEntities(original);
     if (!entities.ok()) return entities;
 
     tinyxml2::XMLDocument xml(true, tinyxml2::PRESERVE_WHITESPACE);
-    if (xml.Parse(bytes.data(), bytes.size()) != tinyxml2::XML_SUCCESS)
+    if (xml.Parse(original.data(), original.size()) != tinyxml2::XML_SUCCESS)
         return fail(std::string("XML parse failed: ") +
                     (xml.ErrorStr() ? xml.ErrorStr() : "unknown error"),
                     ErrorCode::ParseError);
@@ -1764,6 +1871,19 @@ Error readInto(const std::string& bytes, core::Document& document,
         }
         return fail("unexpected XML document content", ErrorCode::ParseError);
     }
+
+    // Source-region offsets must refer to the same IDs as the parsed tree.
+    std::string normalized;
+    const bool paired=original.find("SupersededBy")!=std::string::npos &&
+                      resolveArrowFallbacks(xml.RootElement());
+    const bool owners=original.find("<represent")!=std::string::npos &&
+                      recoverSymbolOwners(xml.RootElement());
+    if (assignAnonymousIds(xml.RootElement()) || paired || owners) {
+        tinyxml2::XMLPrinter printer;
+        xml.Print(&printer);
+        normalized=printer.CStr();
+    }
+    const auto& bytes=normalized.empty()?original:normalized;
 
     // The default is kGatePreserve: an attribute this reader does not promote is KEPT
     // verbatim, which is still lossless, and refusing on every unknown attribute

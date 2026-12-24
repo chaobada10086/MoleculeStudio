@@ -9,11 +9,18 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.15.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.15.0/MoleculeStudio-1.1.15.0-Setup-x64.exe)（约 989 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.15.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.15.0/MoleculeStudio-1.1.15.0-win64.zip)（约 988 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.16.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.16.0/MoleculeStudio-1.1.16.0-Setup-x64.exe)（约 859 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.16.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.16.0/MoleculeStudio-1.1.16.0-win64.zip)（约 863 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.15.0 更新说明](updates/v1.1.15.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.15.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.16.0 更新说明](updates/v1.1.16.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.16.0)
+
+## 1.1.16.0 更新亮点
+
+- 更换圣诞节限定主题应用图标（主程序、安装器及微软商店同步更新）。
+- 精简 Windows 发布包中的冗余 CPython 3.12 核磁载荷与开发文件，体积从 988 MiB 降至约 860 MiB。
+- 新增原生 OCSR 几何加速库（`OcsrGeometry.dll`），改进 ChemDraw（`.cdx` / `.cdxml`）箭头与图形导入兼容性。
+- 为未保存的结构标签页分配会话内稳定编号，优化画布滚动条对比度与厚度。
 
 ## 1.1.15.0 更新亮点
 

@@ -55,6 +55,25 @@ inline bool append(const Document& d,ObjectRef ref,Vec2 current,std::vector<rend
   for(int j=1;j<=32;++j){double t=double(j)/33,scale=1-t;std::vector<Vec2> ring;for(auto p:pts)ring.push_back(highlight+(p-highlight)*scale);auto mix=[&](int shift){int c=(ink>>shift)&255;return uint32_t(c+(255-c)*(1-(1-t)*(1-t)));};uint32_t c=(mix(24)<<24)|(mix(16)<<16)|(mix(8)<<8)|255;emit(ring,true,true,c,false);}
  };
  auto ellipse=[&](Vec2 center,Vec2 u,Vec2 v){std::vector<Vec2> pts;for(int i=0;i<96;++i){double t=i*6.283185307179586/96;pts.push_back(center+u*cos(t)+v*sin(t));}return pts;};
+ // Native wavy shafts are alternating rounded semicircles. Choose an
+ // integral number of half-waves so both endpoints stay on the axis.
+ if(line=="Wavy" && (arrow||type=="Line") && !e->Attribute("AngularSize") &&
+    !e->Attribute("ArrowheadHead") && !e->Attribute("ArrowheadTail") && !e->Attribute("ArrowType")){
+  Vec2 start=arrow?point(e,"Tail3D"):b, end=arrow?point(e,"Head3D"):a;
+  const double span=length(end-start);
+  if(span<1e-8 || !(width>0))return false;
+  Vec2 axis=(end-start)*(1/span),normal(-axis.y,axis.x);
+  double extent=arrow?std::min(std::abs(a.x-b.x),std::abs(a.y-b.y)):0;
+  double radius=extent>width && extent<4*width?(extent-width)*.5:width*.9;
+  int halves=int(std::min(2048.,std::max(1.,std::round(span/std::max(.05,2*radius)))));
+  radius=span/(2*halves);
+  std::vector<Vec2> pts{start};
+  for(int i=0;i<halves;++i)for(int k=1;k<=12;++k){
+   const double t=k*3.141592653589793/12;
+   pts.push_back(start+axis*((2*i+1-std::cos(t))*radius)+normal*((i%2?-1:1)*radius*std::sin(t)));
+  }
+  pts.back()=end;emit(pts,false,false,ink,true);return true;
+ }
  if(arrow){
   if(!e->Attribute("AngularSize")||e->Attribute("ArrowShaftSpacing"))return false;
   Vec2 tail=point(e,"Tail3D"),head=point(e,"Head3D"),center=point(e,"Center3D"),u=point(e,"MajorAxisEnd3D")-center,v=point(e,"MinorAxisEnd3D")-center;
@@ -71,7 +90,10 @@ inline bool append(const Document& d,ObjectRef ref,Vec2 current,std::vector<rend
   auto hasHead=[](const std::string& h){return !h.empty()&&h!="None";};std::string hh=attr(e,"ArrowheadHead"),ht=attr(e,"ArrowheadTail"),shape=attr(e,"ArrowheadType");
   auto trim=[&](double amount){while(pts.size()>2&&length(pts[1]-pts[0])<amount){amount-=length(pts[1]-pts[0]);pts.erase(pts.begin());}if(pts.size()>1){Vec2 d=pts[1]-pts[0];double l=length(d);if(l>0)pts[0]=pts[0]+d*(std::min(amount,l)/l);}};
   if(hasHead(ht))trim(hcenter);if(hasHead(hh)){std::reverse(pts.begin(),pts.end());trim(hcenter);std::reverse(pts.begin(),pts.end());}emit(pts,false,false,ink,true);
-  auto tip=[&](Vec2 p,double t,bool begin,const std::string& h){if(!hasHead(h))return;Vec2 d=(u*(-sin(t))+v*cos(t))*(sweep<0?-1.:1.);if(begin)d=d*(-1);double l=length(d);if(l<1e-8)return;d=d*(1/l);Vec2 n(-d.y,d.x);bool left=h!="HalfRight",right=h!="HalfLeft";
+  auto tip=[&](Vec2 p,double t,bool begin,const std::string& h){if(!hasHead(h))return;Vec2 d=p-(begin?pts.front():pts.back());
+   // Aim the arrowhead through the trimmed shaft instead of leaving a gap on tight bends.
+   if(length(d)<1e-8)d=(u*(-sin(t))+v*cos(t))*((sweep<0?-1.:1.)*(begin?-1.:1.));
+   double l=length(d);if(l<1e-8)return;d=d*(1/l);Vec2 n(-d.y,d.x);bool left=h!="HalfRight",right=h!="HalfLeft";
    std::vector<Vec2> outline;if(left)outline.push_back(p-d*hlen+n*hwidth);outline.push_back(p);if(right)outline.push_back(p-d*hlen-n*hwidth);
    if(shape=="Angle")emit(outline,false,false,ink,true);else{outline.push_back(p-d*hcenter);emit(outline,true,shape!="Hollow",ink,shape=="Hollow");}
   };tip(tail,start,true,ht);tip(head,start+sweep,false,hh);return true;
@@ -114,7 +136,17 @@ inline bool append(const Document& d,ObjectRef ref,Vec2 current,std::vector<rend
   if(orbital.find("Shaded")!=std::string::npos||oval.find("Shaded")!=std::string::npos||fill=="Shaded")shaded(pts,center);
   else emit(pts,true,orbital.find("Filled")!=std::string::npos||oval.find("Filled")!=std::string::npos||fill=="Solid",ink,true);return true;
  }
- if(type=="Rectangle"){emit({a,Vec2(b.x,a.y),b,Vec2(a.x,b.y)},true,fill=="Solid"||attr(e,"RectangleType").find("Filled")!=std::string::npos,ink,true);return true;}
+ if(type=="Rectangle"){
+  std::vector<Vec2> corners{a,Vec2(b.x,a.y),b,Vec2(a.x,b.y)};
+  auto rect=attr(e,"RectangleType");
+  if(rect.find("Shadow")!=std::string::npos){
+   double shift=e->DoubleAttribute("ShadowSize",400)*width/100.;
+   auto shadow=corners;for(auto& p:shadow)p=p+Vec2(shift,shift);
+   emit(shadow,true,true,0xbfbfbfff,false);
+   emit(corners,true,true,0xffffffff,false);
+  }
+  emit(corners,true,fill=="Solid"||rect.find("Filled")!=std::string::npos,ink,true);return true;
+ }
  if(type=="Bracket"){
   Vec2 axis=b-a;double len=length(axis);Vec2 n=len>0?Vec2(-axis.y,axis.x)*(std::min(5.,len*.2)/len):Vec2(4,0);std::string bracket=attr(e,"BracketType");
   if(bracket=="Round"){std::vector<Vec2> p;for(int i=0;i<=32;++i){double t=double(i)/32;p.push_back(a+axis*t+n*(1-4*t*(1-t)));}emit(p,false,false,ink,true);}

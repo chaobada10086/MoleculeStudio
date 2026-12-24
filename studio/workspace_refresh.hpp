@@ -77,7 +77,7 @@ void App::syncWorkspace() {
     updateInfo();
     syncTextControls();
     touched();
-    std::string title = fileName + (s.dirty ? " *" : "") + "  ·  Molecule Studio 1.1.15.0";
+    std::string title = fileName + (s.dirty ? " *" : "") + "  ·  Molecule Studio 1.1.16.0";
     if (title != lastTitle) {
         lastTitle = title;
         studio_i18n::setWindowText(h, W(title).c_str());

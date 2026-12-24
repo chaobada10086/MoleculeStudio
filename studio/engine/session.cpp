@@ -606,7 +606,21 @@ Error Session::buildScene(){
         for(int i=0;i<32;++i){double angle=6.283185307179586*i/32.;p.points.push_back(atom.position+Vec2(std::cos(angle),std::sin(angle))*std::max(.55,radicalEm*.11));}
         p.bounds=render::geom::computeBounds(p,.6);ps.push_back(p);
     }
+    // Combined ChemDraw symbols already contain both the dot and sign.
+    // Keep the atom semantics intact, including after the symbol is removed.
+    std::set<int> explicitRadicals;
+    for(const auto& symbol:doc.symbols().records())if(symbol.isAlive()){
+        auto raw=static_cast<const Document&>(doc).extensions({ObjectKind::Symbol,symbol.id}).findValue("studio.cdxml.graphic");
+        if(!raw || raw->find("Radical")==std::string::npos)continue;
+        tinyxml2::XMLDocument xml;
+        if(xml.Parse(raw->c_str())!=tinyxml2::XML_SUCCESS)continue;
+        auto g=xml.RootElement();
+        if(!g || !(g->Attribute("SymbolType","RadicalAnion")||g->Attribute("SymbolType","RadicalCation")))continue;
+        for(auto rep=g->FirstChildElement("represent");rep;rep=rep->NextSiblingElement("represent"))
+            if(rep->IntAttribute("object")>0)explicitRadicals.insert(rep->IntAttribute("object"));
+    }
     for(const auto& atom:doc.atoms().records())if(atom.isAlive()&&atom.semantics.radical&&wanted(ObjectKind::Atom,atom.id)){
+        if(explicitRadicals.count(atom.sourceId))continue;
         ObjectRef ref(ObjectKind::Atom,atom.id);
         uint32_t color=0x000000ff;if(auto value=static_cast<const Document&>(doc).extensions(ref).findValue("studio.color"))color=uint32_t(std::strtoull(value->c_str(),0,10));
         auto labelled=atomLabels.find(atom.id);
@@ -679,6 +693,11 @@ Error Session::buildScene(){
             opts.color=uint32_t(std::strtoull(overrideInk->c_str(),nullptr,10));
         std::vector<render::Primitive> bondPrimitives;
         bonds::toPrimitives(data,ObjectRef(ObjectKind::Bond,b.id),opts,&bondPrimitives);
+        // Imported Z is absolute. The default +5 and per-stroke offsets can
+        // otherwise lift a bond above a later shaded oval. Stable scene order
+        // preserves the decoration sequence within the bond.
+        if(appearance.findValue("studio.z"))
+            for(auto& ink:bondPrimitives)ink.z=0;
         if(b.display==BondDisplay::Bold&&!bondPrimitives.empty()&&bondPrimitives.front().points.size()==2){
             auto& ink=bondPrimitives.front();Vec2 p=ink.points[0],q=ink.points[1];double half=widthOf(b)*.5;
             auto offset=[&](ObjectId id,ObjectId other,Vec2 origin,Vec2 toward){Vec2 u=toward-origin;double len=length(u);if(len<1e-8)return Vec2();u=u*(1/len);Vec2 n(-u.y,u.x),answer=n*half;

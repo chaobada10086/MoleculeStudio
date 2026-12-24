@@ -18,6 +18,8 @@ static const Property properties[]={
 {0xf,"IgnoreWarnings","CDXBooleanImplied"},
 {0x10,"Warning","CDXString"},
 {0x11,"Visible","CDXBoolean"},
+// Native ChemDraw writes 0x0013. Read legacy Studio 0x0012 as well.
+{0x13,"SupersededBy","CDXObjectID"},
 {0x12,"SupersededBy","CDXObjectID"},
 {0x100,"fonttable","CDXFontTable"},
 {0x200,"p","CDXPoint2D"},
@@ -196,6 +198,8 @@ static const Property properties[]={
 {0xa63,"WindowsMetafile","Unformatted"},
 {0xa64,"OLEObject","Unformatted"},
 {0xa65,"EnhancedMetafile","Unformatted"},
+{0xa69,"CompressedEnhancedMetafile","Base64"},
+{0xa6d,"UncompressedEnhancedMetafileSize","UINT32"},
 {0xa6e,"GIF","Unformatted"},
 {0xa6f,"TIFF","Unformatted"},
 {0xa70,"PNG","Unformatted"},
@@ -249,6 +253,8 @@ static const Property properties[]={
 {0xd05,"Value","varies"},
 {0xd06,"PositioningType","INT8"},
 {0xd07,"PositioningAngle","INT32"},
+{0x1500,"Keyword","CDXString"},
+{0x1501,"Content","CDXString"},
 {0xd08,"PositioningOffset","CDXPoint2D"},
 {0xe00,"SequenceIdentifier","CDXString"},
 {0xf00,"CrossReferenceContainer","CDXString"},
@@ -670,6 +676,7 @@ static const ObjectType objects[]={
 // Native ChemDraw 26 uses 0x8021 for arrows; the archived overview is wrong.
 {0x8021,"arrow"},
 {0x8022,"constraint"},
+{0x802b,"annotation"},
 // Native ChemDraw 26 TLC object tags, verified against an actual saved CDX.
 {0x801d,"tlcplate"},
 {0x801e,"tlclane"},

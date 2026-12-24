@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <wincrypt.h>
 #include <string>
 #include <vector>
 #include <map>
@@ -35,6 +36,34 @@ inline const Property* property(const std::string& name){
 inline const char* objectName(unsigned tag){for(const auto& p:objects)if(p.tag==tag)return p.name;return nullptr;}
 inline unsigned objectTag(const std::string& name){for(const auto& p:objects)if(name==p.name && (p.tag&0x8000))return p.tag;return 0;}
 inline std::string decodeText(const std::string& b,unsigned cp){if(b.empty())return {};if(!IsValidCodePage(cp))cp=1252;int n=MultiByteToWideChar(cp,cp==CP_UTF8?MB_ERR_INVALID_CHARS:0,b.data(),int(b.size()),nullptr,0);if(n<=0)throw std::runtime_error("CDX text encoding");std::wstring w(n,0);MultiByteToWideChar(cp,cp==CP_UTF8?MB_ERR_INVALID_CHARS:0,b.data(),int(b.size()),&w[0],n);n=WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),nullptr,0,nullptr,nullptr);std::string s(n,0);if(n)WideCharToMultiByte(CP_UTF8,0,w.data(),int(w.size()),&s[0],n,nullptr,nullptr);return s;}
+// CDX stores compressed EMF bytes directly. CDXML transports them as Base64.
+inline std::string imageBase64(const std::string& bytes) {
+    if (bytes.empty()) return {};
+    const DWORD flags = CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF;
+    auto data = reinterpret_cast<const BYTE*>(bytes.data());
+    DWORD n = 0;
+    if (!CryptBinaryToStringA(data,DWORD(bytes.size()),flags,nullptr,&n) || !n)
+        throw std::runtime_error("Invalid CDX compressed image");
+    std::string out(n,0);
+    if (!CryptBinaryToStringA(data,DWORD(bytes.size()),flags,&out[0],&n))
+        throw std::runtime_error("Cannot encode CDX compressed image");
+    out.resize(n);
+    return out;
+}
+inline std::string imageBytes(const std::string& text) {
+    if (text.empty()) return {};
+    DWORD n=0;
+    if (!CryptStringToBinaryA(text.data(),DWORD(text.size()),CRYPT_STRING_BASE64,nullptr,&n,nullptr,nullptr)
+        || !n || n>128u*1024*1024)
+        throw std::runtime_error("Invalid CDXML compressed image");
+    std::string out(n,0);
+    if (!CryptStringToBinaryA(text.data(),DWORD(text.size()),CRYPT_STRING_BASE64,
+                              reinterpret_cast<BYTE*>(&out[0]),&n,nullptr,nullptr))
+        throw std::runtime_error("Cannot decode CDXML compressed image");
+    out.resize(n);
+    return out;
+}
+inline bool lineHeightTag(unsigned tag) { return tag==0x702 || tag==0x706 || tag==0x707; }
 struct Reader {
     const std::string& b;size_t at=0;
     explicit Reader(const std::string& bytes):b(bytes){}
@@ -94,14 +123,18 @@ struct Decoder {
             unsigned width=type=="INT16ListWithCounts"||type=="CDXElementList"?2:4;int n=type=="CDXObjectIDArray"?int(r.remaining()/4):r.signedValue(2);if(n<0){value="NOT";n=-n;}for(int i=0;i<n;++i){if(!value.empty())value+=' ';value+=number(r.u(width));}
         }else if(type=="CDXCurvePoints"||type=="CDXCurvePoints3D"){
             unsigned n=r.u(2),dim=type=="CDXCurvePoints"?2:3;for(unsigned i=0;i<n;++i){std::vector<double> v;for(unsigned j=0;j<dim;++j)v.push_back(r.signedValue(4)/65536.0);if(dim==2)std::swap(v[0],v[1]);for(auto x:v){if(!value.empty())value+=' ';value+=number(x);}}
-        }else if(type=="Unformatted"){
+        }else if(type=="Base64")value=imageBase64(data);
+        else if(type=="Unformatted"){
             const char* hex="0123456789ABCDEF";value.reserve(data.size()*2);
             for(unsigned char b:data){value+=hex[b>>4];value+=hex[b&15];}
         }else if(type=="FLOAT64"){if(data.size()!=8)throw std::runtime_error("Invalid CDX float");double x;memcpy(&x,data.data(),8);if(!std::isfinite(x))throw std::runtime_error("Invalid CDX number");value=number(x);}
         else if(type=="INT8"||type=="UINT8"||type=="INT16"||type=="UINT16"||type=="INT32"||type=="UINT32"||type=="CDXObjectID"){
             unsigned n=type.find("8")!=std::string::npos?1:type.find("16")!=std::string::npos?2:4;
             long long v=type[0]=='I'?r.signedValue(n):(long long)r.u(n);
-            value=tag==0x804?number(v/10.0):enumName(tag,long(v));
+            // CDX stores BondSpacing and signed AngularSize in tenths.
+            if (lineHeightTag(tag))
+                value=v==0?"variable":v==1?"auto":v==65535?"65535":number(v/20.0);
+            else value=(tag==0x804||tag==0xa21)?number(v/10.0):enumName(tag,long(v));
         }else return;
         e->SetAttribute(p->name,value.c_str());
     }
@@ -164,6 +197,19 @@ struct Encoder {
         auto coordinate=[&](double a){double scaled=std::round(a*65536.0);if(!std::isfinite(scaled)||scaled<-2147483648.0||scaled>2147483647.0)throw std::runtime_error("CDX coordinate out of range");put(out,(uint32_t)(int32_t)scaled,4);};
         if(t=="CDXString"){put(out,0,2);out+=stringBytes(v,1252);}
         else if(std::string(p.name)=="ChainAngle"){if(nums.size()!=1)return false;coordinate(nums[0]);}
+        else if(lineHeightTag(p.tag)){
+            // The two reserved values are not measurements. Fixed heights are twips.
+            if(v=="variable" || v=="0") put(out,0,2);
+            else if(v=="auto" || v=="1") put(out,1,2);
+            else if(v=="65535") put(out,65535,2);
+            else {
+                if(nums.size()!=1 || !std::isfinite(nums[0]))return false;
+                const double height=std::round(nums[0]*20.0);
+                if(height<(p.tag==0x702?0:-32768) || height>(p.tag==0x702?65535:32767))
+                    throw std::runtime_error("CDX line height out of range");
+                put(out,uint16_t(int32_t(height)),2);
+            }
+        }
         else if(t=="CDXCoordinate"){if(nums.size()!=1)return false;coordinate(nums[0]);}
         else if(t=="CDXPoint2D"||t=="CDXPoint3D"||t=="CDXRectangle"){
             size_t n=t=="CDXPoint2D"?2:t=="CDXPoint3D"?3:4;if(nums.size()!=n)return false;
@@ -174,7 +220,8 @@ struct Encoder {
             if(t!="CDXObjectIDArray")put(out,notList?-int(nums.size()):int(nums.size()),2);for(auto a:nums)put(out,(uint32_t)a,t=="INT16ListWithCounts"||t=="CDXElementList"?2:4);
         }else if(t=="CDXCurvePoints"||t=="CDXCurvePoints3D"){
             unsigned dim=t=="CDXCurvePoints"?2:3;if(nums.size()%dim)return false;put(out,nums.size()/dim,2);for(size_t i=0;i<nums.size();i+=dim)for(unsigned j=0;j<dim;++j)coordinate(nums[i+(dim==2?dim-j-1:j)]);
-        }else if(t=="Unformatted"){
+        }else if(t=="Base64")out=imageBytes(v);
+        else if(t=="Unformatted"){
             int high=-1;for(unsigned char ch:v){if(std::isspace(ch))continue;
                 int digit=ch>='0'&&ch<='9'?ch-'0':ch>='a'&&ch<='f'?ch-'a'+10:ch>='A'&&ch<='F'?ch-'A'+10:-1;
                 if(digit<0)throw std::runtime_error("Invalid CDX hexadecimal payload");
@@ -182,7 +229,7 @@ struct Encoder {
             if(high>=0)throw std::runtime_error("Truncated CDX hexadecimal payload");
         }else if(t=="FLOAT64"){if(nums.size()!=1||!std::isfinite(nums[0]))return false;out.assign(reinterpret_cast<const char*>(&nums[0]),8);}
         else if(t=="INT8"||t=="UINT8"||t=="INT16"||t=="UINT16"||t=="INT32"||t=="UINT32"||t=="CDXObjectID"){
-            long val;if(!enumValue(p.tag,v,val)){if(nums.size()!=1)return false;val=(long)std::lround(nums[0]*(p.tag==0x804?10:1));}put(out,val,t.find("8")!=std::string::npos?1:t.find("16")!=std::string::npos?2:4);
+            long val;if(!enumValue(p.tag,v,val)){if(nums.size()!=1)return false;val=(long)std::lround(nums[0]*((p.tag==0x804||p.tag==0xa21)?10:1));}put(out,val,t.find("8")!=std::string::npos?1:t.find("16")!=std::string::npos?2:4);
         }else return false;return true;
     }
     void scan(tinyxml2::XMLElement* e,unsigned depth=0){if(depth>128)throw std::runtime_error("XML nesting too deep");nextId=std::max(nextId,e->UnsignedAttribute("id")+1);for(auto* c=e->FirstChildElement();c;c=c->NextSiblingElement())scan(c,depth+1);}
