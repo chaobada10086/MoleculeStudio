@@ -538,6 +538,7 @@ static bool aiRecognitionAvailable(){
 #include "page_brush.hpp"
 #include "page_brush_export.hpp"
 #include "left_quick_toolbar.hpp"
+#include "custom_toolbar_buttons.hpp"
 struct TemplateThumbnail;
 struct WorkspaceResult {
     enum Kind { Command, Settings, Ring, Bio, Reagent, Drug, UserTemplate, Name, Smiles, Resolved, History };
@@ -781,7 +782,12 @@ struct App : TextEditHost {
     elementpalette::Palette elements;
     void initializeElements();void selectElement(int z);void placeElement(Vec2 point);void recolorElement(int z);void elementPaletteCheck(const std::string& dir);
     LeftQuickToolbar leftToolbar;
+    studio_custom_toolbar::Config customToolbarConfig;
+    studio_custom_toolbar::FloatingButtonManager floatingButtons;
     void initializeLeftToolbar();
+    std::vector<studio_custom_toolbar::ToolItem> buildCustomToolCatalog()const;
+    void applyCustomToolbarConfig(bool save=true);
+    void openCustomizeToolbar();
     int leftGutterPx()const{return (reviewEditor||isNmrPage())?0:int(LeftQuickToolbar::gutterWidth*scale);}
     Session s;HWND h=0,canvas=0,hbar=0,vbar=0,edit=0,apply=0,cancel=0,tip=0;HDC dc=0;HGLRC rc=0;std::unique_ptr<render::Backend> gl;compatible::Renderer* compatibleRenderer=nullptr;bool closeChecking=false,canvasDestroySeen=false,rendererReleasedBeforeCanvasDestroy=false;
 #ifdef MOLECULE_STUDIO_DX11
@@ -958,7 +964,8 @@ if(rc){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(rc);rc=nullptr;}if(dc){R
         wchar_t cls[96]={};
         GetClassNameW(candidate,cls,96);
         if(_wcsicmp(cls,L"tooltips_class32")==0||_wcsicmp(cls,L"MoleculeStudioTip")==0||
-           _wcsicmp(cls,L"MoleculeStudioNameLinkTip")==0)return false;
+           _wcsicmp(cls,L"MoleculeStudioNameLinkTip")==0||
+           _wcsicmp(cls,L"MoleculeStudioFloatingButton")==0)return false;
         if(wcscmp(cls,L"#32768")==0||_wcsicmp(cls,L"ComboLBox")==0)return true;
         if(candidate==workspacePanel)return true;
         const LONG_PTR style=GetWindowLongPtrW(candidate,GWL_STYLE);
@@ -1033,6 +1040,7 @@ if(rc){wglMakeCurrent(nullptr,nullptr);wglDeleteContext(rc);rc=nullptr;}if(dc){R
             else KillTimer(h,kRibbonAutoHideTimer);
         }
         layout();invalidate();
+        if(h&&IsWindowVisible(h))RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
     }
     void noteTopPointerMove(float x,float y,bool fromNcCaption=false){
         if(ribbonAutoSuppressed){
@@ -1531,7 +1539,7 @@ void cdxmlColorCheck(const std::string& dir);
         arrowToolPreview=RectF();
         if(elements.bar)ShowWindow(elements.bar,(reviewEditor||isNmrPage())?SW_HIDE:SW_SHOW);
         if(leftToolbar.hwnd){
-            if(reviewEditor||isNmrPage()){leftToolbar.closeFlyout(false);ShowWindow(leftToolbar.hwnd,SW_HIDE);}
+            if(reviewEditor||isNmrPage()){leftToolbar.closeFlyout(false);ShowWindow(leftToolbar.hwnd,SW_HIDE);floatingButtons.layout(RECT{},scale,false);}
             else ShowWindow(leftToolbar.hwnd,SW_SHOW);
         }
         if(reviewEditor){
@@ -1682,17 +1690,24 @@ void cdxmlColorCheck(const std::string& dir);
             SetWindowPos(modelPanel.hwnd,nullptr,left,top,std::max(1,width-reserved-left),ch+sb,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);}
         if(!leftToolbar.hwnd)initializeLeftToolbar();
         leftToolbar.scale=scale;
-        SetWindowPos(leftToolbar.hwnd,nullptr,int(LeftQuickToolbar::railInsetLeft*scale),top,int(LeftQuickToolbar::railWindowWidth*scale),ch+sb,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
-        leftToolbar.syncFromHost();
-        if(!elements.bar)initializeElements();elements.scale=scale;SetWindowPos(elements.bar,nullptr,leftGutter+(modelPanel.hwnd?0:cw),top,ew,ch,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
-        // Batch children without synchronous paints during native edge tracking.
-        HDWP positions=BeginDeferWindowPos(3);
-        if(positions)positions=DeferWindowPos(positions,canvas,0,canvasLeft,top,cw,ch,SWP_NOZORDER|SWP_NOACTIVATE);
+        if(!elements.bar)initializeElements();
+        elements.scale=scale;
+        // Batch all 5 chrome/canvas child windows in one atomic DeferWindowPos to eliminate staggered redraws.
+        HDWP positions=BeginDeferWindowPos(5);
+        if(positions)positions=DeferWindowPos(positions,leftToolbar.hwnd,0,int(LeftQuickToolbar::railInsetLeft*scale),top,int(LeftQuickToolbar::railWindowWidth*scale),ch+sb,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
+        if(positions)positions=DeferWindowPos(positions,elements.bar,0,leftGutter+(modelPanel.hwnd?0:cw),top,ew,ch,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
+        if(positions)positions=DeferWindowPos(positions,canvas,0,canvasLeft,top,cw,ch,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
         if(positions)positions=DeferWindowPos(positions,hbar,0,canvasLeft,top+ch,cw,sb,SWP_NOZORDER|SWP_NOACTIVATE);
         if(positions)positions=DeferWindowPos(positions,vbar,0,leftGutter+cw+ew,top,sb,ch,SWP_NOZORDER|SWP_NOACTIVATE);
         if(positions)EndDeferWindowPos(positions);
-        else {MoveWindow(canvas,canvasLeft,top,cw,ch,FALSE);MoveWindow(hbar,canvasLeft,top+ch,cw,sb,FALSE);MoveWindow(vbar,leftGutter+cw+ew,top,sb,ch,FALSE);}
+        else {
+            SetWindowPos(leftToolbar.hwnd,nullptr,int(LeftQuickToolbar::railInsetLeft*scale),top,int(LeftQuickToolbar::railWindowWidth*scale),ch+sb,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
+            SetWindowPos(elements.bar,nullptr,leftGutter+(modelPanel.hwnd?0:cw),top,ew,ch,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
+            MoveWindow(canvas,canvasLeft,top,cw,ch,FALSE);MoveWindow(hbar,canvasLeft,top+ch,cw,sb,FALSE);MoveWindow(vbar,leftGutter+cw+ew,top,sb,ch,FALSE);
+        }
+        leftToolbar.syncFromHost();
         ShowWindow(hbar,cw?SW_SHOW:SW_HIDE);ShowWindow(vbar,cw?SW_SHOW:SW_HIDE);
+        {RECT canvasInParent={canvasLeft,top,canvasLeft+cw,top+ch};floatingButtons.layout(canvasInParent,scale,!(reviewEditor||isNmrPage())&&cw>0&&ch>0);}
         updateScrollbars(true);
         if(reserved){bool rescale=ai.dockScale!=scale;if(rescale){ai.dockScale=scale;ai.updateFont();}int dockTop=int(groupsTop*scale);SetWindowPos(ai.hwnd,nullptr,width-reserved,dockTop,reserved-int(12*scale),std::max(60,height-dockTop-int(footerHeight()*scale)),SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);if(rescale)ai.layout();}
         for(auto& b:quick){
@@ -3583,7 +3598,100 @@ void App::initializeLeftToolbar(){
     leftToolbar.onFocusCanvas=[this](){
         if(canvas)SetFocus(focusSurface());
     };
+    leftToolbar.onCustomize=[this](){
+        openCustomizeToolbar();
+    };
+    leftToolbar.onStateSynced=[this](const LeftQuickToolbar::HostState& st,bool force){
+        floatingButtons.syncState(st,force);
+    };
+    leftToolbar.onCustomSlotContext=[this](size_t customIndex,int action){
+        if(action==3){openCustomizeToolbar();return;}
+        if(customIndex>=customToolbarConfig.sidebar.size())return;
+        if(action==1){
+            studio_custom_toolbar::FloatingSpec sp;
+            sp.tool=customToolbarConfig.sidebar[customIndex];
+            sp.tool.id="float.custom."+std::to_string(customToolbarConfig.floating.size());
+            int n=int(customToolbarConfig.floating.size());
+            sp.x=28.f+float((n%5)*60);sp.y=28.f+float((n/5)*60);
+            sp.w=(sp.tool.icon.empty()&&sp.tool.arrowPresetId==0)?96.f:48.f;
+            sp.h=(sp.tool.icon.empty()&&sp.tool.arrowPresetId==0)?38.f:48.f;
+            customToolbarConfig.floating.push_back(std::move(sp));
+            applyCustomToolbarConfig(true);
+        }else if(action==2){
+            customToolbarConfig.sidebar.erase(customToolbarConfig.sidebar.begin()+ptrdiff_t(customIndex));
+            applyCustomToolbarConfig(true);
+        }
+    };
+    floatingButtons.onExecute=leftToolbar.onExecute;
+    floatingButtons.onChooseArrow=leftToolbar.onChooseArrow;
+    floatingButtons.onFocusCanvas=leftToolbar.onFocusCanvas;
+    floatingButtons.onOpenCustomize=leftToolbar.onCustomize;
+    floatingButtons.onToolTip=leftToolbar.onToolTip;
+    floatingButtons.onChanged=[this](){
+        customToolbarConfig.floating=floatingButtons.items;
+        studio_custom_toolbar::saveConfig(customToolbarConfig,apppaths::dataFile(L"interface.ini"));
+    };
+    floatingButtons.attach(h);
+    customToolbarConfig=studio_custom_toolbar::loadConfig(apppaths::dataFile(L"interface.ini"));
+    applyCustomToolbarConfig(false);
     leftToolbar.syncFromHost(true);
+    floatingButtons.syncState(leftToolbar.cachedState,true);
+}
+std::vector<studio_custom_toolbar::ToolItem> App::buildCustomToolCatalog()const{
+    std::vector<studio_custom_toolbar::ToolItem> out;
+    std::set<std::string> seen;
+    auto push=[&](const std::string& cat,const std::string& id,const std::string& label,const std::string& ic,const std::string& cmd,int arg=0,uint32_t ap=0){
+        if(label.empty()||cmd.empty()||cmd=="@customizeToolbar")return;
+        std::string key=cmd+"#"+std::to_string(arg)+"#"+std::to_string(ap);
+        if(!seen.insert(key).second)return;
+        studio_custom_toolbar::ToolItem t;
+        t.category=cat;t.id=id;t.label=label;t.icon=ic;t.cmd=cmd;t.arg=arg;t.arrowPresetId=ap;
+        out.push_back(std::move(t));
+    };
+    for(size_t i=0;i<leftToolbar.builtInSlotCount&&i<leftToolbar.slots.size();++i){
+        const auto& sl=leftToolbar.slots[i];
+        std::string cat=sl.isFlyout?sl.groupTitle:"常用工具";
+        for(const auto& e:sl.items)push(cat,e.id,e.label,e.icon,e.cmd,e.arg,e.arrowPresetId);
+    }
+    for(const auto& b:chemistryQuick)push("化学工具",b.id,b.label,b.icon,b.cmd,b.arg);
+    auto addGroups=[&](const std::string& fallbackCat,const std::vector<Group>& gs){
+        for(const auto& g:gs){
+            std::string cat=g.name.empty()?fallbackCat:g.name;
+            for(const auto& b:g.items)push(cat,b.id,b.label,b.icon,b.cmd,b.arg);
+        }
+    };
+    addGroups("常用工具",groups);
+    addGroups("基本图形",graphicsGroups);
+    addGroups("文字",textGroups);
+    addGroups("机理",mechanismGroups);
+    addGroups("表格",tableGroups);
+    addGroups("模板",templateGroups);
+    addGroups("AI",aiGroups);
+    addGroups("数据库",databaseGroups);
+    return out;
+}
+void App::applyCustomToolbarConfig(bool save){
+    std::vector<LeftQuickToolbar::Entry> entries;
+    entries.reserve(customToolbarConfig.sidebar.size());
+    for(size_t i=0;i<customToolbarConfig.sidebar.size();++i){
+        const auto& t=customToolbarConfig.sidebar[i];
+        entries.push_back(LeftQuickToolbar::Entry{
+            "left.custom."+std::to_string(i),t.label,t.icon,t.cmd,t.arg,t.arrowPresetId,true,true
+        });
+    }
+    leftToolbar.setCustomSidebarEntries(entries);
+    leftToolbar.validateCommands(s);
+    leftToolbar.syncFromHost(true);
+    floatingButtons.items=customToolbarConfig.floating;
+    floatingButtons.rebuild();
+    floatingButtons.syncState(leftToolbar.cachedState,true);
+    if(save)studio_custom_toolbar::saveConfig(customToolbarConfig,apppaths::dataFile(L"interface.ini"));
+}
+void App::openCustomizeToolbar(){
+    auto catalog=buildCustomToolCatalog();
+    studio_custom_toolbar::showCustomizeDialog(h,catalog,customToolbarConfig,[this](){
+        applyCustomToolbarConfig(true);
+    });
 }
 #include "canvas_pointer.hpp"
 LRESULT CALLBACK canvasProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetWindowLongPtrW(h,GWLP_USERDATA);if(m==WM_NCCREATE){a=(App*)((CREATESTRUCTW*)lp)->lpCreateParams;SetWindowLongPtrW(h,GWLP_USERDATA,(LONG_PTR)a);a->canvas=h;}if(!a)return DefWindowProcW(h,m,wp,lp);if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_MBUTTONDOWN){if(a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);}if(m==WM_LBUTTONDOWN||m==WM_RBUTTONDOWN||m==WM_MBUTTONDOWN||m==WM_MOUSEWHEEL||m==WM_KEYDOWN||m==WM_CHAR){
@@ -4179,9 +4287,9 @@ LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
     case WM_DRAWITEM:if(a->paintWorkspaceRow(*reinterpret_cast<const DRAWITEMSTRUCT*>(lp))||a->drawTextSwatch((DRAWITEMSTRUCT*)lp)||a->drawShapeItem((DRAWITEMSTRUCT*)lp)||a->drawGraphicStyleItem((DRAWITEMSTRUCT*)lp)||a->drawArrowMenuItem((DRAWITEMSTRUCT*)lp))return TRUE;break;
     case WM_ENTERSIZEMOVE:if(a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);a->liveSizing=true;return 0;
     case WM_EXITSIZEMOVE:KillTimer(h,71);a->liveSizing=false;a->resizePending=false;if(a->canvas){a->layout();a->invalidate();}return 0;
-    case WM_MOVE:if(a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);break;
-    case WM_SHOWWINDOW:if(!wp&&a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);break;
-    case WM_SIZE:if(a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);if(wp==SIZE_MINIMIZED)return 0;if(a->canvas){if(a->liveSizing){if(!a->resizePending){a->resizePending=true;SetTimer(h,71,33,0);}}else{a->layout();a->invalidate();}}return 0;
+    case WM_MOVE:if(a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);a->floatingButtons.repositionAll();break;
+    case WM_SHOWWINDOW:if(!wp&&a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);a->floatingButtons.setVisible(wp!=FALSE&&!(a->reviewEditor||a->isNmrPage()));break;
+    case WM_SIZE:if(a->leftToolbar.flyoutOpen())a->leftToolbar.closeFlyout(false);if(wp==SIZE_MINIMIZED){a->floatingButtons.setVisible(false);return 0;}if(a->canvas){if(a->liveSizing){if(!a->resizePending){a->resizePending=true;SetTimer(h,71,33,0);}}else{a->layout();a->invalidate();}}return 0;
     case WM_GETMINMAXINFO:{auto p=(MINMAXINFO*)lp;MONITORINFO monitor={};monitor.cbSize=sizeof(monitor);if(GetMonitorInfoW(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&monitor)){p->ptMaxPosition.x=monitor.rcWork.left-monitor.rcMonitor.left;p->ptMaxPosition.y=monitor.rcWork.top-monitor.rcMonitor.top;p->ptMaxSize.x=monitor.rcWork.right-monitor.rcWork.left;p->ptMaxSize.y=monitor.rcWork.bottom-monitor.rcWork.top;}int minW=int(800*a->scale),minH=int(500*a->scale);if(p->ptMaxSize.x>0)minW=std::min(minW,int(p->ptMaxSize.x*3/4));if(p->ptMaxSize.y>0)minH=std::min(minH,int(p->ptMaxSize.y*3/4));p->ptMinTrackSize.x=minW;p->ptMinTrackSize.y=minH;if(a->testing){p->ptMaxTrackSize.x=8192;p->ptMaxTrackSize.y=8192;}return 0;}
     case WM_DPICHANGED:{a->scale=HIWORD(wp)/96.f;auto r=(RECT*)lp;SetWindowPos(h,0,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER);a->layout();return 0;}
     case WM_ERASEBKGND:return 1;
@@ -4283,7 +4391,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
     case WM_DROPFILES:if(a->host){a->host->dropFiles((HDROP)wp);return 0;}break;
     case WM_NOTIFY:if(a->textEditor.notify((NMHDR*)lp)){if(!a->textEditor.loading&&((NMHDR*)lp)->code==EN_SELCHANGE)a->syncTextControls();return 0;}break;
     case WM_COMMAND:if((HWND)lp==a->workspaceEdit&&a->workspaceEdit&&HIWORD(wp)==EN_CHANGE){a->updateWorkspaceResults();return 0;}if((HWND)lp==a->workspaceList&&a->workspaceList&&HIWORD(wp)==LBN_SELCHANGE){a->previewWorkspaceResult();a->showWorkspaceResults();return 0;}if(LOWORD(wp)==403){if(a->colorBox&&IsWindowVisible(a->colorBox)){GetWindowRect(a->colorBox,&a->pendingColorAnchor);a->hasPendingColorAnchor=true;a->pendingColorAnchorRight=false;a->pendingColorHasClamp=false;}a->execute(Button("","文字颜色","","@color"));a->hasPendingColorAnchor=false;a->pendingColorHasClamp=false;return 0;}if(LOWORD(wp)==304||LOWORD(wp)==305){a->finishText(LOWORD(wp)==304);return 0;}if((LOWORD(wp)==401||LOWORD(wp)==402)&&(HIWORD(wp)==CBN_SELCHANGE||HIWORD(wp)==CBN_KILLFOCUS)){a->styleFromBox((HWND)lp,HIWORD(wp)==CBN_SELCHANGE);return 0;}if(LOWORD(wp)==301&&HIWORD(wp)==EN_CHANGE&&!a->textEditor.loading)a->textEditor.noteContentChange();return 0;
-    case studio_i18n::languageMessage:a->elements.refresh();a->leftToolbar.refresh(true);if(a->elements.active){auto message=studio_i18n::tr(L"元素 %s：点击画布添加或替换原子，Esc 退出");auto slot=message.find(L"%s");if(slot!=std::wstring::npos)message.replace(slot,2,W(elementpalette::Palette::symbol(a->elements.active)));a->status=U(message);}a->ai.bgValid=false;a->layout();a->invalidate();return 0;
+    case studio_i18n::languageMessage:a->elements.refresh();a->leftToolbar.refresh(true);a->floatingButtons.syncState(a->leftToolbar.cachedState,true);if(a->elements.active){auto message=studio_i18n::tr(L"元素 %s：点击画布添加或替换原子，Esc 退出");auto slot=message.find(L"%s");if(slot!=std::wstring::npos)message.replace(slot,2,W(elementpalette::Palette::symbol(a->elements.active)));a->status=U(message);}a->ai.bgValid=false;a->layout();a->invalidate();return 0;
     case WM_APP+185:{
         const ObjectId site=ObjectId(wp);
         auto input=std::move(a->textEditor.pendingSiteChoices);
@@ -4291,7 +4399,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
             a->fragmentAnalysis("enumerate-drawing",site,input);
         return 0;
     }
-    case WM_APP+183:a->s.refresh();a->elements.refresh();a->leftToolbar.refresh(true);a->invalidate();return 0;
+    case WM_APP+183:a->s.refresh();a->elements.refresh();a->leftToolbar.refresh(true);a->floatingButtons.syncState(a->leftToolbar.cachedState,true);a->invalidate();return 0;
     case WM_APP+31:a->invalidate();return 0;
     case WM_APP+40:{
         // One-shot startup fit after the window has reached its final size.
@@ -4317,7 +4425,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM wp,LPARAM lp){auto a=(App*)GetW
         // clipboard first - pasting later needs a fresh copy either way.
         if(!a->host){if(!a->clipboardChecking)OleSetClipboard(nullptr);if(g_oleClipboard){g_oleClipboard->Release();g_oleClipboard=nullptr;}}
         a->shutdownRenderer();DestroyWindow(h);return 0;
-    case WM_DESTROY:a->stopCasPreview();KillTimer(h,0x4DB5);KillTimer(h,App::kRibbonAutoHideTimer);a->leftToolbar.destroy();if(a->copyNotice){DestroyWindow(a->copyNotice);a->copyNotice=nullptr;}a->clearDraft();if(a->toolTip){DestroyWindow(a->toolTip);a->toolTip=nullptr;}if(a->toolTipFont){DeleteObject(a->toolTipFont);a->toolTipFont=nullptr;}a->shutdownRenderer();if(a->host)a->host->tabDestroyed(a);
+    case WM_DESTROY:a->stopCasPreview();KillTimer(h,0x4DB5);KillTimer(h,App::kRibbonAutoHideTimer);a->floatingButtons.destroy();a->leftToolbar.destroy();if(a->copyNotice){DestroyWindow(a->copyNotice);a->copyNotice=nullptr;}a->clearDraft();if(a->toolTip){DestroyWindow(a->toolTip);a->toolTip=nullptr;}if(a->toolTipFont){DeleteObject(a->toolTipFont);a->toolTipFont=nullptr;}a->shutdownRenderer();if(a->host)a->host->tabDestroyed(a);
         if(a->quitOnDestroy){
             // Last window: see WM_CLOSE - never let the OLE clipboard render
             // every format synchronously while the process tears down.

@@ -564,7 +564,8 @@ struct TabHost {
             break;
         case WM_ENTERSIZEMOVE:t->liveSizing=true;if(t->active>=0&&t->active<int(t->tabs.size()))studio_i18n::sendMessage(t->tabs[t->active]->h,WM_ENTERSIZEMOVE,0,0);return 0;
         case WM_EXITSIZEMOVE:KillTimer(h,71);t->resizePending=false;t->liveSizing=false;t->layout();if(t->active>=0&&t->active<int(t->tabs.size()))studio_i18n::sendMessage(t->tabs[t->active]->h,WM_EXITSIZEMOVE,0,0);InvalidateRect(h,0,FALSE);return 0;
-        case WM_SIZE:if(t->liveSizing){if(!t->resizePending){t->resizePending=true;SetTimer(h,71,33,0);}}else{t->layout();InvalidateRect(h,0,FALSE);}return 0;
+        case WM_MOVE:if(t->active>=0&&t->active<int(t->tabs.size()))studio_i18n::sendMessage(t->tabs[t->active]->h,WM_MOVE,0,0);return 0;
+        case WM_SIZE:if(wp==SIZE_MINIMIZED){if(t->active>=0&&t->active<int(t->tabs.size()))t->tabs[t->active]->floatingButtons.setVisible(false);return 0;}if(t->liveSizing){if(!t->resizePending){t->resizePending=true;SetTimer(h,71,33,0);}}else{t->layout();InvalidateRect(h,0,FALSE);}return 0;
         case WM_TIMER:if(wp==71){KillTimer(h,71);t->resizePending=false;t->layout();if(t->active>=0&&t->active<int(t->tabs.size()))studio_i18n::sendMessage(t->tabs[t->active]->h,WM_TIMER,71,0);return 0;}break;
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{

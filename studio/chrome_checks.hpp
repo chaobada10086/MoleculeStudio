@@ -27,42 +27,49 @@ void App::chromeCheck(const std::string& dir){
             for(auto pt:p.points){if(b.empty())b=Box(pt,pt);else b.add(pt);}
             return b;
         };
+        double prevRadiusPx=0.;
         for(double zoom:{.5,1.,2.,3.}){
             auto v=s.view();v.center=Vec2(0,0);v.scale=zoom;s.setView(v);
             const double dpd=v.docPerDevice();
+            const double zs=studio_capture::zoomScale(v,s.doc.defaultBondLength());
+            const double expectedStroke=studio_capture::scaledStrokePx(studio_capture::strokePx,zs);
+            const double expectedBondStroke=studio_capture::scaledStrokePx(studio_capture::bondStrokePx,zs);
             // OH nucleus-label pill capture
             const auto ohMarker=s.captureMarker(ObjectRef(ObjectKind::Atom,oh));
             require(ohMarker.kind==render::PrimKind::Polygon&&ohMarker.points.size()>=24,"OH capture is a smooth rounded polygon");
             require(ohMarker.style.stroke.enabled&&ohMarker.style.stroke.rgba==studio_capture::blue,"OH capture uses shared stroke");
             require(ohMarker.style.fill.enabled&&ohMarker.style.fill.rgba==0x145CE83Au,"OH capture uses pale sky blue fill");
-            require(std::abs(ohMarker.style.strokeWidth/dpd-studio_capture::strokePx)<1e-4,"OH capture stroke width stays stable across zoom");
+            require(std::abs(ohMarker.style.strokeWidth/dpd-expectedStroke)<1e-4,"OH capture stroke width scales smoothly with zoom");
             const Box ohBox=polyBounds(ohMarker);
             require(ohBox.width()>ohBox.height(),"OH capture is a horizontal pill, not a square");
             require(length((ohBox.min+ohBox.max)*.5-ohCenter)<1e-4,"OH pill centers on glyph envelope");
-            require(ohBox.min.x<ohLabel.min.x-12.*dpd&&ohBox.max.x>ohLabel.max.x+12.*dpd&&
-                    ohBox.min.y<ohLabel.min.y-9.5*dpd&&ohBox.max.y>ohLabel.max.y+9.5*dpd,"OH pill provides generous even padding");
+            require(ohBox.min.x<ohLabel.min.x-12.*zs*dpd&&ohBox.max.x>ohLabel.max.x+12.*zs*dpd&&
+                    ohBox.min.y<ohLabel.min.y-9.5*zs*dpd&&ohBox.max.y>ohLabel.max.y+9.5*zs*dpd,"OH pill provides proportional padding");
             double cornerClear=1e100;
             for(auto pt:ohMarker.points)cornerClear=std::min(cornerClear,length(pt-ohBox.min));
-            require(std::abs(cornerClear/dpd-9.*(std::sqrt(2.)-1.))<.01,"OH frame maintains fixed pixel corner radius");
+            require(std::abs(cornerClear/dpd-9.*zs*(std::sqrt(2.)-1.))<.02,"OH frame maintains proportional corner radius");
             // Unlabeled carbon / endpoint circular capture
             const auto cMarker=s.captureMarker(ObjectRef(ObjectKind::Atom,c1));
             require(cMarker.points.size()==48,"unlabeled carbon capture is a 48-point circle");
             require(cMarker.style.stroke.rgba==studio_capture::blue&&cMarker.style.fill.rgba==studio_capture::fill,"unlabeled carbon uses shared endpoint palette");
-            require(std::abs(cMarker.style.strokeWidth/dpd-studio_capture::strokePx)<1e-4,"unlabeled carbon stroke stays stable across zoom");
+            require(std::abs(cMarker.style.strokeWidth/dpd-expectedStroke)<1e-4,"unlabeled carbon stroke scales smoothly with zoom");
+            const double expectedRadius=studio_capture::radiusPx*zs;
+            require(expectedRadius>=prevRadiusPx-1e-6,"unlabeled carbon radius scales monotonically with zoom");
+            prevRadiusPx=expectedRadius;
             for(auto pt:cMarker.points)
-                require(std::abs(length(pt-Vec2(-26,0))/dpd-studio_capture::radiusPx)<1e-3,"unlabeled carbon radius stays constant in device pixels");
+                require(std::abs(length(pt-Vec2(-26,0))/dpd-expectedRadius)<1e-3,"unlabeled carbon radius matches dynamic zoom scale");
             // Whole chemical bond capture: distinct orange ribbon sleeve
             const auto bMarker=s.captureMarker(ObjectRef(ObjectKind::Bond,cc));
             require(bMarker.points.size()>=20,"bond capture is a rounded polygon");
             require(bMarker.style.stroke.rgba==studio_capture::bondStroke&&bMarker.style.fill.rgba==studio_capture::bondFill,"bond capture uses distinct orange palette");
-            require(std::abs(bMarker.style.strokeWidth/dpd-studio_capture::bondStrokePx)<1e-4,"bond capture stroke stays stable across zoom");
+            require(std::abs(bMarker.style.strokeWidth/dpd-expectedBondStroke)<1e-4,"bond capture stroke scales smoothly with zoom");
             const Box bBox=polyBounds(bMarker);
             require(bBox.width()>bBox.height()&&length((bBox.min+bBox.max)*.5-Vec2(-13,0))<1e-3,"bond capture aligns cleanly along bond");
-            require(bBox.height()<2.*studio_capture::radiusPx*dpd,"single-bond sleeve is slimmer than endpoint circle");
+            require(bBox.height()<2.*expectedRadius*dpd,"single-bond sleeve is slimmer than endpoint circle");
             const Box ink(Vec2(0,-dpd),Vec2(26,dpd));
-            const Box originalExtent=polyBounds(studio_capture::bondMarker(s.view(),Vec2(-26,0),Vec2(0,0),ink));
-            require(std::abs(originalExtent.width()-std::max(24.*dpd,26.+6.*dpd))<1e-4&&std::abs(originalExtent.height()-20.*dpd)<1e-4,
-                    "whole-bond highlight spans the visible stroke with screen-space padding");
+            const Box originalExtent=polyBounds(studio_capture::bondMarker(s.view(),Vec2(-26,0),Vec2(0,0),ink,s.doc.defaultBondLength()));
+            require(std::abs(originalExtent.width()-std::max(24.*zs*dpd,26.+6.*zs*dpd))<1e-4&&std::abs(originalExtent.height()-20.*zs*dpd)<1e-4,
+                    "whole-bond highlight spans the visible stroke with dynamic padding");
         }
         // Drive actual Session::overlay(true) and capture visual snapshots via screenshot().
         auto snapView=s.view();snapView.center=Vec2(0,0);snapView.scale=2.;s.setView(snapView);

@@ -36,6 +36,9 @@ struct LeftQuickToolbar {
         bool isFlyout = false;
         bool isArrowGroup = false;
         bool isColorSlot = false;
+        bool isCustomSlot = false;
+        bool isCustomizeSlot = false;
+        size_t customIndex = 0;
         size_t activeItem = 0;
         std::vector<Entry> items;
         RectF rect;
@@ -148,6 +151,10 @@ struct LeftQuickToolbar {
     std::function<RECT()> queryCanvasRect;
     std::function<std::string(const Button&, bool)> onToolTip;
     std::function<void()> onFocusCanvas;
+    std::function<void()> onCustomize;
+    std::function<void(size_t, int)> onCustomSlotContext;
+    std::function<void(const HostState&, bool)> onStateSynced;
+    size_t builtInSlotCount = 0;
 
     static constexpr UINT kHoldTimer = 201;
     static constexpr UINT kTipTimer = 202;
@@ -373,7 +380,42 @@ struct LeftQuickToolbar {
             s.items.push_back(Entry{"left.color", "颜色", "color", "@color", 0, 0, true, true});
             slots.push_back(std::move(s));
         }
+        builtInSlotCount = slots.size();
+        appendCustomizeSlot();
         buildPatternCategories();
+    }
+
+    void appendCustomizeSlot() {
+        Slot c;
+        c.id = "left.customize";
+        c.groupTitle = "自定义按钮";
+        c.dividerBefore = true;
+        c.isFlyout = false;
+        c.isCustomizeSlot = true;
+        c.items.push_back(Entry{"left.customize", "自定义侧边栏与悬浮按钮", "customize", "@customizeToolbar", 0, 0, false, true});
+        slots.push_back(std::move(c));
+    }
+
+    void setCustomSidebarEntries(const std::vector<Entry>& customEntries) {
+        if (slots.size() > builtInSlotCount) slots.resize(builtInSlotCount);
+        for (size_t i = 0; i < customEntries.size(); ++i) {
+            Slot s;
+            s.id = customEntries[i].id.empty() ? ("left.custom." + std::to_string(i)) : customEntries[i].id;
+            s.groupTitle = customEntries[i].label;
+            s.dividerBefore = (i == 0);
+            s.isFlyout = false;
+            s.isCustomSlot = true;
+            s.customIndex = i;
+            s.items.push_back(customEntries[i]);
+            slots.push_back(std::move(s));
+        }
+        appendCustomizeSlot();
+        if (hwnd && IsWindow(hwnd)) {
+            RECT rc;
+            GetClientRect(hwnd, &rc);
+            if (rc.right > 0 && rc.bottom > 0 && scale > 0.f) layoutRail(rc.right / scale, rc.bottom / scale);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
     }
 
     void buildPatternCategories() {
@@ -442,7 +484,13 @@ struct LeftQuickToolbar {
     bool slotActive(size_t index, const HostState& st) const {
         if (index >= slots.size()) return false;
         const auto& slot = slots[index];
-        if (slot.isColorSlot) return false;
+        if (slot.isColorSlot || slot.isCustomizeSlot) return false;
+        if (slot.isCustomSlot && !slot.items.empty() && slot.items[0].arrowPresetId != 0) {
+            if (st.modelBlocksDrawing || st.partialChargePlacement != 0 || st.radicalPlacing || st.ringPlacing || st.patternPlacing || st.modalOverride)
+                return false;
+            const auto* p = arrows::presetByCommand(st.activeCommand);
+            return p && p->presetId == slot.items[0].arrowPresetId;
+        }
         if (slot.isArrowGroup) {
             if (st.modelBlocksDrawing || st.partialChargePlacement != 0 || st.radicalPlacing || st.ringPlacing || st.patternPlacing || st.modalOverride)
                 return false;
@@ -506,6 +554,7 @@ struct LeftQuickToolbar {
         if (force || nextKey != lastSyncKey) {
             lastSyncKey = std::move(nextKey);
             refresh();
+            if (onStateSynced) onStateSynced(cachedState, force);
         }
     }
 
@@ -880,14 +929,43 @@ struct LeftQuickToolbar {
                                slot.rect.Y + (slot.rect.Height - tile) * 0.5f, tile, tile);
                 const auto cTheme = studio_ui::ColorPickerTheme::current();
                 studio_ui::paintSwatchTile(g, tileRect, cachedState.activeColor, opened, false, false, cTheme);
-            } else if (slot.isArrowGroup) {
-                uint32_t displayPreset = cachedState.arrowPreset;
+            } else if (slot.isCustomizeSlot) {
+                const float side = std::min(19.f, std::max(14.f, slot.rect.Width - 10.f));
+                RectF glyph(slot.rect.X + (slot.rect.Width - side) * 0.5f,
+                            slot.rect.Y + (slot.rect.Height - side) * 0.5f, side, side);
+                auto st = g.Save();
+                g.TranslateTransform(glyph.X, glyph.Y);
+                g.ScaleTransform(glyph.Width / 28.f, glyph.Height / 28.f);
+                GraphicsPath box;
+                studio_ui::roundPath(box, RectF(4.f, 4.f, 20.f, 20.f), 5.f);
+                Pen dash(glyphColor, 1.5f);
+                dash.SetDashStyle(DashStyleDash);
+                g.DrawPath(&dash, &box);
+                Pen plusPen(glyphColor, 1.8f);
+                plusPen.SetStartCap(LineCapRound);
+                plusPen.SetEndCap(LineCapRound);
+                g.DrawLine(&plusPen, 14.f, 9.5f, 14.f, 18.5f);
+                g.DrawLine(&plusPen, 9.5f, 14.f, 18.5f, 14.f);
+                g.Restore(st);
+            } else if (slot.isArrowGroup || (slot.isCustomSlot && entry.arrowPresetId != 0)) {
+                uint32_t displayPreset = slot.isCustomSlot ? entry.arrowPresetId : cachedState.arrowPreset;
                 if (!arrows::presetById(displayPreset)) displayPreset = entry.arrowPresetId ? entry.arrowPresetId : 8u;
                 const float aw = std::max(14.f, slot.rect.Width - 6.f);
                 const float ah = std::min(16.f, slot.rect.Height - 8.f);
                 RectF arrowBox(slot.rect.X + (slot.rect.Width - aw) * 0.5f,
                                slot.rect.Y + (slot.rect.Height - ah) * 0.5f, aw, ah);
                 arrowPreview(g, displayPreset, arrowBox, glyphColor);
+            } else if (slot.isCustomSlot && entry.icon.empty()) {
+                std::wstring w = studio_i18n::tr(W(entry.label));
+                if (w.size() > 2) w = w.substr(0, 2);
+                FontFamily fam(L"Microsoft YaHei UI");
+                Font font(&fam, std::max(8.5f, std::min(11.f, slot.rect.Height * 0.34f)), FontStyleRegular, UnitPixel);
+                StringFormat fmt;
+                fmt.SetAlignment(StringAlignmentCenter);
+                fmt.SetLineAlignment(StringAlignmentCenter);
+                fmt.SetFormatFlags(StringFormatFlagsNoWrap);
+                SolidBrush tb(glyphColor);
+                g.DrawString(w.c_str(), -1, &font, slot.rect, &fmt, &tb);
             } else {
                 const float side = std::min(18.f, std::max(14.f, slot.rect.Width - 11.f));
                 RectF glyph(slot.rect.X + (slot.rect.Width - side) * 0.5f,
@@ -922,6 +1000,16 @@ struct LeftQuickToolbar {
         const auto& slot = slots[size_t(index)];
         const auto& entry = slot.current();
         if (!entryEnabled(entry, cachedState)) return;
+        if (slot.isCustomizeSlot) {
+            if (flyoutOpen()) closeFlyout(false);
+            if (onCustomize) onCustomize();
+            return;
+        }
+        if (slot.isCustomSlot && entry.arrowPresetId != 0) {
+            if (onChooseArrow) onChooseArrow(entry.arrowPresetId);
+            syncFromHost(true);
+            return;
+        }
         if (slot.isColorSlot) {
             if (flyoutOpen()) closeFlyout(false);
             RECT anchorScreen = {};
@@ -1946,6 +2034,20 @@ struct LeftQuickToolbar {
                     return 0;
                 }
                 self->openFlyout(hit);
+            } else if (hit >= 0 && self->slots[size_t(hit)].isCustomizeSlot) {
+                if (self->onCustomize) self->onCustomize();
+            } else if (hit >= 0 && self->slots[size_t(hit)].isCustomSlot) {
+                POINT pt = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+                ClientToScreen(h, &pt);
+                HMENU menu = CreatePopupMenu();
+                AppendMenuW(menu, MF_STRING, 1, L"添加为悬浮按钮");
+                AppendMenuW(menu, MF_STRING, 2, L"从侧边栏移除");
+                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                AppendMenuW(menu, MF_STRING, 3, L"自定义工具栏…");
+                int cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, nullptr);
+                DestroyMenu(menu);
+                if (cmd && self->onCustomSlotContext)
+                    self->onCustomSlotContext(self->slots[size_t(hit)].customIndex, cmd);
             }
             return 0;
         }

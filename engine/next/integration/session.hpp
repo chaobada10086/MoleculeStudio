@@ -96,8 +96,13 @@ public:
     bool fixedLength() const override {return fixedLen;}
     bool fixedAngles() const override {return fixedAngle;}
     double angleStepDegrees() const override {return 15;}
-    double snapRadiusDevice() const override {return 10;}
-    double releaseRadiusDevice() const override {return 13;}
+    double snapRadiusDevice() const override {
+        const double dpd=view().docPerDevice();
+        if(dpd<=1e-12)return 10.;
+        const double bondPx=doc.defaultBondLength()/dpd;
+        return std::max(4.5,bondPx*0.22);
+    }
+    double releaseRadiusDevice() const override {return snapRadiusDevice()*1.3;}
     Error submit(const Command& c,const std::string& tag) override;
     void setStatus(const std::string& x) override {status=x;}
     void reportUnsupported(const std::string& x) override {status="Unsupported: "+x;}

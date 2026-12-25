@@ -337,6 +337,14 @@ void Session::setView(const ViewTransform& x){renderView.transform=x;++viewSeria
     // T04 v10000 uses scale alone for pixel radii. Flatten DPI in its adapter
     // while preserving the identical document <-> device transform.
     auto inputView=x;inputView.scale*=x.dpiScale;inputView.dpiScale=1;
+    auto captureProfile=input.profile();
+    const double dpd=x.docPerDevice();
+    const double bondPx=dpd>1e-12?(doc.defaultBondLength()/dpd):56.;
+    const double s=std::max(0.32,bondPx/56.);
+    captureProfile.captureRadiusDevice=9.*s;
+    captureProfile.releaseRadiusDevice=12.*s;
+    captureProfile.atomHoverPaddingDevice=5.*s;
+    input.setProfile(captureProfile);
     input.setView(inputView);input.notifyViewChanged(viewSerial);}
 void Session::syncBondDirections(bool restoring,size_t previousCursor){
     if(directionDocument!=doc.id()){directionVotes.clear();directionDocument=doc.id();}
@@ -366,47 +374,15 @@ rings_chains::SproutDirection Session::autoBondDirection(ObjectId anchor,Vec2 po
     rings_chains::SproutDirection result;
     if(blank){result.ok=true;result.directionDeg=-30.;}
     else result=sprout_layout::resolve(doc,anchor);
-    if(!drawnAngle&&result.ok){
-        const auto* previous=historyBond(true);
-        if(previous&&previous->order==BondOrder::Single){
-            const auto& patch=history.nextChangeSet().forward;
-            auto position=[&](ObjectId id,Vec2& out){
-                for(const auto& run:patch.atomsAfter)for(const auto& atom:run.records)
-                    if(atom.id==id){out=atom.position;return true;}
-                if(auto atom=doc.atoms().alive(id)){out=atom->position;return true;}
-                return false;
-            };
-            Vec2 start,end;
-            if(position(previous->beginAtom,start)&&position(previous->endAtom,end)&&
-               (blank?length(start-point)<doc.defaultBondLength()*.2:previous->beginAtom==anchor)){
-                double old=core::angleOf(end-start);
-                if(blank)result.directionDeg=sprout_layout::gap(old,-30.)<30.?30.:-30.;
-                else{
-                    double preferred=doc.incidentBonds(anchor).empty()&&sprout_layout::gap(old,-30.)<30.?30.:-30.;
-                    auto alternate=sprout_layout::resolve(doc,anchor,preferred,&old);
-                    if(alternate.ok)result=alternate;
-                }
-                if(sprout_layout::gap(old,result.directionDeg)>=29.9){
-                    if(bondDirectionBalance)autoBondDirection(anchor,point,side,&result.directionDeg);
-                    return result;
-                }
-            }
-        }
-    }
-    if(!result.ok||!bondDirectionBalance)return result;
+    if(!result.ok)return result;
     std::vector<double> neighbours;
     if(!blank)neighbours=rings_chains::buildSproutEnvironment(doc,anchor,25.).neighbourDirectionsDeg;
-    // Change only the two ordinary zigzag choices. Preserve linear continuations,
-    // chair projections, multi-bond junctions and obstacle-driven free angles.
+    // Change only the two ordinary zigzag choices (blank/isolated or terminal
+    // atom). Preserve ring vertices, linear continuations, chair projections,
+    // multi-bond junctions and obstacle-driven free angles.
     double first=-30.,second=30.;
     if(neighbours.size()==1){first=neighbours[0]-120.;second=neighbours[0]+120.;}
-    else if(neighbours.size()==2){
-        auto axis=std::find_if(neighbours.begin(),neighbours.end(),[&](double n){
-            return sprout_layout::gap(result.directionDeg,n-120.)<1e-5||sprout_layout::gap(result.directionDeg,n+120.)<1e-5;
-        });
-        if(axis==neighbours.end()||chair_layout::target(doc,anchor,Vec2(),true).recognized)return result;
-        first=*axis-120.;second=*axis+120.;
-    }else if(!neighbours.empty())return result;
+    else if(!neighbours.empty())return result;
     if(sprout_layout::gap(result.directionDeg,first)>1e-5&&sprout_layout::gap(result.directionDeg,second)>1e-5)return result;
     auto diff=core::direction(first)-core::direction(second);
     int axis=std::abs(diff.x)>std::abs(diff.y)?1:2;
@@ -417,6 +393,38 @@ rings_chains::SproutDirection Session::autoBondDirection(ObjectId anchor,Vec2 po
         else if(sprout_layout::gap(*drawnAngle,second)<=15.)side=-firstSide;
         return result;
     }
+    bool chooseFirst=sprout_layout::gap(result.directionDeg,first)<1e-5;
+    auto trySide=[&](bool wantFirst){
+        if(wantFirst==chooseFirst)return true;
+        if(blank){chooseFirst=wantFirst;return true;}
+        sprout_layout::Environment environment(doc,anchor,point);double score=0;
+        if(environment.score(wantFirst?first:second,neighbours,&score)){chooseFirst=wantFirst;return true;}
+        return false;
+    };
+    const auto* previous=historyBond(true);
+    if(previous&&previous->order==BondOrder::Single){
+        const auto& patch=history.nextChangeSet().forward;
+        auto position=[&](ObjectId id,Vec2& out){
+            for(const auto& run:patch.atomsAfter)for(const auto& atom:run.records)
+                if(atom.id==id){out=atom.position;return true;}
+            if(auto atom=doc.atoms().alive(id)){out=atom->position;return true;}
+            return false;
+        };
+        Vec2 start,end;
+        if(position(previous->beginAtom,start)&&position(previous->endAtom,end)&&
+           (blank?length(start-point)<doc.defaultBondLength()*.2:previous->beginAtom==anchor)){
+            double old=core::angleOf(end-start);
+            if(sprout_layout::gap(old,first)<30.||sprout_layout::gap(old,second)<30.){
+                bool wantFirst=sprout_layout::gap(old,second)<sprout_layout::gap(old,first);
+                if(trySide(wantFirst)){
+                    result.directionDeg=chooseFirst?first:second;
+                    if(bondDirectionBalance)side=chooseFirst?firstSide:-firstSide;
+                    return result;
+                }
+            }
+        }
+    }
+    if(!bondDirectionBalance)return result;
     int preferred=bondDirectionBalance(axis,0);
     if(directionDocument==doc.id())for(auto it=directionVotes.rbegin();it!=directionVotes.rend();++it){
         if(it->retry&&std::abs(it->side)==axis&&
@@ -424,14 +432,7 @@ rings_chains::SproutDirection Session::autoBondDirection(ObjectId anchor,Vec2 po
             preferred=-it->side;break;
         }
     }
-    bool chooseFirst=sprout_layout::gap(result.directionDeg,first)<1e-5;
-    if(preferred!=0){
-        bool wantFirst=(preferred>0)==(firstSide>0);
-        if(wantFirst!=chooseFirst){
-            sprout_layout::Environment environment(doc,anchor,point);double score=0;
-            if(environment.score(wantFirst?first:second,neighbours,&score))chooseFirst=wantFirst;
-        }
-    }
+    if(preferred!=0)trySide((preferred>0)==(firstSide>0));
     result.directionDeg=chooseFirst?first:second;side=chooseFirst?firstSide:-firstSide;
     return result;
 }
@@ -1867,9 +1868,9 @@ render::Primitive Session::captureMarker(ObjectRef ref) const{
         if(auto a=doc.atoms().alive(ref.id))return studio_capture::atomMarker(doc,view(),a->id,a->position);
     }else if(ref.kind==ObjectKind::Bond&&ref.id<visibleBondInk.size()){
         if(auto b=doc.bonds().alive(ref.id))return studio_capture::bondMarker(view(),
-            doc.atoms().get(b->beginAtom)->position,doc.atoms().get(b->endAtom)->position,visibleBondInk[ref.id]);
+            doc.atoms().get(b->beginAtom)->position,doc.atoms().get(b->endAtom)->position,visibleBondInk[ref.id],doc.defaultBondLength());
     }
-    return studio_capture::baseMarker(view());
+    return studio_capture::baseMarker(view(),studio_capture::blue,doc.defaultBondLength());
 }
 // The hover target and the red frame use the same document-space glyph bounds.
 const std::map<ObjectId,Box>& Session::staleCaptionBounds(){
@@ -1963,9 +1964,9 @@ render::OverlayScene Session::overlay(bool showCapture){
         }
     }
     if(bondDrawing&&!ghost.items().empty()){
-        studio_capture::appendBondEndpoint(o.scene(),view(),bondOrigin.point,studio_capture::EndpointRole::Start);
+        studio_capture::appendBondEndpoint(o.scene(),view(),bondOrigin.point,studio_capture::EndpointRole::Start,doc.defaultBondLength());
         studio_capture::appendBondEndpoint(o.scene(),view(),bondSnap.endpoint,
-            bondSnap.joined?studio_capture::EndpointRole::Joined:studio_capture::EndpointRole::Free);
+            bondSnap.joined?studio_capture::EndpointRole::Joined:studio_capture::EndpointRole::Free,doc.defaultBondLength());
         if(bondOrigin.joined)preserveCapturedInk(bondOrigin.target,false);
         if(bondSnap.joined)preserveCapturedInk(bondSnap.target,false);
     }

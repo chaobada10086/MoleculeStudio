@@ -29,7 +29,38 @@ static void sproutLayoutCheck(App&,const std::string& dir){
         auto fresh=click(Vec2(150,100));require((fresh.y-100)*alternate.y>0,"new location follows retained direction");
         require(v.undo().ok(),"undo new bond");
         auto retry=click(Vec2(150,100));require((retry.y-100)*(fresh.y-100)<0,"retry works when undo also removed the original anchor");
-        std::ofstream(dir+"/bond-direction.txt")<<"PASS deletion, local retry, retained votes, undo/redo, fresh anchor and preview";
+        // Undoing a substituent on a benzene ring vertex and clicking the same
+        // vertex again must keep the outward bisector (+30 deg), not deflect to 0 deg.
+        for(bool withBalance:{false,true}){
+            Session ring;int rb[3]={};
+            if(withBalance)ring.bondDirectionBalance=[&](int axis,int delta){return rb[axis]+=delta;};
+            ring.activateCommand("chooseRingTool_Benzene");
+            require(ring.gesture(PointerPhase::Down,Vec2()).ok()&&ring.gesture(PointerPhase::Up,Vec2()).ok(),"place benzene ring");
+            Vec2 center;int count=0;
+            for(const auto& a:ring.doc.atoms().records())if(a.isAlive()){center=center+a.position;++count;}
+            center=center*(1./std::max(1,count));
+            ObjectId topRight=kInvalidObjectId;
+            for(const auto& a:ring.doc.atoms().records())if(a.isAlive()&&a.position.x>center.x+1&&a.position.y<center.y-1)topRight=a.id;
+            require(topRight!=kInvalidObjectId,"find top-right benzene vertex");
+            const Vec2 vertex=ring.doc.atoms().alive(topRight)->position;
+            const double outward=core::angleOf(vertex-center);
+            require(sprout_layout::gap(outward,30.)<1e-4,"top-right benzene vertex outward angle is 30 deg");
+            ring.activateCommand("chooseBondTool_Solid");
+            auto sproutAt=[&](){
+                require(ring.gesture(PointerPhase::Down,vertex).ok(),"benzene vertex preview");
+                auto preview=ring.bondSnap.endpoint;
+                require(ring.gesture(PointerPhase::Up,vertex).ok(),"benzene vertex commit");
+                auto tip=ring.doc.atoms().records().back().position;
+                require(length(preview-tip)<1e-6,"benzene vertex preview matches commit");
+                return core::angleOf(tip-vertex);
+            };
+            double firstAngle=sproutAt();
+            require(sprout_layout::gap(firstAngle,outward)<1e-4,"initial benzene substituent points outward at 30 deg");
+            require(ring.undo().ok(),"undo benzene substituent");
+            double secondAngle=sproutAt();
+            require(sprout_layout::gap(secondAngle,outward)<1e-4,"re-clicking benzene vertex after undo keeps outward 30 deg bisector");
+        }
+        std::ofstream(dir+"/bond-direction.txt")<<"PASS deletion, local retry, retained votes, undo/redo, fresh anchor, benzene undo-retry and preview";
     }
     for(int flip:{-1,1})for(const char* tool:{"chooseBondTool_Solid","chooseBondTool_Wedged","chooseBondTool_Hashed_Wedged"}){
         Session v;v.doc.setDefaultBondLength(20);ObjectId center;v.doc.addAtom(Vec2(),6,&center);

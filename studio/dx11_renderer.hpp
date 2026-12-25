@@ -39,7 +39,7 @@ public:
           texPs_(nullptr), layout_(nullptr), texLayout_(nullptr), frameCb_(nullptr),
           raster_(nullptr), blendStraight_(nullptr), blendPremul_(nullptr), sampler_(nullptr),
           msaa_(nullptr), rtv_(nullptr), resolved_(nullptr), staging_(nullptr),
-          width_(0), height_(0), sampleCount_(1), ready_(false),
+          width_(0), height_(0), allocWidth_(0), allocHeight_(0), sampleCount_(1), ready_(false),
           contentVb_(nullptr), contentVbCapacity_(0), contentVbCount_(0),
           overlayVb_(nullptr), overlayVbCapacity_(0), overlayVbCount_(0),
           memory_(nullptr), dib_(nullptr), oldDib_(nullptr), pixels_(nullptr),
@@ -808,7 +808,8 @@ public:
         if(sampleCount_>1)context_->ResolveSubresource(resolved,0,color,0,DXGI_FORMAT_B8G8R8A8_UNORM);
         else context_->CopyResource(resolved,color);
         bool partial=!EqualRect(&transfer,&frame);
-        if(tile||!partial)context_->CopyResource(staging,resolved);
+        if(tile)context_->CopyResource(staging,resolved);
+        else if(!partial&&w==allocWidth_&&h==allocHeight_)context_->CopyResource(staging,resolved);
         else if(!IsRectEmpty(&transfer)){
             D3D11_BOX source={UINT(transfer.left),UINT(transfer.top),0,UINT(transfer.right),UINT(transfer.bottom),1};
             context_->CopySubresourceRegion(staging_,0,source.left,source.top,0,resolved_,0,&source);
@@ -840,7 +841,7 @@ public:
 
     bool composite(Gdiplus::Graphics& graphics,const Gdiplus::RectF& rect){
         if(!pixels_||width_<=0||height_<=0)return false;
-        Gdiplus::Bitmap bitmap(width_,height_,width_*4,PixelFormat32bppRGB,static_cast<BYTE*>(pixels_));
+        Gdiplus::Bitmap bitmap(width_,height_,allocWidth_*4,PixelFormat32bppRGB,static_cast<BYTE*>(pixels_));
         return graphics.DrawImage(&bitmap,rect)==Gdiplus::Ok;
     }
     // Reuse the last completed frame while the native window border is moving.
@@ -873,7 +874,7 @@ public:
         GdiFlush();
         rgba->resize(size_t(w) * h * 4);
         for (int row = 0; row < h; ++row) {
-            const BYTE* src = static_cast<const BYTE*>(pixels_) + (size_t(height_ - 1 - y - row) * width_ + x) * 4;
+            const BYTE* src = static_cast<const BYTE*>(pixels_) + (size_t(height_ - 1 - y - row) * allocWidth_ + x) * 4;
             BYTE* dst = rgba->data() + size_t(row) * w * 4;
             for (int col = 0; col < w; ++col) {
                 dst[0] = src[2]; dst[1] = src[1]; dst[2] = src[0]; dst[3] = src[3];
@@ -954,7 +955,7 @@ private:
     ID3D11RenderTargetView* rtv_;
     ID3D11Texture2D* resolved_;
     ID3D11Texture2D* staging_;
-    int width_, height_, sampleCount_;
+    int width_, height_, allocWidth_, allocHeight_, sampleCount_;
     bool ready_;
     ID3D11Buffer* contentVb_;
     UINT contentVbCapacity_;
@@ -1073,10 +1074,22 @@ private:
         if (device_) { device_->Release(); device_ = nullptr; }
     }
     bool ensureSize(int w, int h) {
-        if (w == width_ && h == height_ && msaa_ && staging_ && memory_) return true;
+        if (msaa_ && staging_ && memory_ &&
+            w <= allocWidth_ && h <= allocHeight_ &&
+            w >= allocWidth_ / 2 && h >= allocHeight_ / 2) {
+            if (w != width_ || h != height_) {
+                width_ = w;
+                height_ = h;
+                localFrameValid_ = false;
+                insertionRasterValid_ = false;
+            }
+            return true;
+        }
         releaseTextures();
         releasePresent();
-        width_ = height_ = 0;
+        width_ = height_ = allocWidth_ = allocHeight_ = 0;
+        const int aw = w;
+        const int ah = h + 256;
         DXGI_FORMAT fmt = DXGI_FORMAT_B8G8R8A8_UNORM;
         sampleCount_ = 1;
         int maxSamples = 8;
@@ -1090,7 +1103,7 @@ private:
             if (s == 1 || (SUCCEEDED(device_->CheckMultisampleQualityLevels(fmt, s, &q)) && q > 0)) { sampleCount_ = s; break; }
         }
         D3D11_TEXTURE2D_DESC d = {};
-        d.Width = UINT(w); d.Height = UINT(h); d.MipLevels = 1; d.ArraySize = 1; d.Format = fmt;
+        d.Width = UINT(aw); d.Height = UINT(ah); d.MipLevels = 1; d.ArraySize = 1; d.Format = fmt;
         d.SampleDesc.Count = UINT(sampleCount_); d.SampleDesc.Quality = 0;
         d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
         if (FAILED(device_->CreateTexture2D(&d, nullptr, &msaa_))) { releaseTextures(); return false; }
@@ -1101,13 +1114,14 @@ private:
         if (FAILED(device_->CreateTexture2D(&d, nullptr, &staging_))) { releaseTextures(); return false; }
         BITMAPINFO info = {};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
+        info.bmiHeader.biWidth = aw; info.bmiHeader.biHeight = -ah;
         info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
         memory_ = CreateCompatibleDC(nullptr);
         if (!memory_) { releaseTextures(); return false; }
         dib_ = CreateDIBSection(memory_, &info, DIB_RGB_COLORS, &pixels_, nullptr, 0);
         if (!dib_) { releaseTextures(); releasePresent(); return false; }
         oldDib_ = SelectObject(memory_, dib_);
+        allocWidth_ = aw; allocHeight_ = ah;
         width_ = w; height_ = h;
         return true;
     }
@@ -1535,7 +1549,7 @@ private:
         auto src=static_cast<const uint8_t*>(m.pData);
         if(!tile)src+=size_t(region.top)*m.RowPitch+offset;
         for(int y=region.top;y<region.bottom;++y,src+=m.RowPitch)
-            std::memcpy(dst+size_t(y)*width_*4+offset,src,bytes);
+            std::memcpy(dst+size_t(y)*allocWidth_*4+offset,src,bytes);
         context_->Unmap(source,0);
         return true;
     }

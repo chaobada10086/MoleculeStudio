@@ -164,9 +164,9 @@ void appendMechanismCapture(core::PreviewScene& preview,const core::Document& do
         marker=studio_capture::atomMarker(doc,view,ref.id,center);
     }else if(site==2&&ref.kind==core::ObjectKind::Atom&&doc.atoms().alive(ref.id)){
         const auto charge=mechanismChargeBox(doc,*doc.atoms().alive(ref.id));
-        marker=studio_capture::siteMarker(view,center,&charge,color);
+        marker=studio_capture::siteMarker(view,center,&charge,color,doc.defaultBondLength());
     }else{
-        marker=studio_capture::siteMarker(view,center,nullptr,color);
+        marker=studio_capture::siteMarker(view,center,nullptr,color,doc.defaultBondLength());
     }
     preview.add(studio_capture::previewMarker(ref,marker));
     const auto bounds=render::geom::computeBounds(marker,0);

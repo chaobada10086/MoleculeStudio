@@ -21,8 +21,23 @@ constexpr double freeRadiusPx = 13.;
 constexpr double joinedRadiusPx = 18.;
 constexpr double warningRadiusPx = 14.;
 constexpr double warningStrokePx = 1.8;
+constexpr double refBondDocDefault = 14.4;
+constexpr double refBondPx = 80.;
+constexpr double minScale = 0.25;
 
 enum class EndpointRole { Start, Free, Joined };
+
+inline double zoomScale(const core::ViewTransform& view,double bondDoc=refBondDocDefault){
+    const double dpd=view.docPerDevice();
+    if(dpd<=1e-12)return 1.;
+    const double bond=bondDoc>1e-6?bondDoc:refBondDocDefault;
+    const double bondPx=bond/dpd;
+    return std::max(minScale,bondPx/refBondPx);
+}
+
+inline double scaledStrokePx(double baseStrokePx,double s){
+    return std::max(1.2,baseStrokePx*s);
+}
 
 inline bool isCaptureColor(uint32_t color){
     return color==blue||color==bondStroke;
@@ -41,13 +56,14 @@ inline void appendCirclePoints(render::Primitive& marker,core::Vec2 center,doubl
     }
 }
 
-inline render::Primitive baseMarker(const core::ViewTransform& view,uint32_t color=blue){
+inline render::Primitive baseMarker(const core::ViewTransform& view,uint32_t color=blue,double bondDoc=refBondDocDefault){
     render::Primitive marker;
     marker.kind=render::PrimKind::Polygon;
     marker.layer=render::LayerId(900);
     marker.z=100;
+    const double s=zoomScale(view,bondDoc);
     marker.style.stroke=render::Paint(color,true);
-    marker.style.strokeWidth=view.deviceRadiusToDocument(color==bondStroke?bondStrokePx:strokePx);
+    marker.style.strokeWidth=view.deviceRadiusToDocument(scaledStrokePx(color==bondStroke?bondStrokePx:strokePx,s));
     marker.style.fill=render::Paint(fillFor(color,false),true);
     return marker;
 }
@@ -72,18 +88,20 @@ inline void roundedFrame(render::Primitive& marker,core::Vec2 center,core::Vec2 
 }
 
 inline render::Primitive siteMarker(const core::ViewTransform& view,core::Vec2 center,
-                                    const core::Box* glyphs=nullptr,uint32_t color=blue){
+                                    const core::Box* glyphs=nullptr,uint32_t color=blue,
+                                    double bondDoc=refBondDocDefault){
     using core::Vec2;
-    auto marker=baseMarker(view,color);
+    const double s=zoomScale(view,bondDoc);
+    auto marker=baseMarker(view,color,bondDoc);
     const double px=view.deviceRadiusToDocument(1.);
-    const double radius=radiusPx*px;
+    const double radius=radiusPx*s*px;
     if(glyphs){
         center=(glyphs->min+glyphs->max)*.5;
         const double halfW=glyphs->width()*.5;
         const double halfH=glyphs->height()*.5;
-        const double h=std::max(15.*px,halfH+10.*px);
-        const double w=std::max(18.*px,halfW+13.*px);
-        roundedFrame(marker,center,Vec2(1,0),w,h,9.*px);
+        const double h=std::max(15.*s*px,halfH+10.*s*px);
+        const double w=std::max(18.*s*px,halfW+13.*s*px);
+        roundedFrame(marker,center,Vec2(1,0),w,h,9.*s*px);
         marker.style.fill.rgba=color==blue?0x145CE83Au:fillFor(color,true);
     }else{
         appendCirclePoints(marker,center,radius,48);
@@ -97,31 +115,32 @@ inline render::Primitive atomMarker(const core::Document& doc,const core::ViewTr
     const auto it=boxes.find(atom);
     if(it!=boxes.end()&&it->second.hasBody){
         auto label=arrows::mechanismLabelEnvelope(it->second);
-        return siteMarker(view,center,&label);
+        return siteMarker(view,center,&label,blue,doc.defaultBondLength());
     }
-    return siteMarker(view,center);
+    return siteMarker(view,center,nullptr,blue,doc.defaultBondLength());
 }
 
 inline render::Primitive warningMarker(const core::Document& doc,const core::ViewTransform& view,
                                        core::ObjectId atom,core::Vec2 center){
     using core::Vec2;
+    const double s=zoomScale(view,doc.defaultBondLength());
     render::Primitive marker;
     marker.kind=render::PrimKind::Polygon;
     marker.layer=render::LayerId(900);
     marker.z=100;
     marker.style.stroke=render::Paint(blue,true);
-    marker.style.strokeWidth=view.deviceRadiusToDocument(warningStrokePx);
+    marker.style.strokeWidth=view.deviceRadiusToDocument(std::max(1.0,warningStrokePx*s));
     marker.style.fill.enabled=false;
     const double px=view.deviceRadiusToDocument(1.);
-    const double radius=warningRadiusPx*px;
+    const double radius=warningRadiusPx*s*px;
     const auto& boxes=arrows::mechanismVisualBoxes(doc);
     const auto it=boxes.find(atom);
     if(it!=boxes.end()&&it->second.hasBody){
         auto label=arrows::mechanismLabelEnvelope(it->second);
         center=(label.min+label.max)*.5;
-        const double w=std::max(radius,label.width()*.5+4*px);
-        const double h=std::max(radius,label.height()*.5+4*px);
-        roundedFrame(marker,center,Vec2(1,0),w,h,5*px,6);
+        const double w=std::max(radius,label.width()*.5+4.*s*px);
+        const double h=std::max(radius,label.height()*.5+4.*s*px);
+        roundedFrame(marker,center,Vec2(1,0),w,h,5.*s*px,6);
     }else{
         appendCirclePoints(marker,center,radius,48);
     }
@@ -162,34 +181,37 @@ inline core::Box bondInkBounds(const std::vector<render::Primitive>& ink,core::V
     return bounds;
 }
 
-inline render::Primitive bondMarker(const core::ViewTransform& view,core::Vec2 begin,core::Vec2 end,const core::Box& ink){
+inline render::Primitive bondMarker(const core::ViewTransform& view,core::Vec2 begin,core::Vec2 end,const core::Box& ink,
+                                    double bondDoc=refBondDocDefault){
     using namespace core;
-    auto marker=baseMarker(view,bondStroke);
+    const double s=zoomScale(view,bondDoc);
+    auto marker=baseMarker(view,bondStroke,bondDoc);
     const double span=length(end-begin);
     if(span<1e-8||ink.empty()||ink.width()<1e-8)return marker;
     const double px=view.deviceRadiusToDocument(1.);
     const auto axis=(end-begin)*(1./span);
     const Vec2 normal(-axis.y,axis.x);
     const auto center=begin+axis*((ink.min.x+ink.max.x)*.5)+normal*((ink.min.y+ink.max.y)*.5);
-    const double h=std::max(10.*px,ink.height()*.5+8.*px);
-    const double w=std::max(h+2.*px,ink.width()*.5+3.*px);
+    const double h=std::max(10.*s*px,ink.height()*.5+8.*s*px);
+    const double w=std::max(h+2.*s*px,ink.width()*.5+3.*s*px);
     roundedFrame(marker,center,axis,w,h,std::min(w,h));
     return marker;
 }
 
 template<class Scene>
 inline void appendBondEndpoint(Scene& scene,const core::ViewTransform& view,
-                               core::Vec2 center,EndpointRole role){
+                               core::Vec2 center,EndpointRole role,double bondDoc=refBondDocDefault){
     using core::Vec2;
+    const double s=zoomScale(view,bondDoc);
     const double px=view.deviceRadiusToDocument(1.);
     render::Primitive ring;
     ring.kind=render::PrimKind::Polygon;
     ring.layer=render::LayerId(900);
     ring.z=100;
     const double radius=(role==EndpointRole::Start?startRadiusPx:
-                         role==EndpointRole::Free?freeRadiusPx:joinedRadiusPx)*px;
-    const double stroke=(role==EndpointRole::Start?strokePx:
-                         role==EndpointRole::Free?freeStrokePx:joinedStrokePx)*px;
+                         role==EndpointRole::Free?freeRadiusPx:joinedRadiusPx)*s*px;
+    const double stroke=scaledStrokePx(role==EndpointRole::Start?strokePx:
+                         role==EndpointRole::Free?freeStrokePx:joinedStrokePx,s)*px;
     const uint32_t edgeColor=role==EndpointRole::Start?blue:
                              role==EndpointRole::Free?freeEndpointStroke:joinedStroke;
     const uint32_t washColor=role==EndpointRole::Start?fill:
@@ -197,7 +219,7 @@ inline void appendBondEndpoint(Scene& scene,const core::ViewTransform& view,
     ring.style.stroke=render::Paint(edgeColor,true);
     ring.style.strokeWidth=stroke;
     ring.style.fill=render::Paint(washColor,true);
-    if(role==EndpointRole::Free)roundedFrame(ring,center,Vec2(.70710678,.70710678),radius*.82,radius*.82,2*px);else appendCirclePoints(ring,center,radius,40);
+    if(role==EndpointRole::Free)roundedFrame(ring,center,Vec2(.70710678,.70710678),radius*.82,radius*.82,2.*s*px);else appendCirclePoints(ring,center,radius,40);
     ring.bounds=render::geom::computeBounds(ring,stroke);
     scene.add(ring);
 
@@ -208,7 +230,7 @@ inline void appendBondEndpoint(Scene& scene,const core::ViewTransform& view,
         dot.z=101;
         dot.style.stroke.enabled=false;
         dot.style.fill=render::Paint(blue,true);
-        appendCirclePoints(dot,center,startDotPx*px,24);
+        appendCirclePoints(dot,center,std::max(1.5,startDotPx*s)*px,24);
         dot.bounds=render::geom::computeBounds(dot,.6);
         scene.add(dot);
     }else if(role==EndpointRole::Joined){
@@ -222,7 +244,7 @@ inline void appendBondEndpoint(Scene& scene,const core::ViewTransform& view,
             tick.z=101;
             tick.style.fill.enabled=false;
             tick.style.stroke=render::Paint(joinedStroke,true);
-            tick.style.strokeWidth=joinedTickPx*px;
+            tick.style.strokeWidth=scaledStrokePx(joinedTickPx,s)*px;
             tick.points={center+dir*inner,center+dir*outer};
             tick.bounds=render::geom::computeBounds(tick,tick.style.strokeWidth);
             scene.add(tick);

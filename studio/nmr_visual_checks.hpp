@@ -125,7 +125,7 @@ static void nmrVisualCheck(const std::string& dir){
     require(nmr.chartFocus==0&&std::any_of(nmr.chartHits.begin(),nmr.chartHits.end(),[](const NmrDialog::HoverArea& hit){return hit.row==1;}),"off-screen hovered peak is visible while preserving the selected zoom");
     SendMessageW(nmr.list,WM_MOUSELEAVE,0,0);
     require(hoveredLines==4&&ListView_GetSelectedCount(nmr.list)==0,"hover preserves selection for the complete quartet");
-    nmr.simulate=true;nmr.simulated={{3.62,1,0,{}},{3.68,2,0,{1}},{1.18,1,1,{}}};
+    nmr.simulate=true;nmr.longRange=false;nmr.simulated={{3.62,1,0,{}},{3.68,2,0,{1}},{1.18,1,1,{}}};
     nmr.hoverRow=0;nmr.paint(h,dc);
     require(nmr.chartHits.size()==3&&!nmr.chartGroupFrame(chart.X+42,chart.Y+16,chart.GetRight()-20,chart.GetBottom()-32).IsEmptyArea(),
             "simulated multiplet keeps one enclosing assignment frame");

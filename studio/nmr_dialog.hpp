@@ -52,7 +52,7 @@ struct NmrDialog {
         std::vector<int> sharedRows;
         bool belongsTo(int id)const{return id==row||std::find(sharedRows.begin(),sharedRows.end(),id)!=sharedRows.end();}
     };
-    bool simulate=false;
+    bool simulate=true;
     std::vector<SpectrumLine> simulated;
     std::map<int,std::set<int>> longRangePartners;
     bool hasLongRangeAssignments()const{return simulate&&longRange&&!nonProton();}
@@ -786,7 +786,7 @@ struct NmrDialog {
     void copyReport(HWND h){auto bitmap=reportImage();Rect rect(0,0,bitmap->GetWidth(),bitmap->GetHeight());BitmapData pixels={};if(bitmap->LockBits(&rect,ImageLockModeRead,PixelFormat32bppARGB,&pixels)!=Ok)return;size_t row=size_t(rect.Width)*4,bytes=sizeof(BITMAPINFOHEADER)+row*rect.Height;HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,bytes);if(memory){auto data=static_cast<uint8_t*>(GlobalLock(memory));if(data){BITMAPINFOHEADER header={};header.biSize=sizeof(header);header.biWidth=rect.Width;header.biHeight=-rect.Height;header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;memcpy(data,&header,sizeof(header));for(int y=0;y<rect.Height;++y)memcpy(data+sizeof(header)+row*y,static_cast<uint8_t*>(pixels.Scan0)+pixels.Stride*y,row);GlobalUnlock(memory);if(OpenClipboard(h)){EmptyClipboard();if(SetClipboardData(CF_DIB,memory))memory=0;CloseClipboard();}}if(memory)GlobalFree(memory);}bitmap->UnlockBits(&pixels);}
     std::wstring csv()const{std::ostringstream out;out<<(fluorine?"delta_ppm,equivalent_F,atom_ids,multiplicity,assignment,solvent,instrument_1H_MHz,nucleus_MHz,delta_Hz":carbon?"delta_ppm,equivalent_C,atom_ids,multiplicity,assignment,solvent,instrument_1H_MHz,nucleus_MHz,delta_Hz":"delta_ppm,integral_H,atom_ids,multiplicity_estimate,assignment,solvent,instrument_1H_MHz,nucleus_MHz,delta_Hz");if(!nonProton())out<<",assumed_coupling_hz";out<<"\r\n";for(auto& p:peaks){auto quote=[](std::string s){size_t at=0;while((at=s.find('"',at))!=std::string::npos){s.insert(at,1,'"');at+=2;}return "\""+s+"\"";};out<<std::fixed<<std::setprecision(4)<<p.ppm<<','<<p.h<<','<<quote(p.atom)<<','<<quote(displayedMultiplicity(p))<<','<<quote(p.reason)<<','<<quote(solventKey(solventIndex))<<','<<protonMHz<<','<<nucleusMHz()<<','<<p.ppm*nucleusMHz();if(!nonProton()){out<<',';if(p.splitN>0&&simulatedSplit(p))out<<7.0;}out<<"\r\n";}return W(out.str());}
     void copy(HWND h){if(OpenClipboard(h)){EmptyClipboard();auto text=csv();HGLOBAL memory=GlobalAlloc(GMEM_MOVEABLE,(text.size()+1)*sizeof(wchar_t));if(memory){void* data=GlobalLock(memory);if(data){memcpy(data,text.c_str(),(text.size()+1)*sizeof(wchar_t));GlobalUnlock(memory);if(!SetClipboardData(CF_UNICODETEXT,memory))GlobalFree(memory);}else GlobalFree(memory);}CloseClipboard();}}
-    bool geminal=false,longRange=false,strongCoupling=false,isotopeSplitting=false;
+    bool geminal=true,longRange=true,strongCoupling=true,isotopeSplitting=true;
     static INT_PTR CALLBACK settingsProc(HWND box,UINT msg,WPARAM wp,LPARAM lp){
         auto d=(NmrDialog*)GetWindowLongPtrW(box,DWLP_USER);
         if(msg==WM_INITDIALOG){
