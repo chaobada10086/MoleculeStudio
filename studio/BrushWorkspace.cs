@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Drawing;
@@ -64,7 +64,7 @@ class Surface:Panel {
 }
 class BrushSlider:TrackBar {
     Color accent;
-    public void UseTheme(Color value){accent=value;BackColor=Color.White;Invalidate();}
+    public void UseTheme(Color value,Color surface){accent=value;BackColor=surface;Invalidate();}
     [StructLayout(LayoutKind.Sequential)]struct ThumbBounds{public int left,top,right,bottom;}
     [StructLayout(LayoutKind.Sequential)]struct Header{public IntPtr window,id;public int code;}
     [StructLayout(LayoutKind.Sequential)]struct CustomDraw{public Header header;public uint stage;public IntPtr dc;}
@@ -122,7 +122,8 @@ class StudioColorPicker {
     };
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int value,int size);
-    static void ApplyRoundedCorners(IntPtr handle){
+    static void ApplyRoundedCorners(IntPtr handle,bool dark){
+        if(dark){int enabled=1;DwmSetWindowAttribute(handle,20,ref enabled,sizeof(int));}
         try{int pref=2;DwmSetWindowAttribute(handle,33,ref pref,sizeof(int));}catch{}
     }
     static bool SameRgb(Color a,Color b){return a.R==b.R&&a.G==b.G&&a.B==b.B;}
@@ -209,7 +210,9 @@ class StudioColorPicker {
         int dragMode,hoverSwatch=-1;
         bool updating;
         public Color SelectedColor{get;private set;}
-        public CustomDialog(string title,Color initial,Color themeAccent){
+        readonly bool dark;
+        public CustomDialog(string title,Color initial,Color themeAccent,bool dark){
+            this.dark=dark;
             original=Color.FromArgb(255,initial.R,initial.G,initial.B);
             SelectedColor=original;
             accent=themeAccent;
@@ -220,7 +223,7 @@ class StudioColorPicker {
             FormBorderStyle=FormBorderStyle.FixedDialog;
             MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;
             StartPosition=FormStartPosition.CenterParent;
-            BackColor=Color.White;ForeColor=Color.FromArgb(32,43,61);
+            BackColor=dark?Color.FromArgb(38,46,57):Color.White;ForeColor=dark?Color.FromArgb(229,236,245):Color.FromArgb(32,43,61);
             Font=new Font("Microsoft YaHei UI",9f);
             DoubleBuffered=true;KeyPreview=true;
             using(var g=CreateGraphics())dpi=Math.Max(1f,g.DpiX/96f);
@@ -231,6 +234,7 @@ class StudioColorPicker {
             origRect=new Rectangle(S(14),S(134),S(36),S(24));
             currRect=new Rectangle(S(50),S(134),S(36),S(24));
             Action<TextBox,int,int,int,int> placeBox=(box,x,y,w,max)=>{
+                if(dark){box.BackColor=Color.FromArgb(50,60,73);box.ForeColor=ForeColor;}
                 box.SetBounds(S(x),S(y),S(w),S(22));box.MaxLength=max;box.BorderStyle=BorderStyle.FixedSingle;
                 Controls.Add(box);
             };
@@ -242,7 +246,7 @@ class StudioColorPicker {
                 int col=i%8,row=i/8;
                 swatchRects.Add(new RectangleF(S(14)+col*S(30),S(210)+row*S(30),S(26),S(26)));
             }
-            var cancel=new Button{Text="取消",DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,BackColor=Color.White,ForeColor=Color.FromArgb(32,43,61)};
+            var cancel=new Button{Text="取消",DialogResult=DialogResult.Cancel,FlatStyle=FlatStyle.Flat,BackColor=dark?Color.FromArgb(58,70,85):Color.White,ForeColor=this.ForeColor};
             cancel.FlatAppearance.BorderColor=Color.FromArgb(205,213,224);
             cancel.SetBounds(S(112),S(284),S(64),S(28));
             var ok=new Button{Text="确定",DialogResult=DialogResult.OK,FlatStyle=FlatStyle.Flat,BackColor=accent,ForeColor=Color.White};
@@ -266,7 +270,7 @@ class StudioColorPicker {
             rBox.TextChanged+=rgbChanged;gBox.TextChanged+=rgbChanged;bBox.TextChanged+=rgbChanged;
             RebuildHue();RebuildSv();SyncBoxes(true,true);
         }
-        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);ApplyRoundedCorners(Handle);}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);ApplyRoundedCorners(Handle,dark);}
         protected override void Dispose(bool disposing){
             if(disposing){if(svBmp!=null)svBmp.Dispose();if(hueBmp!=null)hueBmp.Dispose();tip.Dispose();}
             base.Dispose(disposing);
@@ -369,7 +373,7 @@ class StudioColorPicker {
                 g.DrawRectangle(bp,origRect);g.DrawRectangle(bp,currRect);
             }
             using(var lblFont=new Font("Microsoft YaHei UI",8f))
-            using(var mb=new SolidBrush(Color.FromArgb(96,110,130))){
+            using(var mb=new SolidBrush(dark?Color.FromArgb(177,193,212):Color.FromArgb(96,110,130))){
                 g.DrawString("HEX",lblFont,mb,hexBox.Left,hexBox.Top-14f*dpi);
                 g.DrawString("R",lblFont,mb,rBox.Left,rBox.Top-14f*dpi);
                 g.DrawString("G",lblFont,mb,gBox.Left,gBox.Top-14f*dpi);
@@ -397,13 +401,15 @@ class StudioColorPicker {
                 return cp;
             }
         }
-        public Popover(string title,Color initial,Color themeAccent,Control anchor){
+        readonly bool dark;
+        public Popover(string title,Color initial,Color themeAccent,Control anchor,bool dark){
+            this.dark=dark;
             caption=string.IsNullOrEmpty(title)?"颜色":title;
             initialColor=Color.FromArgb(255,initial.R,initial.G,initial.B);
             SelectedColor=initialColor;
             accent=themeAccent;
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
-            BackColor=Color.White;DoubleBuffered=true;KeyPreview=true;
+            BackColor=dark?Color.FromArgb(38,46,57):Color.White;ForeColor=dark?Color.FromArgb(229,236,245):Color.FromArgb(32,43,61);DoubleBuffered=true;KeyPreview=true;
             using(var g=CreateGraphics())dpi=Math.Max(1f,g.DpiX/96f);
             float pad=10f*dpi,headerH=20f*dpi,cell=30f*dpi,gap=4f*dpi,moreH=28f*dpi;
             float gridW=4*cell+3*gap;
@@ -428,12 +434,12 @@ class StudioColorPicker {
             Location=pos;
             Deactivate+=(o,e)=>{if(!openingCustom&&DialogResult==DialogResult.None){DialogResult=DialogResult.Cancel;Close();}};
         }
-        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);ApplyRoundedCorners(Handle);}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);ApplyRoundedCorners(Handle,dark);}
         protected override void Dispose(bool disposing){if(disposing)tip.Dispose();base.Dispose(disposing);}
         void OpenMore(){
             openingCustom=true;
             Hide();
-            using(var dlg=new CustomDialog(caption,initialColor,accent)){
+            using(var dlg=new CustomDialog(caption,initialColor,accent,dark)){
                 if(dlg.ShowDialog(Owner)==DialogResult.OK){
                     SelectedColor=dlg.SelectedColor;
                     DialogResult=DialogResult.OK;
@@ -480,13 +486,13 @@ class StudioColorPicker {
         }
         protected override void OnPaint(PaintEventArgs e){
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-            g.Clear(Color.White);
+            g.Clear(BackColor);
             var borderRect=new RectangleF(0.5f,0.5f,ClientSize.Width-1f,ClientSize.Height-1f);
             using(var pen=new Pen(Color.FromArgb(205,213,224),1f*dpi))
                 g.DrawRectangle(pen,borderRect.X,borderRect.Y,borderRect.Width,borderRect.Height);
             float pad=10f*dpi;
             using(var titleFont=new Font("Microsoft YaHei UI",9f,FontStyle.Bold))
-            using(var tb=new SolidBrush(Color.FromArgb(32,43,61)))
+            using(var tb=new SolidBrush(ForeColor))
                 g.DrawString(caption,titleFont,tb,pad,pad);
             for(int i=0;i<8;i++){
                 PaintSwatch(g,swatchRects[i],PrimarySwatches[i].Color,SameRgb(initialColor,PrimarySwatches[i].Color),hoverIndex==i,focusIndex==i,accent,dpi);
@@ -496,18 +502,18 @@ class StudioColorPicker {
                 g.DrawLine(dp,pad,divY,ClientSize.Width-pad,divY);
             if(hoverIndex==8||focusIndex==8){
                 using(var mp=RoundRect(moreRect,6f*dpi))
-                using(var mb=new SolidBrush(Color.FromArgb(236,242,250)))
+                using(var mb=new SolidBrush(dark?Color.FromArgb(66,83,103):Color.FromArgb(236,242,250)))
                     g.FillPath(mb,mp);
             }
             using(var sf=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center})
             using(var mf=new Font("Microsoft YaHei UI",9f))
-            using(var tb=new SolidBrush(Color.FromArgb(32,43,61)))
+            using(var tb=new SolidBrush(ForeColor))
                 g.DrawString("更多颜色…",mf,tb,moreRect,sf);
         }
     }
-    public static bool Pick(IWin32Window owner,Control anchor,string title,Color initial,Color themeAccent,out Color chosen){
+    public static bool Pick(IWin32Window owner,Control anchor,string title,Color initial,Color themeAccent,bool dark,out Color chosen){
         chosen=initial;
-        using(var pop=new Popover(title,initial,themeAccent,anchor)){
+        using(var pop=new Popover(title,initial,themeAccent,anchor,dark)){
             if(pop.ShowDialog(owner)==DialogResult.OK){
                 chosen=pop.SelectedColor;
                 return true;
@@ -607,7 +613,7 @@ class Editor:Form {
     void Colors(Button b){
         string title=b==end?"终点色":"起点色";
         Color picked;
-        if(StudioColorPicker.Pick(this,b,title,b.BackColor,themeAccent,out picked))b.BackColor=picked;
+        if(StudioColorPicker.Pick(this,b,title,b.BackColor,themeAccent,night&&!SystemInformation.HighContrast,out picked))b.BackColor=picked;
     }
     void ReloadPresets(string selected){available=Presets.All();preset.Items.Clear();foreach(var key in available.Keys)preset.Items.Add(key);preset.SelectedItem=selected;}
     public Editor(string output,bool gradientMode){
@@ -756,7 +762,7 @@ class Editor:Form {
             var tab=new Button{Text=title,Width=103,Margin=new Padding(0,0,4,0)};PanelButton(tab,BackColor,ink);buttons.Add(tab);tabs.Controls.Add(tab);tab.Click+=(o,e)=>select(index);
             foreach(var input in inputs){
                 var row=(FlowLayoutPanel)input.Parent;row.Size=new Size(400,33);row.Controls[0].Width=110;
-                if(input is NumericUpDown){((BrushSlider)row.Controls[1]).UseTheme(accent);row.Controls[1].Width=180;input.Width=75;}
+                if(input is NumericUpDown){((BrushSlider)row.Controls[1]).UseTheme(accent,PanelColor);row.Controls[1].Width=180;input.Width=75;}
                 else input.Width=230;
                 if(input is Button){var swatch=(Button)input;swatch.FlatStyle=FlatStyle.Flat;swatch.FlatAppearance.BorderColor=Color.FromArgb(205,213,224);}
                 page.Controls.Add(row);

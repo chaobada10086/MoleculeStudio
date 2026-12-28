@@ -495,9 +495,9 @@ struct Nmr2dDialog {
     }
 
     void drawHeader(Graphics& g, float width) {
-        SolidBrush barBg(Color(255, 255, 255, 255));
+        SolidBrush barBg(studio_ui::dialogPalette().panel);
         g.FillRectangle(&barBg, 0.f, 0.f, width, 45.f);
-        Pen hairline(Color(255, 226, 232, 240), 1.f);
+        Pen hairline(studio_ui::dialogPalette().border, 1.f);
         g.DrawLine(&hairline, 0.f, 45.f, width, 45.f);
 
         const Color acc = studio_ui::accent();
@@ -510,7 +510,7 @@ struct Nmr2dDialog {
 
         std::wstring title = W(experiment) + L" \u00B7 \u4E8C\u7EF4\u76F8\u5173\u8C31";
         float titleRight = std::max(180.f, width - 250.f);
-        studio_ui::label(g, title, RectF(40.f, 0.f, titleRight - 40.f, 45.f), 14.f, studio_ui::ink(), true, false, true);
+        studio_ui::label(g, title, RectF(40.f, 0.f, titleRight - 40.f, 45.f), 14.f, studio_ui::dialogInk(), true, false, true);
     }
 
     void drawStatusBar(Graphics& g, float width) {
@@ -528,12 +528,12 @@ struct Nmr2dDialog {
             g.MeasureString(pillText, -1, studio_ui::cachedFont(11.f, true), PointF(0, 0), &sf, &mb);
             float tw = std::max(84.f, mb.Width + 18.f);
             RectF pill(rightEdge - tw, bar.Y + 6.f, tw, 22.f);
-            studio_ui::round(g, pill, 11.f, loading ? studio_ui::skinColors().hover : Color(255, 232, 248, 238));
-            Pen pb(loading ? studio_ui::skinColors().accent : Color(255, 198, 236, 212), 1.f);
+            studio_ui::round(g, pill, 11.f, loading ? studio_ui::dialogPalette().hover : Color(255, 232, 248, 238));
+            Pen pb(loading ? studio_ui::dialogPalette().accent : Color(255, 198, 236, 212), 1.f);
             GraphicsPath pp;
             studio_ui::roundPath(pp, pill, 11.f);
             g.DrawPath(&pb, &pp);
-            studio_ui::label(g, pillText, pill, 12.f, loading ? studio_ui::skinColors().strong : Color(255, 21, 128, 61), true, true, true);
+            studio_ui::label(g, pillText, pill, 12.f, loading ? studio_ui::dialogPalette().strong : Color(255, 21, 128, 61), true, true, true);
             rightEdge = pill.X - 10.f;
         }
 
@@ -562,8 +562,8 @@ struct Nmr2dDialog {
             float cw = mb.Width + 16.f;
             if (cx + cw > rightEdge) break;
             RectF chip(cx, bar.Y + 6.f, cw, 22.f);
-            studio_ui::round(g, chip, 11.f, Color(255, 243, 246, 251));
-            studio_ui::label(g, chips[i], chip, 11.f, i == 0 ? studio_ui::ink() : Color(255, 71, 85, 105), i == 0, true, true);
+            studio_ui::round(g, chip, 11.f, studio_ui::dialogPalette().soft);
+            studio_ui::label(g, chips[i], chip, 11.f, i == 0 ? studio_ui::dialogInk() : studio_ui::dialogMuted(), i == 0, true, true);
             cx += cw + 8.f;
         }
     }
@@ -576,7 +576,7 @@ struct Nmr2dDialog {
             RectF r(rx, y, w, h);
             chartTools.push_back({id, r});
             bool hot = (hotChartTool == id);
-            Color fill = hot ? studio_ui::skinColors().selected : studio_ui::skinColors().soft;
+            Color fill = hot ? studio_ui::dialogPalette().selected : studio_ui::dialogPalette().soft;
             Color border = Color(255, 216, 224, 234);
             GraphicsPath p;
             studio_ui::roundPath(p, r, 6.f);
@@ -584,7 +584,7 @@ struct Nmr2dDialog {
             g.FillPath(&b, &p);
             Pen pen(border, 1.f);
             g.DrawPath(&pen, &p);
-            studio_ui::label(g, text, r, 13.f, studio_ui::ink(), true, true, true);
+            studio_ui::label(g, text, r, 13.f, studio_ui::dialogInk(), true, true, true);
             rx -= 6.f;
         };
         drawTool(3, 24.f, L"\u21BA");
@@ -1143,11 +1143,11 @@ struct Nmr2dDialog {
             : !note.empty()
                 ? W(note)
                 : L"\u4E8C\u7EF4\u76F8\u5173\u5CF0\u7531 CSP5 \u9884\u6D4B\u4F4D\u79FB\u4E0E\u5206\u5B50\u8FDE\u63A5/\u6784\u8C61\u63A8\u65AD\uFF0C\u8FB9\u9645\u4E00\u7EF4\u8C31\u4E3A\u6A21\u578B\u4F4D\u79FB\u793A\u610F\uFF0C\u5CF0\u9AD8\u4E0E\u70B9\u5927\u5C0F\u4E0D\u8868\u793A\u5B9E\u9A8C\u5CF0\u5F3A\u3002";
-        studio_ui::label(g, footerText, RectF(16.f, footTop, textWidth, 50.f), 11.f, studio_ui::muted(), false, false, true);
+        studio_ui::label(g, footerText, RectF(16.f, footTop, textWidth, 50.f), 11.f, studio_ui::dialogMuted(), false, false, true);
     }
 
     void paintContent(Graphics& g, int pixelWidth, int pixelHeight) {
-        SolidBrush background(studio_ui::background());
+        SolidBrush background(studio_ui::dialogPalette().frame);
         g.FillRectangle(&background, 0, 0, pixelWidth, pixelHeight);
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
@@ -1544,12 +1544,12 @@ struct Nmr2dDialog {
                     g.SetSmoothingMode(SmoothingModeAntiAlias);
                     float s = d->dpi / 96.f;
                     RectF rc(0, 0, float(item->rcItem.right), float(item->rcItem.bottom));
-                    SolidBrush bg(Color(255, 255, 255, 255));
+                    SolidBrush bg(studio_ui::dialogPalette().panel);
                     g.FillRectangle(&bg, rc);
                     bool hot = item->hwndItem == d->hotAction, pressed = (item->itemState & ODS_SELECTED) != 0;
                     if (hot || pressed)
-                        studio_ui::round(g, RectF(1, 1, rc.Width - 2, rc.Height - 2), 6 * s, pressed ? Color(255, 226, 232, 240) : Color(255, 241, 245, 249));
-                    Pen xp(hot ? studio_ui::ink() : studio_ui::muted(), 1.5f * s);
+                        studio_ui::round(g, RectF(1, 1, rc.Width - 2, rc.Height - 2), 6 * s, pressed ? studio_ui::dialogPalette().border : Color(255, 241, 245, 249));
+                    Pen xp(hot ? studio_ui::dialogInk() : studio_ui::dialogMuted(), 1.5f * s);
                     xp.SetStartCap(LineCapRound);
                     xp.SetEndCap(LineCapRound);
                     float cx = rc.Width * 0.5f, cy = rc.Height * 0.5f, dxy = 4.5f * s;

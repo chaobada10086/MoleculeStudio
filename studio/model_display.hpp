@@ -22,9 +22,9 @@
                 g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
                 float scale=GetDpiForWindow(h)/96.f;g.ScaleTransform(scale,scale);
                 RECT rc;GetClientRect(h,&rc);float width=rc.right/scale,height=rc.bottom/scale;
-                const auto& skin=studio_ui::skinColors();
+                const auto& skin=studio_ui::dialogPalette();
                 bool hot=studio_ui::pointerOver(h),focus=GetFocus()==h,enabled=IsWindowEnabled(h);
-                Color bg=flags&1?Color(Color::White):studio_ui::background();
+                Color bg=flags&1?skin.panel:skin.frame;
                 SolidBrush backing(bg);g.FillRectangle(&backing,RectF(0,0,width,height));
                 wchar_t text[256]={};GetWindowTextW(h,text,256);
                 if(flags&Swatch){
@@ -38,10 +38,10 @@
                     if(focus||hot)modelSurface(g,RectF(1,mid-10,36,20),10,skin.hover,skin.accent);
                     studio_ui::round(g,RectF(3,mid-8,32,16),8,track);
                     SolidBrush dot(Color::White);g.FillEllipse(&dot,checked?21.f:5.f,mid-6,12.f,12.f);
-                    studio_ui::label(g,text,RectF(42,0,width-42,height),12.f,studio_ui::ink(),false,false,true);
+                    studio_ui::label(g,text,RectF(42,0,width-42,height),12.f,studio_ui::dialogInk(),false,false,true);
                 }else{
                     bool open=SendMessageW(h,CB_GETDROPPEDSTATE,0,0)!=0;
-                    modelSurface(g,RectF(1,1,width-2,height-2),7,enabled?Color(Color::White):skin.soft,
+                    modelSurface(g,RectF(1,1,width-2,height-2),7,enabled?skin.panel:skin.soft,
                                  focus||open?skin.accent:hot?skin.strong:skin.border,focus||open?1.6f:1.f);
                     float left=11;
                     if(flags&4){
@@ -57,8 +57,8 @@
                         }
                     }
                     if(!(flags&8))studio_ui::label(g,text,RectF(left,0,width-left-27,height),12.f,
-                                                   enabled?studio_ui::ink():studio_ui::muted(),false,false,true);
-                    Pen arrow(enabled?skin.strong:studio_ui::muted(),1.5f);
+                                                   enabled?studio_ui::dialogInk():studio_ui::dialogMuted(),false,false,true);
+                    Pen arrow(enabled?skin.strong:studio_ui::dialogMuted(),1.5f);
                     float x=width-15;
                     g.DrawLine(&arrow,x-4,mid-2,x,mid+2);g.DrawLine(&arrow,x,mid+2,x+4,mid-2);
                 }
@@ -88,13 +88,13 @@
             Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
             float scale=GetDpiForWindow(h)/96.f;g.ScaleTransform(scale,scale);
-            const auto& skin=studio_ui::skinColors();
+            const auto& skin=studio_ui::dialogPalette();
             auto card=[&](int y,int bottom,const wchar_t* title){
                 RECT r={9,y,275,bottom};MapDialogRect(h,&r);
                 RectF area(r.left/scale,r.top/scale,(r.right-r.left)/scale,(r.bottom-r.top)/scale);
-                modelSurface(g,area,12,Color::White,skin.border);
+                modelSurface(g,area,12,skin.panel,skin.border);
                 studio_ui::round(g,RectF(area.X+14,area.Y+13,4,15),2,skin.accent);
-                studio_ui::label(g,title,RectF(area.X+26,area.Y+4,area.Width-40,33),14,studio_ui::ink(),true);
+                studio_ui::label(g,title,RectF(area.X+26,area.Y+4,area.Width-40,33),14,studio_ui::dialogInk(),true);
             };
             card(8,105,L"视图与性能");card(112,164,L"建模设置");
         }
@@ -143,8 +143,8 @@
         }
         if(msg==WM_PAINT){displayCards(h);return TRUE;}
         if(msg==WM_CTLCOLORDLG||msg==WM_CTLCOLORSTATIC||msg==WM_CTLCOLORBTN){
-            auto dc=(HDC)w;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,studio_ui::nativeColor(studio_ui::ink()));
-            SetDCBrushColor(dc,msg==WM_CTLCOLORDLG?studio_ui::nativeColor(studio_ui::background()):RGB(255,255,255));return (INT_PTR)GetStockObject(DC_BRUSH);
+            auto dc=(HDC)w;SetBkMode(dc,TRANSPARENT);SetTextColor(dc,studio_ui::nativeColor(studio_ui::dialogInk()));
+            SetDCBrushColor(dc,msg==WM_CTLCOLORDLG?studio_ui::nativeColor(studio_ui::dialogPalette().frame):studio_ui::nativeColor(studio_ui::dialogPalette().panel));return (INT_PTR)GetStockObject(DC_BRUSH);
         }
         if(msg==WM_COMMAND&&HIWORD(w)==CBN_CLOSEUP)InvalidateRect((HWND)l,nullptr,FALSE);
         if(msg==WM_COMMAND&&LOWORD(w)==101&&HIWORD(w)==CBN_SELCHANGE){
@@ -172,13 +172,13 @@
         Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
         float scale=GetDpiForWindow(hwnd)/96.f;
         g.ScaleTransform(scale,scale);float x=w/scale-169;
-        SolidBrush bg(studio_ui::skinColors().soft);
+        SolidBrush bg(studio_ui::dialogPalette().soft);
         if(showingLargeOptimization){
             RectF area(8,8,std::max(1.f,w/scale-16),40);g.FillRectangle(&bg,area);
             elementpalette::Palette::label(g,U(studio_i18n::tr(largeOptimizationNotice())),area,14,Color::Black,true,false);
         }
         if(fast&&showTiming){std::string info=std::to_string(int(displayFps+.5))+" FPS   "+std::to_string(previewWidth)+" × "+std::to_string(previewHeight);
-            RectF area(12,h/scale-40,184,28);studio_ui::round(g,area,7,studio_ui::skinColors().hover);elementpalette::Palette::label(g,info,area,12,studio_ui::skinColors().strong,true,false);}
+            RectF area(12,h/scale-40,184,28);studio_ui::round(g,area,7,studio_ui::dialogPalette().hover);elementpalette::Palette::label(g,info,area,12,studio_ui::dialogPalette().strong,true,false);}
         if(drawing){
             auto state=g.Save();g.ResetTransform();Pen guide(studio_ui::accent(),2);
             g.DrawLine(&guide,int(anchor.x),int(anchor.y),int(cursor.x),int(cursor.y));g.Restore(state);

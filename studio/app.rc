@@ -1,8 +1,9 @@
 #include <windows.h>
+#include <commctrl.h>
 1 ICON "assets/app-icons/moleculestudio-professional.ico"
 1 VERSIONINFO
-FILEVERSION 1,1,19,0
-PRODUCTVERSION 1,1,19,0
+FILEVERSION 1,1,20,0
+PRODUCTVERSION 1,1,20,0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS VOS_NT_WINDOWS32
@@ -14,11 +15,11 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "MoleculeStudio\0"
-            VALUE "FileVersion", "1.1.19.0\0"
+            VALUE "FileVersion", "1.1.20.0\0"
             VALUE "InternalName", "MoleculeStudio\0"
             VALUE "OriginalFilename", "MoleculeStudio.exe\0"
             VALUE "ProductName", "MoleculeStudio\0"
-            VALUE "ProductVersion", "1.1.19.0\0"
+            VALUE "ProductVersion", "1.1.20.0\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -120,6 +121,24 @@ BEGIN
  LTEXT "点击切换模型样式，保留当前材质与元素颜色。",116,11,191,311,16
  DEFPUSHBUTTON "完成",IDOK,271,225,60,21
 END
+898 DIALOGEX 0,0,500,314
+STYLE DS_CENTER | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "常见溶剂峰表   ·   ¹H / ¹³C NMR"
+FONT 9,"Microsoft YaHei UI"
+BEGIN
+ LTEXT "氘代溶剂",-1,12,10,160,12
+ COMBOBOX 901,12,24,164,165,CBS_DROPDOWN | CBS_AUTOHSCROLL | WS_TABSTOP | WS_VSCROLL
+ LTEXT "残留溶剂或杂质    ·    输入中文、英文、缩写或 ppm",-1,188,10,290,12
+ EDITTEXT 902,188,24,249,16,ES_AUTOHSCROLL
+ PUSHBUTTON "清空",903,443,23,45,18
+ LTEXT "",904,12,49,476,14
+ CONTROL "",905,"SysListView32",WS_TABSTOP | WS_BORDER | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS,12,66,476,190
+ LTEXT "δ 单位为 ppm，裂分后的数字为 J (Hz)。温度、浓度及酸碱度会影响峰位，尤其是水峰和可交换氢。",-1,12,264,475,12
+ LTEXT "F   Fulmer 等 (2010)   10.1021/om100106e       G   Babij 等 (2016)   10.1021/acs.oprd.5b00417",-1,12,280,409,12
+ LTEXT "C   Cambridge Isotope Laboratories · NMR Solvent Data Chart     —   未列出或不适用",-1,12,294,415,12
+ DEFPUSHBUTTON "关闭",IDCANCEL,435,283,53,19
+END
+
 872 DIALOGEX 0,0,230,198
 STYLE DS_CENTER | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "核磁预测设置"

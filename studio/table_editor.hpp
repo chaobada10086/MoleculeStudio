@@ -668,26 +668,27 @@ struct StudioTableEditor {
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-            const Color bgToolbar(255,250,251,252),bgWork(255,248,250,252),bgWhite(255,255,255,255);
-            const Color blue(255,37,99,235),blueHover(255,29,78,216),blueSoft(255,239,246,255),blueBorder(255,147,197,253);
-            const Color border(255,216,222,232),inkText(255,30,41,59),mutedText(255,100,116,139),disabledText(255,156,163,175);
+            const auto pal=studio_ui::dialogPalette();
+            const Color bgToolbar=pal.soft,bgWork=pal.frame,bgWhite=pal.panel;
+            const Color blue=pal.strong,blueHover=pal.accent,blueSoft=pal.selected,blueBorder=pal.border;
+            const Color border=pal.border,inkText=studio_ui::dialogInk(),mutedText=studio_ui::dialogMuted(),disabledText=studio_ui::mix(mutedText,pal.panel,.28);
 
             if(id==kDoneBtn){
                 g.Clear(bgWhite);
-                Color fill=disabled?Color(255,191,219,254):pressed?Color(255,30,64,175):hovered?blueHover:blue;
+                Color fill=disabled?pal.soft:pressed?Color(30,64,175):hovered?Color(29,78,216):Color(37,99,235);
                 roundbox(g,RectF(0.5f,0.5f,w-1.f,h-1.f),6.f,fill);
-                txt(g,"完成",RectF(0,0,w,h),12.5f,bgWhite,true,true);
+                txt(g,"完成",RectF(0,0,w,h),12.5f,disabled?disabledText:Color(Color::White),true,true);
             }else if(id==kCancelBtn){
                 g.Clear(bgWhite);
-                Color fill=pressed?Color(255,226,232,240):hovered?Color(255,241,245,249):bgWhite;
+                Color fill=pressed?pal.border:hovered?pal.hover:bgWhite;
                 GraphicsPath p;studio_ui::roundPath(p,RectF(0.5f,0.5f,w-1.f,h-1.f),6.f);
                 SolidBrush br(fill);g.FillPath(&br,&p);
                 Pen pen(hovered?Color(255,180,192,208):border,1.f);g.DrawPath(&pen,&p);
                 txt(g,"取消",RectF(0,0,w,h),12.5f,inkText,false,true);
             }else if(id==kAddRowBtn||id==kAddColBtn){
                 g.Clear(bgWork);
-                Color fill=disabled?Color(255,248,250,252):pressed?Color(255,219,234,254):hovered?blueSoft:bgWhite;
-                Color dashColor=disabled?Color(255,220,226,234):hovered?blue:Color(255,196,204,216);
+                Color fill=disabled?pal.frame:pressed?pal.selected:hovered?blueSoft:bgWhite;
+                Color dashColor=disabled?pal.border:hovered?blue:pal.border;
                 Color fg=disabled?disabledText:hovered?blue:mutedText;
                 GraphicsPath p;studio_ui::roundPath(p,RectF(1.f,1.f,w-2.f,h-2.f),7.f);
                 SolidBrush br(fill);g.FillPath(&br,&p);
@@ -702,14 +703,14 @@ struct StudioTableEditor {
             }else if(id==kHeaderToggleBtn){
                 g.Clear(bgToolbar);
                 bool on=isHeaderRowEnabled();
-                Color track=disabled?Color(255,226,232,240):on?(hovered?blueHover:blue):(hovered?Color(255,148,163,184):Color(255,203,213,225));
+                Color track=disabled?pal.border:on?(hovered?blueHover:blue):(hovered?Color(255,148,163,184):pal.border);
                 roundbox(g,RectF(0.5f,0.5f,w-1.f,h-1.f),(h-1.f)*0.5f,track);
                 float knob=h-5.f;
                 float kx=on?(w-knob-2.5f):2.5f;
-                SolidBrush kb(bgWhite);
+                SolidBrush kb(Color::White);
                 g.FillEllipse(&kb,kx,2.5f,knob,knob);
             }else if(id==kAlignLeftBtn||id==kAlignCenterBtn||id==kAlignRightBtn){
-                g.Clear(Color(255,241,245,249));
+                g.Clear(pal.hover);
                 r62::graphics::TableData d;
                 uint8_t cur=data(&d)?currentCellAlign(d):0;
                 int mine=id==kAlignLeftBtn?0:id==kAlignCenterBtn?1:2;
@@ -717,9 +718,9 @@ struct StudioTableEditor {
                 if(active){
                     GraphicsPath p;studio_ui::roundPath(p,RectF(0.5f,0.5f,w-1.f,h-1.f),5.f);
                     SolidBrush br(bgWhite);g.FillPath(&br,&p);
-                    Pen pen(Color(255,214,221,232),1.f);g.DrawPath(&pen,&p);
+                    Pen pen(pal.border,1.f);g.DrawPath(&pen,&p);
                 }else if(hovered){
-                    roundbox(g,RectF(0.5f,0.5f,w-1.f,h-1.f),5.f,Color(255,229,235,243));
+                    roundbox(g,RectF(0.5f,0.5f,w-1.f,h-1.f),5.f,pal.soft);
                 }
                 Color ic=disabled?disabledText:active?inkText:mutedText;
                 Pen pen(ic,1.5f);pen.SetStartCap(LineCapRound);pen.SetEndCap(LineCapRound);
@@ -731,18 +732,18 @@ struct StudioTableEditor {
                 drawBar(-4.f,13.f);drawBar(0.f,9.f);drawBar(4.f,12.f);
             }else if(id==kCommitBtn){
                 g.Clear(bgWhite);
-                if(hovered||pressed)roundbox(g,RectF(0.5f,0.5f,w-1.f,h-1.f),5.f,pressed?Color(255,226,232,240):Color(255,241,245,249));
+                if(hovered||pressed)roundbox(g,RectF(0.5f,0.5f,w-1.f,h-1.f),5.f,pressed?pal.border:pal.hover);
                 Color ck=disabled?disabledText:hovered?blue:mutedText;
                 Pen cp(ck,1.6f);cp.SetStartCap(LineCapRound);cp.SetEndCap(LineCapRound);cp.SetLineJoin(LineJoinRound);
                 PointF pts[3]={{7.f,h*0.5f+0.5f},{11.f,h*0.5f+4.f},{18.f,h*0.5f-4.f}};
                 g.DrawLines(&cp,pts,3);
                 RectF cap(25.f,3.f,w-27.f,h-6.f);
-                roundbox(g,cap,4.f,Color(255,241,245,249));
+                roundbox(g,cap,4.f,pal.hover);
                 txt(g,"Ctrl+Enter",cap,10.f,disabled?disabledText:mutedText,false,true);
             }else if(id==kInsertRowBtn||id==kInsertColBtn||id==kDelRowBtn||id==kDelColBtn){
                 g.Clear(bgToolbar);
                 bool leftEnd=(id==kInsertRowBtn),rightEnd=(id==kDelColBtn);
-                Color fill=disabled?Color(255,248,250,252):pressed?Color(255,226,232,240):hovered?Color(255,241,245,249):bgWhite;
+                Color fill=disabled?pal.frame:pressed?pal.border:hovered?pal.hover:bgWhite;
                 Color fg=disabled?disabledText:inkText;
                 GraphicsPath p;addPartialRoundPath(p,RectF(0.5f,0.5f,w-(rightEnd?1.f:0.f),h-1.f),6.f,leftEnd,rightEnd,rightEnd,leftEnd);
                 SolidBrush br(fill);g.FillPath(&br,&p);
@@ -755,8 +756,8 @@ struct StudioTableEditor {
             }else if(id==kMergeBtn){
                 g.Clear(bgToolbar);
                 r62::graphics::TableData d;bool isMerged=data(&d)&&activeCellMerged(d);
-                Color fill=disabled?Color(255,248,250,252):pressed?Color(255,219,234,254):isMerged?blueSoft:hovered?Color(255,241,245,249):bgWhite;
-                Color bdr=disabled?Color(255,226,232,240):isMerged?blueBorder:border;
+                Color fill=disabled?pal.frame:pressed?pal.selected:isMerged?blueSoft:hovered?pal.hover:bgWhite;
+                Color bdr=disabled?pal.border:isMerged?blueBorder:border;
                 Color fg=disabled?disabledText:isMerged?blue:inkText;
                 GraphicsPath p;studio_ui::roundPath(p,RectF(0.5f,0.5f,w-1.f,h-1.f),6.f);
                 SolidBrush br(fill);g.FillPath(&br,&p);
@@ -765,7 +766,7 @@ struct StudioTableEditor {
                 txt(g,isMerged?"拆分单元格":"合并单元格",RectF(25.f,0,w-28.f,h),12.f,fg,false,false);
             }else if(id==kRowSpaceBtn){
                 g.Clear(bgToolbar);
-                Color fill=disabled?Color(255,248,250,252):pressed?Color(255,226,232,240):hovered?Color(255,241,245,249):bgWhite;
+                Color fill=disabled?pal.frame:pressed?pal.border:hovered?pal.hover:bgWhite;
                 Color fg=disabled?disabledText:inkText;
                 GraphicsPath p;studio_ui::roundPath(p,RectF(0.5f,0.5f,w-1.f,h-1.f),6.f);
                 SolidBrush br(fill);g.FillPath(&br,&p);
@@ -776,7 +777,7 @@ struct StudioTableEditor {
                 drawChevron(g,w-11.f,h*0.5f,disabled?disabledText:mutedText);
             }else if(id==kPasteBtn){
                 g.Clear(bgToolbar);
-                Color fill=disabled?Color(255,248,250,252):pressed?Color(255,226,232,240):hovered?Color(255,241,245,249):bgWhite;
+                Color fill=disabled?pal.frame:pressed?pal.border:hovered?pal.hover:bgWhite;
                 Color fg=disabled?disabledText:inkText;
                 GraphicsPath p;studio_ui::roundPath(p,RectF(0.5f,0.5f,w-1.f,h-1.f),6.f);
                 SolidBrush br(fill);g.FillPath(&br,&p);
@@ -784,7 +785,7 @@ struct StudioTableEditor {
                 drawToolbarIcon(g,kPasteBtn,8.f,(h-14.f)*0.5f,disabled?disabledText:mutedText);
                 txt(g,"粘贴多行多列",RectF(25.f,0,w-72.f,h),11.8f,fg,false,false);
                 RectF cap(w-46.f,5.f,40.f,h-10.f);
-                roundbox(g,cap,4.f,Color(255,241,245,249));
+                roundbox(g,cap,4.f,pal.hover);
                 txt(g,"Ctrl+V",cap,9.5f,disabled?disabledText:mutedText,false,true);
             }
         }
@@ -802,10 +803,10 @@ struct StudioTableEditor {
             g.SetSmoothingMode(SmoothingModeAntiAlias);
             g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-            const Color bgWork(255,248,250,252),bgWhite(255,255,255,255),bgToolbar(255,250,251,252);
-            const Color hairline(255,226,232,240),blue(255,37,99,235),blueSoft(255,239,246,255),blueBorder(255,191,219,254);
-            const Color inkText(255,30,41,59),mutedText(255,100,116,139);
-
+            const auto pal=studio_ui::dialogPalette();
+            const Color bgWork=pal.frame,bgWhite=pal.panel,bgToolbar=pal.soft;
+            const Color hairline=pal.border,blue=pal.strong,blueSoft=pal.selected,blueBorder=pal.border;
+            const Color inkText=studio_ui::dialogInk(),mutedText=studio_ui::dialogMuted();
             g.Clear(bgWork);
             SolidBrush whiteBr(bgWhite),tbBr(bgToolbar);
             Pen linePen(hairline,1.f);
@@ -827,7 +828,7 @@ struct StudioTableEditor {
                 std::string dims=std::to_string(d.grid.rows())+" 行 × "+std::to_string(d.grid.columns())+" 列";
                 float badgeW=std::max(72.f,uiTextWidth(dims,11.5f)+18.f);
                 RectF badge(120.f,13.f,badgeW,22.f);
-                roundbox(g,badge,6.f,Color(255,241,245,249));
+                roundbox(g,badge,6.f,pal.hover);
                 txt(g,dims,badge,11.5f,mutedText,false,true);
             }
 
@@ -837,7 +838,7 @@ struct StudioTableEditor {
             if(sep1X>0)g.DrawLine(&linePen,sep1X,59.f,sep1X,83.f);
             if(sep2X>0)g.DrawLine(&linePen,sep2X,59.f,sep2X,83.f);
             txt(g,"对齐",alignLabelRect,12.f,mutedText,false,true);
-            roundbox(g,alignTrackRect,6.f,Color(255,241,245,249));
+            roundbox(g,alignTrackRect,6.f,pal.hover);
             txt(g,"表头",headerLabelRect,12.f,mutedText,false,true);
 
             // Address pill (A1..AD100)
@@ -856,7 +857,7 @@ struct StudioTableEditor {
                 }
                 GraphicsPath p;studio_ui::roundPath(p,formulaBoxRect,8.f);
                 g.FillPath(&whiteBr,&p);
-                Pen pen(editFocused?blue:Color(255,203,213,225),editFocused?1.5f:1.f);
+                Pen pen(editFocused?blue:pal.border,editFocused?1.5f:1.f);
                 g.DrawPath(&pen,&p);
             }
 
@@ -864,7 +865,7 @@ struct StudioTableEditor {
             {
                 GraphicsPath p;studio_ui::roundPath(p,gridFrameRect,6.f);
                 g.FillPath(&whiteBr,&p);
-                Pen pen(Color(255,216,222,232),1.f);g.DrawPath(&pen,&p);
+                Pen pen(pal.border,1.f);g.DrawPath(&pen,&p);
             }
 
             // Footer bar
@@ -872,7 +873,7 @@ struct StudioTableEditor {
             g.FillRectangle(&whiteBr,0.f,footerY,w,54.f);
             g.DrawLine(&linePen,0.f,footerY+0.5f,w,footerY+0.5f);
             if(!errorNotice.empty()){
-                txt(g,U(errorNotice),footerTextRect,11.5f,Color(255,190,42,42),false,false);
+                txt(g,U(errorNotice),footerTextRect,11.5f,studio_ui::night()?Color(255,151,151):Color(190,42,42),false,false);
             }else{
                 std::string hint="拖动选择范围 · Ctrl+V 粘贴多行多列 · Ctrl+Enter 应用";
                 if(isLinkedChargeTable())hint="投料表 · 仅名称、当量与基准用量可编辑 · Ctrl+Enter 应用";
@@ -897,13 +898,14 @@ struct StudioTableEditor {
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);a->paintWindow(dc);EndPaint(h,&ps);return 0;}
         case WM_DRAWITEM:a->paintButton((DRAWITEMSTRUCT*)lp);return TRUE;
-        case WM_CTLCOLOREDIT:{
-            HDC dc=(HDC)wp;SetBkColor(dc,RGB(255,255,255));SetTextColor(dc,RGB(30,41,59));
-            return (LRESULT)GetStockObject(WHITE_BRUSH);
-        }
+        case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC:{
-            if((HWND)lp==a->edit){HDC dc=(HDC)wp;SetBkColor(dc,RGB(255,255,255));SetTextColor(dc,RGB(100,116,139));return (LRESULT)GetStockObject(WHITE_BRUSH);}
-            break;
+            if((HWND)lp!=a->edit||studio_ui::dialogHighContrast())break;
+            HDC dc=(HDC)wp;
+            auto bg=studio_ui::nativeColor(studio_ui::dialogPalette().panel);
+            SetBkColor(dc,bg);SetDCBrushColor(dc,bg);
+            SetTextColor(dc,studio_ui::nativeColor(IsWindowEnabled(a->edit)?studio_ui::dialogInk():studio_ui::dialogMuted()));
+            return (LRESULT)GetStockObject(DC_BRUSH);
         }
         case WM_COMMAND:{
             int id=LOWORD(wp),code=HIWORD(wp);
@@ -1030,7 +1032,8 @@ struct StudioTableEditor {
             {
                 Graphics g(&buffer);
                 g.ScaleTransform(a->scale,a->scale);
-                g.Clear(Color(255,255,255,255));
+                const auto pal=studio_ui::dialogPalette();
+                g.Clear(pal.panel);
                 g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
                 r62::graphics::TableData d;
                 if(a->data(&d)){
@@ -1044,10 +1047,10 @@ struct StudioTableEditor {
                     SCROLLINFO sy={sizeof(sy),SIF_RANGE|SIF_PAGE|SIF_POS,0,totalH,UINT(vh),a->scrollY};
                     SetScrollInfo(h,SB_HORZ,&sx,TRUE);SetScrollInfo(h,SB_VERT,&sy,TRUE);
 
-                    SolidBrush headBg(Color(255,248,250,252)),headHi(Color(255,238,244,255));
-                    SolidBrush headerRowBg(Color(255,244,246,250)),selectedBg(Color(255,239,246,255));
-                    Pen gridLine(Color(255,229,233,240),1.f),headerSep(Color(255,209,217,228),1.f);
-                    Pen activePen(Color(255,37,99,235),2.f);
+                    SolidBrush headBg(pal.frame),headHi(pal.selected);
+                    SolidBrush headerRowBg(pal.soft),selectedBg(pal.selected);
+                    Pen gridLine(pal.border,1.f),headerSep(pal.border,1.f);
+                    Pen activePen(pal.strong,2.f);
 
                     // Top & left header base fills
                     g.FillRectangle(&headBg,0.f,0.f,vw,kColHeaderH);
@@ -1087,7 +1090,7 @@ struct StudioTableEditor {
                             }
                             if(!text.empty()){
                                 Font f(L"Microsoft YaHei UI",12.5f,bold?FontStyleBold:FontStyleRegular,UnitPixel);
-                                SolidBrush tb(Color(255,30,41,59));
+                                SolidBrush tb(studio_ui::dialogInk());
                                 StringFormat fmt;
                                 fmt.SetLineAlignment(StringAlignmentCenter);
                                 fmt.SetAlignment(align==1?StringAlignmentCenter:align==2?StringAlignmentFar:StringAlignmentNear);
@@ -1102,7 +1105,7 @@ struct StudioTableEditor {
                             g.DrawRectangle(&activePen,frame);
                             // Active-cell corner marker (visual indicator only)
                             RectF handle(frame.GetRight()-3.5f,frame.GetBottom()-3.5f,7.f,7.f);
-                            SolidBrush hb(Color(255,37,99,235));
+                            SolidBrush hb(pal.accent);
                             Pen hw(Color(255,255,255,255),1.f);
                             g.FillRectangle(&hb,handle);
                             g.DrawRectangle(&hw,handle);
@@ -1119,7 +1122,7 @@ struct StudioTableEditor {
                         auto st=g.Save();g.SetClip(RectF(0.f,kColHeaderH,kRowHeaderW,std::max(0.f,vh-kColHeaderH)));
                         if(hi)g.FillRectangle(&headHi,r);
                         g.DrawLine(&gridLine,0.f,r.GetBottom(),kRowHeaderW,r.GetBottom());
-                        rawTxt(g,std::to_string(row+1),r,11.5f,hi?Color(255,37,99,235):Color(255,100,116,139),hi,true);
+                        rawTxt(g,std::to_string(row+1),r,11.5f,hi?pal.strong:studio_ui::dialogMuted(),hi,true);
                         g.Restore(st);
                     }
                     // Column headers (A..AD)
@@ -1131,7 +1134,7 @@ struct StudioTableEditor {
                         auto st=g.Save();g.SetClip(RectF(kRowHeaderW,0.f,std::max(0.f,vw-kRowHeaderW),kColHeaderH));
                         if(hi)g.FillRectangle(&headHi,r);
                         g.DrawLine(&gridLine,r.GetRight(),0.f,r.GetRight(),kColHeaderH);
-                        rawTxt(g,colName(col),r,12.f,hi?Color(255,37,99,235):Color(255,100,116,139),hi,true);
+                        rawTxt(g,colName(col),r,12.f,hi?pal.strong:studio_ui::dialogMuted(),hi,true);
                         g.Restore(st);
                     }
                     // Corner cell & header dividers

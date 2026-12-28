@@ -14,6 +14,7 @@ import functools
 import hashlib
 import hmac
 import io
+import http.client
 import ipaddress
 import json
 import mimetypes
@@ -2047,6 +2048,18 @@ def _parse_jcamp_metadata(jdx_path: Path) -> List[Dict[str, Any]]:
     return [sp]
 
 
+def _attachment_path(value):
+    raw = str(value).strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        raw = raw[1:-1].strip()
+    if not raw or raw in ('.', '..'):
+        raise ValueError('附件路径为空')
+    target = Path(raw)
+    if not (target.is_file() or target.is_dir()):
+        raise FileNotFoundError(f'找不到附件，请检查原文件或重新绑定：{target}')
+    return target.resolve()
+
+
 def inspect_attachment(target_path: Path) -> Dict[str, Any]:
     """Inspect a file or folder (Bruker NMR dir, .mnova, JCAMP-DX, TLC photo, PDF) and summarize metadata."""
     info: Dict[str, Any] = {
@@ -2730,6 +2743,25 @@ def _resolve_attachment_base_root(
     return Path(attachments_dir).resolve() if attachments_dir else (db_path.parent / '其他附件')
 
 
+def _archive_attachment(source, base_root, db_path, record):
+    # One directory per upload keeps identically named spectra independent.
+    parent = (base_root / db_path.stem / record).resolve()
+    if source.is_dir() and parent.is_relative_to(source):
+        raise ValueError('归档位置位于源文件夹内，请选择单独的谱图文件夹')
+    parent.mkdir(parents=True, exist_ok=True)
+    slot = Path(tempfile.mkdtemp(prefix='att_', dir=parent))
+    dest = slot / source.name
+    try:
+        if source.is_dir():
+            shutil.copytree(source, dest)
+        else:
+            shutil.copy2(source, dest)
+        return dest
+    except Exception:
+        shutil.rmtree(slot, ignore_errors=True)
+        raise
+
+
 def add_reagent_attachment(
     con: sqlite3.Connection,
     db_path: Path,
@@ -2739,36 +2771,17 @@ def add_reagent_attachment(
     nmr_library_dir: Optional[str] = None,
     attachments_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
+    source_path = _attachment_path(source_path)
     info = inspect_attachment(source_path)
     stored_path = str(source_path)
-    if copy_into_store and source_path.exists():
+    if copy_into_store:
         row = con.execute('SELECT name_zh, name_en, cas FROM reagents WHERE id = ?', (reagent_id,)).fetchone()
-        label = ''
-        if row:
-            label = (row['name_zh'] or row['name_en'] or row['cas'] or '').strip()
+        if not row:
+            raise ValueError('目标记录不存在，无法保存附件')
+        label = (row['name_zh'] or row['name_en'] or row['cas'] or '').strip()
         sub_name = f'试剂_{_safe_folder_name(label, f"reag_{reagent_id}")}_{reagent_id}'
         base_root = _resolve_attachment_base_root(info.get('kind', 'file'), db_path, nmr_library_dir, attachments_dir)
-        att_dir = base_root / sub_name
-        att_dir.mkdir(parents=True, exist_ok=True)
-        dest = att_dir / source_path.name
-        try:
-            same = dest.resolve() == source_path.resolve()
-        except Exception:
-            same = False
-        if not same:
-            if source_path.is_file():
-                shutil.copy2(source_path, dest)
-            elif source_path.is_dir():
-                try:
-                    dest.resolve().relative_to(source_path.resolve())
-                    inside_src = True
-                except Exception:
-                    inside_src = False
-                if not inside_src:
-                    shutil.copytree(source_path, dest, dirs_exist_ok=True)
-                else:
-                    dest = source_path
-        stored_path = str(dest)
+        stored_path = str(_archive_attachment(source_path, base_root, db_path, sub_name))
     cur = con.execute(
         'INSERT INTO reagent_attachments(reagent_id, kind, name, stored_path, summary, metadata_json, created_at) VALUES(?,?,?,?,?,?,?)',
         (reagent_id, info['kind'], info['name'], stored_path, info['summary'], json.dumps(info['spectra'], ensure_ascii=False), now_iso()),
@@ -3352,35 +3365,17 @@ def add_reaction_attachment(
     nmr_library_dir: Optional[str] = None,
     attachments_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
+    source_path = _attachment_path(source_path)
     info = inspect_attachment(source_path)
     stored_path = str(source_path)
-    if copy_into_store and source_path.exists():
+    if copy_into_store:
         rxn_row = con.execute('SELECT title FROM reactions WHERE id = ?', (reaction_id,)).fetchone()
-        rxn_title = rxn_row['title'] if rxn_row else ''
+        if not rxn_row:
+            raise ValueError('目标记录不存在，无法保存附件')
+        rxn_title = rxn_row['title']
         sub_name = f'{_safe_folder_name(rxn_title, f"rxn_{reaction_id}")}_{reaction_id}'
         base_root = _resolve_attachment_base_root(info.get('kind', 'file'), db_path, nmr_library_dir, attachments_dir)
-        att_dir = base_root / sub_name
-        att_dir.mkdir(parents=True, exist_ok=True)
-        dest = att_dir / source_path.name
-        try:
-            same = dest.resolve() == source_path.resolve()
-        except Exception:
-            same = False
-        if not same:
-            if source_path.is_file():
-                shutil.copy2(source_path, dest)
-            elif source_path.is_dir():
-                # Avoid recursive copy if destination is inside source_path
-                try:
-                    dest.resolve().relative_to(source_path.resolve())
-                    inside_src = True
-                except Exception:
-                    inside_src = False
-                if not inside_src:
-                    shutil.copytree(source_path, dest, dirs_exist_ok=True)
-                else:
-                    dest = source_path
-        stored_path = str(dest)
+        stored_path = str(_archive_attachment(source_path, base_root, db_path, sub_name))
     cur = con.execute(
         'INSERT INTO reaction_attachments(reaction_id, kind, name, stored_path, summary, metadata_json, created_at) VALUES(?,?,?,?,?,?,?)',
         (reaction_id, info['kind'], info['name'], stored_path, info['summary'], json.dumps(info['spectra'], ensure_ascii=False), now_iso()),
@@ -3847,11 +3842,30 @@ def _get_broadcast_targets() -> List[str]:
     return targets
 
 
+def _host_catalog(reg):
+    """LAN clients see this host's libraries, never its outbound subscriptions."""
+    libs = [{key: lib[key] for key in ('id', 'kind', 'name', 'mode', 'base_name') if key in lib}
+            for lib in reg.get('libraries', []) if lib.get('mode', 'local') == 'local']
+    catalog = {'libraries': libs, 'ui_settings': reg.get('ui_settings', {})}
+    for kind in ('reaction', 'reagent'):
+        key = 'active_' + kind + '_lib_id'
+        ids = [lib['id'] for lib in libs if lib['kind'] == kind]
+        catalog[key] = reg.get(key) if reg.get(key) in ids else next(iter(ids), '')
+    return catalog
+
+
+def _web_library(reg, lib_id, desktop):
+    lib = _find_lib(reg, lib_id)
+    if not desktop and lib.get('mode', 'local') != 'local':
+        raise ValueError('该库不属于当前主机，请刷新库列表或直接访问库所在的主机')
+    return lib
+
+
 def _build_web_app_beacon(cfg_path: Optional[Path], actual_port: int) -> Dict[str, Any]:
     """Build non-sensitive host metadata for /api/health and UDP LAN discovery."""
     reg = load_registry(cfg_path)
     wa = reg.get('web_access') or {}
-    libs = reg.get('libraries') or []
+    libs = _host_catalog(reg)['libraries']
     lib_names = [str(l.get('name') or '').strip() for l in libs if str(l.get('name') or '').strip()][:4]
     return {
         'mode': 'web_app',
@@ -4335,7 +4349,7 @@ def _join_web_host_libraries(
     remote_reg_res = _remote_web_call(rw_ctx, '/api/rpc', {'op': 'get_registry'}, timeout=5.0)
     remote_libs = list((remote_reg_res.get('registry') or {}).get('libraries') or [])
     # Only import the host's actual libraries (avoid re-chaining remote_web hops)
-    remote_libs = [l for l in remote_libs if l.get('mode') != 'remote_web']
+    remote_libs = [l for l in remote_libs if l.get('mode', 'local') == 'local']
     if not remote_libs:
         raise ValueError(f'远程主机 {hostname} 当前还没有可共享的数据库')
 
@@ -4453,9 +4467,33 @@ def _handle_search_reagents_op(req: Dict[str, Any], db_path: Path, lib: Dict[str
     return {'ok': True, **res}
 
 
-def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict[str, Any]:
+def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None, *, lan_client=False) -> Dict[str, Any]:
     op = req.get('op', '')
     reg = load_registry(cfg_path)
+
+    if lan_client:
+        catalog = _host_catalog(reg)
+        if op in _OWNER_ONLY_OPS:
+            raise ValueError('仅限库所有者')
+        if op == 'get_registry':
+            return {'ok': True, 'registry': catalog, 'hosts': {}, 'lan_ip': get_local_lan_ip()}
+        if op in ('reaction_linked_reagents', 'reagent_linked_reactions', 'allocate_rfid_128_epc', 'lookup_cas'):
+            key = {'reaction_linked_reagents': 'reagent_lib_id',
+                   'reagent_linked_reactions': 'reaction_lib_id'}.get(op, 'lib_id')
+            kind = 'reaction' if key == 'reaction_lib_id' else 'reagent'
+            target = (req.get(key) or '').strip() or catalog['active_' + kind + '_lib_id']
+            if not target:
+                if key != 'lib_id':
+                    return {'ok': True, 'items': []}
+                raise ValueError('当前主机没有试剂库')
+            req = {**req, key: target}
+        for key in ('lib_id', 'reaction_lib_id', 'reagent_lib_id'):
+            if key in req:
+                _web_library(reg, req[key], False)
+        if op == 'set_active_library':
+            lib = _web_library(reg, req['lib_id'], False)
+            catalog['active_' + lib['kind'] + '_lib_id'] = lib['id']
+            return {'ok': True, 'registry': catalog}
 
     if op == 'ping':
         return {'ok': True, 'rdkit': HAS_RDKIT, 'cas_db': str(find_cas_db() or '')}
@@ -4782,6 +4820,13 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         if not reg.get('default_storage_dir'):
             reg['default_storage_dir'] = str(storage_dir)
         lib_id = (req.get('lab_code') or secrets.token_hex(2)).upper()[:4]
+        if kind not in ('reagent', 'reaction'):
+            raise ValueError('请选择试剂库或反应库')
+        used = {entry['id'] for entry in reg['libraries']}
+        while lib_id in used:
+            if req.get('lab_code'):
+                raise ValueError('库编号已存在')
+            lib_id = secrets.token_hex(2).upper()
         safe_name = re.sub(r'[\\/:*?"<>|\s]+', '_', name)
         db_path = storage_dir / f'{safe_name}_{lib_id}.msdb'
         with closing(open_db(db_path, lib_id)):
@@ -5019,6 +5064,8 @@ def handle_request(req: Dict[str, Any], cfg_path: Optional[Path] = None) -> Dict
         forwarded['lib_id'] = rw.get('remote_lib_id', '')
         if not forwarded.get('actor'):
             forwarded['actor'] = rw.get('member_name') or os.environ.get('USERNAME') or 'local'
+        if op in ('add_reaction_attachment', 'add_reagent_attachment'):
+            raise ValueError('请在共享库附件区选择文件或文件夹上传，不能绑定客户端路径')
         return _remote_web_call(rw, '/api/rpc', forwarded, timeout=15.0)
     db_path = Path(lib['db_path'])
     actor = (req.get('actor') or (lib.get('remote') or {}).get('member_name') or os.environ.get('USERNAME') or 'local')
@@ -5187,7 +5234,8 @@ _OWNER_ONLY_OPS = {
     'trash_library', 'restore_library', 'remove_library',
     'get_members', 'approve_member', 'update_member_permission', 'remove_member',
     'get_web_settings', 'set_web_settings', 'set_autostart', 'set_nmr_library_dir', 'set_attachments_dir', 'set_storage_dir',
-    'discover_lan',
+    'join_web_host', 'join_shared_library', 'start_share_host', 'stop_share_host', 'sync_library',
+    'discover_lan', 'create_library', 'add_reaction_attachment', 'add_reagent_attachment',
 }
 
 
@@ -5627,6 +5675,173 @@ def _set_windows_autostart(enabled: bool) -> None:
                 pass
 
 
+def _attachment_file(lib, kind, att_id):
+    table = {'reaction': 'reaction_attachments', 'reagent': 'reagent_attachments'}[kind]
+    with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
+        row = con.execute(f'SELECT stored_path FROM {table} WHERE id = ?', (att_id,)).fetchone()
+    if not row:
+        raise FileNotFoundError('未找到附件记录')
+    return _attachment_path(row['stored_path'])
+
+
+def _remote_attachment(lib, kind, att_id, download):
+    rw = lib['remote_web']
+    query = urllib.parse.urlencode(dict(lib_id=rw['remote_lib_id'], kind=kind,
+                                        att_id=att_id, download=int(download)))
+    url = rw['url'].rstrip('/') + '/api/attachment/file?' + query
+    req = urllib.request.Request(url, headers=_remote_web_headers(rw))
+    try:
+        return _LAN_OPENER.open(req, timeout=120)
+    except urllib.error.HTTPError as exc:
+        with exc:
+            if exc.code == 404:
+                raise FileNotFoundError('数据库主机找不到附件，请在主机上检查原文件及绑定路径（去掉双引号）')
+            raise ValueError(f'主机读取附件失败 HTTP {exc.code}，请检查访问权限') from exc
+
+
+def _save_download(src, name, expected=None):
+    import winreg
+    folder = Path.home() / 'Downloads'
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as key:
+            folder = Path(os.path.expandvars(winreg.QueryValueEx(key, '{374DE290-123F-4565-9164-39C4925E467B}')[0]))
+    except OSError:
+        pass
+    folder.mkdir(parents=True, exist_ok=True)
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', name).strip(' .')
+    if not name or Path(name).is_reserved():
+        raise ValueError('附件文件名无效')
+    dest = folder / name
+    for n in range(10000):
+        candidate = dest if not n else dest.with_name(f'{dest.stem} ({n}){dest.suffix}')
+        try:
+            out = candidate.open('xb')
+        except FileExistsError:
+            continue
+        try:
+            with out:
+                shutil.copyfileobj(src, out, 256 * 1024)
+                if expected is not None and out.tell() != int(expected):
+                    raise IOError('附件传输中断，请重试')
+            return candidate
+        except Exception:
+            candidate.unlink(missing_ok=True)
+            raise
+    raise ValueError('下载目录同名文件过多')
+
+
+def _zip_attachment(target, buf):
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
+        zf.write(target, target.name)
+        for entry in target.rglob('*'):
+            if not entry.is_symlink() and entry.resolve().is_relative_to(target):
+                zf.write(entry, entry.relative_to(target.parent))
+    size = buf.tell()
+    buf.seek(0)
+    return size
+
+
+def _desktop_attachment(lib, kind, att_id, save):
+    if lib.get('mode') == 'remote_web':
+        with _remote_attachment(lib, kind, att_id, True) as response:
+            disp = response.headers.get('Content-Disposition', '')
+            match = re.search(r"filename\*=UTF-8''([^;]+)", disp, re.I)
+            name = urllib.parse.unquote(match[1]) if match else 'attachment.bin'
+            return _save_download(response, name, response.headers.get('Content-Length'))
+    target = _attachment_file(lib, kind, att_id)
+    if not save:
+        return target
+    if target.is_dir():
+        with tempfile.TemporaryFile() as buf:
+            size = _zip_attachment(target, buf)
+            return _save_download(buf, target.name + '.zip', size)
+    with target.open('rb') as src:
+        return _save_download(src, target.name, os.fstat(src.fileno()).st_size)
+
+
+def _reveal_attachment(target):
+    if target.is_dir():
+        os.startfile(str(target))
+    else:
+        subprocess.Popen(['explorer.exe', '/select,', str(target)])
+
+
+def _upload_chunks(stream, length):
+    while length:
+        data = stream.read(min(length, 256 * 1024))
+        if not data:
+            raise ValueError('附件传输中断，请重试')
+        length -= len(data)
+        yield data
+
+
+def _store_upload(stream, length, reg, lib, kind, target_id, target_uuid=''):
+    # Network byte order manifest length, UTF-8 JSON, then sequential file bytes.
+    if length < 4 or length > 8 * 1024 ** 3:
+        raise ValueError('附件为空或超过 8 GB')
+    if kind not in ('reagent', 'reaction') or target_id <= 0:
+        raise ValueError('附件目标无效')
+    if lib.get('kind', kind) != kind:
+        raise ValueError('记录类型与当前库不匹配，请重新选择记录')
+    if lib.get('mode') == 'remote_web':
+        rw = lib['remote_web']
+        query = urllib.parse.urlencode(dict(lib_id=rw['remote_lib_id'], target_kind=kind, target_id=target_id, target_uuid=target_uuid))
+        url = rw['url'].rstrip('/') + '/api/attachment/upload?' + query
+        headers = _remote_web_headers(rw)
+        headers.update({'Content-Type': 'application/octet-stream', 'Content-Length': str(length)})
+        req = urllib.request.Request(url, data=_upload_chunks(stream, length), headers=headers)
+        try:
+            with _LAN_OPENER.open(req, timeout=300) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            with exc:
+                if exc.code == 403:
+                    raise ValueError('共享库没有写入权限，请联系库所有者')
+                if exc.code == 401:
+                    raise ValueError('请重新加入共享库')
+                detail = exc.read(4096).decode('utf8', 'replace')
+                if exc.code == 404 or 'JSON 解析失败' in detail:
+                    raise ValueError('请先更新库所有者电脑上的数据库服务，再上传附件')
+                raise ValueError('主机保存附件失败：' + detail)
+    header_size = struct.unpack('>I', stream.read(4))[0]
+    if not 0 < header_size <= min(8 * 1024 ** 2, length - 4):
+        raise ValueError('附件清单长度无效')
+    entries = json.loads(stream.read(header_size).decode('utf8'))
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 50000:
+        raise ValueError('请选择包含文件的文件夹，最多 50000 个文件')
+    remaining = length - 4 - header_size
+    with tempfile.TemporaryDirectory(prefix='msdb_import_') as temp:
+        root = None
+        for path, size in entries:
+            parts = path.split('/')
+            if any(not part or part.endswith((' ', '.')) or Path(part).is_reserved()
+                   or re.search(r'[\\:*?"<>|\x00-\x1f]', part) for part in parts):
+                raise ValueError('附件文件名或相对路径无效')
+            if root is None:
+                root = parts[0]
+            if parts[0] != root or not isinstance(size, int) or not 0 <= size <= remaining:
+                raise ValueError('附件目录或大小无效')
+            dest = Path(temp).joinpath(*parts)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with dest.open('xb') as out:
+                for chunk in _upload_chunks(stream, size):
+                    out.write(chunk)
+            remaining -= size
+        if remaining:
+            raise ValueError('附件大小不匹配')
+        db = Path(lib['db_path'])
+        store = add_reaction_attachment if kind == 'reaction' else add_reagent_attachment
+        with closing(open_db(db, lib['id'])) as con:
+            if target_uuid:
+                table = 'reactions' if kind == 'reaction' else 'reagents'
+                if not con.execute(f'SELECT 1 FROM {table} WHERE id=? AND uuid=?', (target_id, target_uuid)).fetchone():
+                    raise ValueError('目标记录已改变，请重新选择后上传')
+            att = store(con, db, target_id, Path(temp) / root, copy_into_store=True,
+                        nmr_library_dir=reg.get('nmr_library_dir') or None,
+                        attachments_dir=reg.get('attachments_dir') or None)
+        return {'ok': True, 'attachment': att}
+
+
 def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Path] = None) -> int:
     """Serve the modern MoleculeStudio Database Web UI on localhost and LAN."""
     cfg_path = cfg_path or default_config_path()
@@ -5672,6 +5887,22 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
         def _send_json(self, code: int, payload: Any) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode('utf-8')
             self._send_bytes(code, 'application/json; charset=utf-8', raw)
+
+        def _stream_attachment(self, src, ctype, disp, size):
+            self.send_response(200)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Disposition', disp)
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Cache-Control', 'no-store')
+            if size is not None:
+                self.send_header('Content-Length', str(int(size)))
+            else:
+                self.close_connection = True
+            self.end_headers()
+            try:
+                shutil.copyfileobj(src, self.wfile, 256 * 1024)
+            except (OSError, http.client.IncompleteRead):
+                self.close_connection = True
 
         def _read_json(self) -> Dict[str, Any]:
             length = int(self.headers.get('Content-Length', '0') or '0')
@@ -5783,6 +6014,8 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     'username': os.environ.get('USERNAME') or os.environ.get('USER') or 'Researcher',
                     'default_db_dir': _default_documents_db_dir(),
                     'has_bridge': is_local and has_bridge,
+                    'attachment_upload_version': 1,
+                    'host_catalog_version': 1,
                     'rdkit': HAS_RDKIT,
                 })
                 return
@@ -5813,6 +6046,20 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 self._send_json(401, {'ok': False, 'error': err, 'auth_required': True})
                 return
 
+            if path == '/api/attachment/check':
+                try:
+                    lib = _web_library(load_registry(cfg_path), qs['lib_id'][0], self._is_local())
+                    if lib.get('mode') == 'remote_web':
+                        info = _remote_web_call(lib['remote_web'], '/api/client_info')
+                        if not info.get('attachment_upload_version'):
+                            raise ValueError('请先在库所有者的电脑上更新数据库服务，原文件未上传')
+                        if not info.get('can_edit'):
+                            raise ValueError('共享库为只读，请联系库所有者开通编辑权限')
+                    self._send_json(200, {'ok': True})
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
+                return
+
             if path == '/api/render.svg':
                 smi = (qs.get('smiles', [''])[0] or '').strip()
                 w = int(qs.get('w', ['340'])[0] or '340')
@@ -5839,7 +6086,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 rxn_id = int(qs.get('id', ['0'])[0] or '0')
                 try:
                     reg = load_registry(cfg_path)
-                    lib = _find_lib(reg, lib_id)
+                    lib = _web_library(reg, lib_id, self._is_local())
                     if lib.get('mode') == 'remote_web':
                         rw = lib.get('remote_web') or {}
                         r_base = str(rw.get('url') or '').rstrip('/')
@@ -5912,7 +6159,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 lib_id = (qs.get('lib_id', [''])[0] or '').strip()
                 try:
                     reg = load_registry(cfg_path)
-                    lib = _find_lib(reg, lib_id)
+                    lib = _web_library(reg, lib_id, self._is_local())
                     with tempfile.TemporaryDirectory(prefix='msdb_exp_') as td:
                         out_p = Path(td) / ('reagents.xlsx' if 'reagents' in path else 'reactions.xlsx')
                         with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
@@ -5935,40 +6182,34 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 return
 
             if path == '/api/attachment/file':
-                lib_id = (qs.get('lib_id', [''])[0] or '').strip()
-                kind = (qs.get('kind', ['reaction'])[0] or 'reaction').strip()
-                att_id = int(qs.get('att_id', ['0'])[0] or '0')
-                download = (qs.get('download', ['0'])[0] == '1')
                 try:
-                    reg = load_registry(cfg_path)
-                    lib = _find_lib(reg, lib_id)
-                    table = 'reaction_attachments' if kind == 'reaction' else 'reagent_attachments'
-                    with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
-                        row = con.execute(f'SELECT name, stored_path FROM {table} WHERE id = ?', (att_id,)).fetchone()
-                    if not row:
-                        self._send_json(404, {'ok': False, 'error': '未找到附件记录'})
+                    lib = _web_library(load_registry(cfg_path), qs['lib_id'][0], self._is_local())
+                    kind = qs['kind'][0]
+                    att_id = int(qs['att_id'][0])
+                    download = qs.get('download', ['0'])[0] == '1'
+                    if not can_export:
+                        self._send_json(403, {'ok': False, 'error': '当前账号禁止导出附件'})
                         return
-                    target = Path(row['stored_path'])
-                    if not target.exists():
-                        self._send_json(404, {'ok': False, 'error': f'附件文件不存在：{target}'})
+                    if lib.get('mode') == 'remote_web':
+                        with _remote_attachment(lib, kind, att_id, download) as response:
+                            self._stream_attachment(response, response.headers.get_content_type(),
+                                                    response.headers.get('Content-Disposition', 'attachment'),
+                                                    response.headers.get('Content-Length'))
                         return
+                    target = _attachment_file(lib, kind, att_id)
                     if target.is_dir():
-                        # Zip Bruker / folder attachment on the fly for remote download
-                        buf = io.BytesIO()
-                        with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as zf:
-                            for p in target.rglob('*'):
-                                if p.is_file():
-                                    zf.write(p, p.relative_to(target.parent))
-                        data = buf.getvalue()
-                        zname = f'{target.name}.zip'
-                        disp = f"attachment; filename=\"archive.zip\"; filename*=UTF-8''{urllib.parse.quote(zname)}"
-                        self._send_bytes(200, 'application/zip', data, {'Content-Disposition': disp})
+                        with tempfile.TemporaryFile() as buf:
+                            size = _zip_attachment(target, buf)
+                            disp = "attachment; filename=archive.zip; filename*=UTF-8''" + urllib.parse.quote(target.name + '.zip')
+                            self._stream_attachment(buf, 'application/zip', disp, size)
                         return
                     ctype = mimetypes.guess_type(str(target))[0] or 'application/octet-stream'
-                    data = target.read_bytes()
-                    mode = 'attachment' if download else 'inline'
-                    disp = f"{mode}; filename=\"file\"; filename*=UTF-8''{urllib.parse.quote(target.name)}"
-                    self._send_bytes(200, ctype, data, {'Content-Disposition': disp})
+                    mode = 'inline' if not download and ctype in ('image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp') else 'attachment'
+                    disp = mode + "; filename=file; filename*=UTF-8''" + urllib.parse.quote(target.name)
+                    with target.open('rb') as src:
+                        self._stream_attachment(src, ctype, disp, os.fstat(src.fileno()).st_size)
+                except FileNotFoundError as exc:
+                    self._send_json(404, {'ok': False, 'error': str(exc)})
                 except Exception as exc:
                     self._send_json(400, {'ok': False, 'error': str(exc)})
                 return
@@ -5979,6 +6220,25 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
+
+            if path == '/api/attachment/upload':
+                self.close_connection = True
+                authorized, can_edit, _, err = self._check_web_auth(qs)
+                if not authorized or not can_edit:
+                    self._send_json(403 if authorized else 401, {'ok': False, 'error': err or '共享库为只读'})
+                    return
+                try:
+                    if self.headers.get_content_type() != 'application/octet-stream':
+                        raise ValueError('附件格式无效')
+                    reg = load_registry(cfg_path)
+                    lib = _web_library(reg, qs['lib_id'][0], self._is_local())
+                    result = _store_upload(self.rfile, int(self.headers['Content-Length']), reg, lib,
+                                           qs['target_kind'][0], int(qs['target_id'][0]),
+                                           qs.get('target_uuid', [''])[0])
+                    self._send_json(200, result)
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
+                return
 
             try:
                 body = self._read_json()
@@ -6024,7 +6284,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 actor = (body.get('actor') or os.environ.get('USERNAME') or 'local').strip()
                 try:
                     reg = load_registry(cfg_path)
-                    lib = _find_lib(reg, lib_id)
+                    lib = _web_library(reg, lib_id, self._is_local())
                     db_path = Path(lib['db_path'])
                     existing_row = None
                     if rxn_uuid or rxn_id:
@@ -6150,6 +6410,21 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     self._send_json(500, {'ok': False, 'error': f'写入画布桥接文件失败：{exc}'})
                 return
 
+            if path == '/api/desktop/attachment_location':
+                if not self._is_local():
+                    self._send_json(403, {'ok': False, 'error': '仅限本机桌面操作'})
+                    return
+                try:
+                    lib = _find_lib(load_registry(cfg_path), body['lib_id'])
+                    save = bool(body.get('save')) or lib.get('mode') == 'remote_web'
+                    target = _desktop_attachment(lib, body['kind'], int(body['att_id']), save)
+                    if body.get('reveal'):
+                        _reveal_attachment(target)
+                    self._send_json(200, {'ok': True, 'saved': save, 'path': str(target)})
+                except Exception as exc:
+                    self._send_json(400, {'ok': False, 'error': str(exc)})
+                return
+
             if path in ('/api/desktop/reveal_path', '/api/desktop/open_path'):
                 if not self._is_local():
                     self._send_json(403, {'ok': False, 'error': '仅限本机桌面操作'})
@@ -6167,7 +6442,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                         if target.is_dir():
                             subprocess.Popen(['explorer.exe', str(target)])
                         else:
-                            subprocess.Popen(['explorer.exe', f'/select,"{target}"'])
+                            _reveal_attachment(target)
                     else:
                         if hasattr(os, 'startfile'):
                             os.startfile(str(target))
@@ -6249,7 +6524,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     reg_tmp = load_registry(cfg_path)
                     _register_or_touch_member(reg_tmp, self._get_member_id(qs), str(body.get('actor')).strip(), self.client_address[0], cfg_path)
                 try:
-                    resp = handle_request(body, cfg_path)
+                    resp = handle_request(body, cfg_path, lan_client=not self._is_local())
                     self._send_json(200, resp)
                 except Exception as exc:
                     self._send_json(400, {'ok': False, 'error': str(exc)})
@@ -6267,7 +6542,13 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     data_b64 = body.get('data_b64', '')
                     raw = base64.b64decode(data_b64)
                     reg = load_registry(cfg_path)
-                    lib = _find_lib(reg, lib_id)
+                    lib = _web_library(reg, lib_id, self._is_local())
+                    if lib.get('mode') == 'remote_web':
+                        rw = lib['remote_web']
+                        result = _remote_web_call(rw, '/api/upload_attachment',
+                                                  {**body, 'lib_id': rw['remote_lib_id']}, timeout=120)
+                        self._send_json(200, result)
+                        return
                     nmr_dir = (reg.get('nmr_library_dir') or '').strip() or None
                     att_dir = (reg.get('attachments_dir') or '').strip() or None
                     with tempfile.TemporaryDirectory(prefix='msdb_up_') as td:
@@ -6275,9 +6556,9 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                         tmp_f.write_bytes(raw)
                         with closing(open_db(Path(lib['db_path']), lib['id'])) as con:
                             if target_kind == 'reagent':
-                                att = add_reagent_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy=True, nmr_library_dir=nmr_dir, attachments_dir=att_dir)
+                                att = add_reagent_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy_into_store=True, nmr_library_dir=nmr_dir, attachments_dir=att_dir)
                             else:
-                                att = add_reaction_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy=True, nmr_library_dir=nmr_dir, attachments_dir=att_dir)
+                                att = add_reaction_attachment(con, Path(lib['db_path']), target_id, tmp_f, copy_into_store=True, nmr_library_dir=nmr_dir, attachments_dir=att_dir)
                     self._send_json(200, {'ok': True, 'attachment': att})
                 except Exception as exc:
                     self._send_json(400, {'ok': False, 'error': str(exc)})
@@ -6293,7 +6574,7 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                     raw = base64.b64decode(body.get('data_b64', ''))
                     dedupe = bool(body.get('dedupe', True))
                     reg = load_registry(cfg_path)
-                    lib = _find_lib(reg, lib_id)
+                    lib = _web_library(reg, lib_id, self._is_local())
                     actor = os.environ.get('USERNAME') or 'web'
                     with tempfile.TemporaryDirectory(prefix='msdb_imp_') as td:
                         tmp_f = Path(td) / filename
@@ -6343,8 +6624,8 @@ def run_web_app(host: str = '0.0.0.0', port: int = 18680, cfg_path: Optional[Pat
                 except Exception:
                     pass
 
-    t_udp = threading.Thread(target=_web_udp_responder, daemon=True)
-    t_udp.start()
+    if not _is_local_addr(host):
+        threading.Thread(target=_web_udp_responder, daemon=True).start()
 
     print(json.dumps({
         'ok': True,

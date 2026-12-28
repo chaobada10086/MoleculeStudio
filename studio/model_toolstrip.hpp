@@ -21,19 +21,19 @@
     static LRESULT CALLBACK viewBarProc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_NCCREATE)SetWindowLongPtrW(window,GWLP_USERDATA,LONG_PTR(((CREATESTRUCTW*)lp)->lpCreateParams));
         auto self=(ModelPanel*)GetWindowLongPtrW(window,GWLP_USERDATA);if(!self)return DefWindowProcW(window,msg,wp,lp);
-        if(msg==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);RECT r;GetClientRect(window,&r);FillRect(dc,&r,(HBRUSH)GetStockObject(WHITE_BRUSH));
-            {Graphics g(dc);Pen border(studio_ui::skinColors().border);g.DrawLine(&border,int(r.right-1),0,int(r.right-1),int(r.bottom));}EndPaint(window,&ps);return 0;}
+        if(msg==WM_PAINT){PAINTSTRUCT ps;HDC dc=BeginPaint(window,&ps);RECT r;GetClientRect(window,&r);SetDCBrushColor(dc,studio_ui::nativeColor(studio_ui::dialogPalette().panel));FillRect(dc,&r,(HBRUSH)GetStockObject(DC_BRUSH));
+            {Graphics g(dc);Pen border(studio_ui::dialogPalette().border);g.DrawLine(&border,int(r.right-1),0,int(r.right-1),int(r.bottom));}EndPaint(window,&ps);return 0;}
         if(msg==WM_SIZE){int width=int(LOWORD(lp)),gap=std::max(1,width/12),side=std::max(1,width-2*gap);
             int index=0;for(const auto& b:viewTools()){(void)b;MoveWindow(GetDlgItem(window,601+index),gap,gap+index*(side+gap),side,side,TRUE);++index;}return 0;}
         if(msg==WM_DRAWITEM){auto d=(DRAWITEMSTRUCT*)lp;int index=int(d->CtlID)-601;
             if(index<0||size_t(index)>=viewTools().size())return FALSE;
             const auto& b=viewTools()[index];bool selected=self->modelSelected(b);
             POINT pointer;GetCursorPos(&pointer);bool hover=WindowFromPoint(pointer)==d->hwndItem;
-            auto& colors=studio_ui::skinColors();Graphics g(d->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.Clear(Color::White);
+            auto colors=studio_ui::dialogPalette();Graphics g(d->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.Clear(colors.panel);
             float side=float(d->rcItem.right),glyph=side*.64f;
-            if(hover||selected||(d->itemState&ODS_SELECTED))studio_ui::pointerTile(g,RectF(0,0,side,side),selected,side*.18f);
+            if(hover||selected||(d->itemState&ODS_SELECTED))studio_ui::round(g,RectF(0,0,side,side),side*.18f,selected?colors.selected:colors.hover);
             if(selected)roundbox(g,RectF(side*.065f,side*.28f,side*.075f,side*.44f),side*.036f,colors.strong);
-            icon(g,b.icon,RectF((side-glyph)*.5f,(side-glyph)*.5f,glyph,glyph),selected?colors.accent:Color(255,32,44,60));
+            icon(g,b.icon,RectF((side-glyph)*.5f,(side-glyph)*.5f,glyph,glyph),selected?colors.strong:studio_ui::dialogInk());
             if((d->itemState&ODS_FOCUS)&&!(d->itemState&ODS_NOFOCUSRECT)){RECT focus=d->rcItem;InflateRect(&focus,-2,-2);DrawFocusRect(d->hDC,&focus);}return TRUE;}
         if(msg==WM_COMMAND){int index=LOWORD(wp)-601;if(index>=0&&size_t(index)<viewTools().size()&&HIWORD(wp)==BN_CLICKED){
             if(self->viewCommand)self->viewCommand(viewTools()[index]);return 0;}}

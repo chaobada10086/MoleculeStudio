@@ -363,9 +363,9 @@ inline void label(Graphics& g,const std::wstring& text,RectF r,float size,Color 
     if(!g.IsVisible(r))return;Font* f=cachedFont(size,bold);SolidBrush b(color);StringFormat format;format.SetFormatFlags(StringFormatFlagsNoWrap|(studio_i18n::rtl()?StringFormatFlagsDirectionRightToLeft:0));format.SetLineAlignment(StringAlignmentCenter);format.SetTrimming(StringTrimmingEllipsisCharacter);if(studio_i18n::rtl())format.SetAlignment(StringAlignmentFar);if(center)format.SetAlignment(StringAlignmentCenter);auto localized=literal?text:studio_i18n::tr(text);g.DrawString(localized.c_str(),int(localized.size()),f,r,&format,&b);
 }
 inline bool button(DRAWITEMSTRUCT* item,bool primary=false,bool selected=false,float customScale=0,bool toolbar=false){
-    if(item->CtlType!=ODT_BUTTON)return false;Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+    if(item->CtlType!=ODT_BUTTON)return false;Graphics g(item->hDC);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
     auto theme=dialogPalette();
-    float dpi=customScale>0?customScale:GetDpiForWindow(item->hwndItem)/96.f;RectF r(0,0,float(item->rcItem.right),float(item->rcItem.bottom));SolidBrush bg((toolbar||GetPropW(item->hwndItem,L"Studio.CanvasAction"))?theme.panel:theme.frame);g.FillRectangle(&bg,r);
+    float dpi=customScale>0?customScale:GetDpiForWindow(item->hwndItem)/96.f;RectF r(0,0,float(item->rcItem.right),float(item->rcItem.bottom));SolidBrush bg((toolbar||GetPropW(item->hwndItem,L"Studio.CanvasAction"))?theme.panel:theme.frame);g.FillRectangle(&bg,r);g.SetSmoothingMode(SmoothingModeAntiAlias);
     bool disabled=(item->itemState&ODS_DISABLED)!=0,pressed=(item->itemState&ODS_SELECTED)!=0;
     // Secondary buttons must read as buttons, not as plain text: give them a tinted
     // surface and a visible outline on the white settings pages.
@@ -539,7 +539,10 @@ inline LRESULT CALLBACK listChrome(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,D
 inline LRESULT CALLBACK cuePaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR){
     if(m==WM_NCDESTROY)RemoveWindowSubclass(h,cuePaint,id);
     auto result=DefSubclassProc(h,m,w,l);
-    if((m==WM_PAINT||m==WM_PRINTCLIENT)&&night()&&!GetWindowTextLengthW(h)&&GetFocus()!=h){
+    if((m==WM_PAINT||m==WM_PRINTCLIENT)&&night()&&!dialogHighContrast()&&!GetWindowTextLengthW(h)){
+        const auto& controls=studio_i18n::controls();
+        auto it=controls.find(h);
+        if(GetFocus()==h&&(it==controls.end()||!it->second.cueOnFocus))return result;
         wchar_t cue[512]={};
         if(SendMessageW(h,EM_GETCUEBANNER,(WPARAM)cue,512)&&cue[0]){
             HDC dc=m==WM_PAINT?GetDC(h):HDC(w);
@@ -561,7 +564,7 @@ inline void themeScrollFrame(HWND h){
     if(setTheme)setTheme(h,night()?L"DarkMode_Explorer":nullptr,nullptr);
 }
 // Retain native keyboard, accessibility, mouse capture and drop-down behaviour.
-inline LRESULT CALLBACK dialogChoicePaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR tabs){
+inline LRESULT CALLBACK dialogChoicePaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR kind){
     if(m==WM_NCDESTROY)RemoveWindowSubclass(h,dialogChoicePaint,id);
     if(m==WM_PAINT||m==WM_PRINTCLIENT||m==WM_ERASEBKGND){
         HIGHCONTRASTW hc={sizeof(hc)};
@@ -570,29 +573,44 @@ inline LRESULT CALLBACK dialogChoicePaint(HWND h,UINT m,WPARAM w,LPARAM l,UINT_P
         PAINTSTRUCT ps={};HDC dc=m==WM_PAINT?BeginPaint(h,&ps):(HDC)w;
         if(dc){
             RECT r;GetClientRect(h,&r);float dpi=GetDpiForWindow(h)/96.f;
-            auto p=dialogPalette();Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
-            g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-            auto ink=IsWindowEnabled(h)?dialogInk():dialogMuted();
-            SolidBrush bg(p.frame);g.FillRectangle(&bg,0,0,int(r.right),int(r.bottom));
-            if(tabs){
-                int sel=TabCtrl_GetCurSel(h);
-                for(int i=0;i<TabCtrl_GetItemCount(h);++i){
-                    RECT t={};if(!TabCtrl_GetItemRect(h,i,&t))continue;
-                    wchar_t buf[256]={};TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=buf;item.cchTextMax=256;
-                    SendMessageW(h,TCM_GETITEMW,i,(LPARAM)&item);
-                    RectF box(float(t.left),float(t.top),float(t.right-t.left),float(t.bottom-t.top));
-                    round(g,box,4*dpi,i==sel?p.selected:p.frame);
-                    label(g,buf,box,12*dpi,i==sel?p.strong:ink,i==sel,true,true);
-                    if(i==sel){Pen line(p.accent,(GetFocus()==h?2.5f:1.5f)*dpi);g.DrawLine(&line,box.X+4*dpi,box.GetBottom()-dpi,box.GetRight()-4*dpi,box.GetBottom()-dpi);}
+            // Editable combos keep their native edit child, selection and caret.
+            int state=SaveDC(dc);
+            if(kind==2){
+                COMBOBOXINFO info={sizeof(info)};
+                if(GetComboBoxInfo(h,&info)&&info.hwndItem){
+                    RECT edit;GetWindowRect(info.hwndItem,&edit);
+                    MapWindowPoints(nullptr,h,(POINT*)&edit,2);
+                    ExcludeClipRect(dc,edit.left,edit.top,edit.right,edit.bottom);
                 }
-            }else{
-                float width=float(r.right),height=float(r.bottom),mid=height*.5f;
-                SolidBrush fill(p.panel);g.FillRectangle(&fill,0,0,int(r.right),int(r.bottom));
-                Pen border(GetFocus()==h?p.accent:p.border,dpi);g.DrawRectangle(&border,.5f,.5f,width-1,height-1);
-                std::wstring value(GetWindowTextLengthW(h)+1,0);GetWindowTextW(h,&value[0],int(value.size()));value.resize(wcslen(value.c_str()));
-                label(g,value,RectF(4*dpi,0,std::max(1.f,width-20*dpi),height),std::min(13*dpi,height*.66f),ink,false,false,true);
-                Pen arrow(ink,1.25f*dpi);g.DrawLine(&arrow,width-13*dpi,mid-2*dpi,width-9*dpi,mid+2*dpi);g.DrawLine(&arrow,width-9*dpi,mid+2*dpi,width-5*dpi,mid-2*dpi);
             }
+            {
+                auto p=dialogPalette();Graphics g(dc);g.SetSmoothingMode(SmoothingModeAntiAlias);
+                g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+                auto ink=IsWindowEnabled(h)?dialogInk():dialogMuted();
+                SolidBrush bg(p.frame);g.FillRectangle(&bg,0,0,int(r.right),int(r.bottom));
+                if(kind==1){
+                    int sel=TabCtrl_GetCurSel(h);
+                    for(int i=0;i<TabCtrl_GetItemCount(h);++i){
+                        RECT t={};if(!TabCtrl_GetItemRect(h,i,&t))continue;
+                        wchar_t buf[256]={};TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=buf;item.cchTextMax=256;
+                        SendMessageW(h,TCM_GETITEMW,i,(LPARAM)&item);
+                        RectF box(float(t.left),float(t.top),float(t.right-t.left),float(t.bottom-t.top));
+                        round(g,box,4*dpi,i==sel?p.selected:p.frame);
+                        label(g,buf,box,12*dpi,i==sel?p.strong:ink,i==sel,true,true);
+                        if(i==sel){Pen line(p.accent,(GetFocus()==h?2.5f:1.5f)*dpi);g.DrawLine(&line,box.X+4*dpi,box.GetBottom()-dpi,box.GetRight()-4*dpi,box.GetBottom()-dpi);}
+                    }
+                }else{
+                    float width=float(r.right),height=float(r.bottom),mid=height*.5f;
+                    SolidBrush fill(p.panel);g.FillRectangle(&fill,0,0,int(r.right),int(r.bottom));
+                    Pen border((GetFocus()==h||IsChild(h,GetFocus()))?p.accent:p.border,dpi);g.DrawRectangle(&border,.5f,.5f,width-1,height-1);
+                    if(kind==0){
+                        std::wstring value(GetWindowTextLengthW(h)+1,0);GetWindowTextW(h,&value[0],int(value.size()));value.resize(wcslen(value.c_str()));
+                        label(g,value,RectF(4*dpi,0,std::max(1.f,width-20*dpi),height),std::min(13*dpi,height*.66f),ink,false,false,true);
+                    }
+                    Pen arrow(ink,1.25f*dpi);g.DrawLine(&arrow,width-13*dpi,mid-2*dpi,width-9*dpi,mid+2*dpi);g.DrawLine(&arrow,width-9*dpi,mid+2*dpi,width-5*dpi,mid-2*dpi);
+                }
+            }
+            RestoreDC(dc,state);
         }
         if(m==WM_PAINT)EndPaint(h,&ps);return 0;
     }
@@ -614,10 +632,10 @@ inline void styleDialog(HWND h){
         if(cls==L"ComboBox"){
             themeScrollFrame(c);
             DWORD style=GetWindowLongW(c,GWL_STYLE);
-            if((style&3)==CBS_DROPDOWNLIST&&!(style&(CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE))&&studio_i18n::className(GetParent(c))!=L"MoleculeStudioSettings")
-                SetWindowSubclass(c,dialogChoicePaint,0x66e,0);
+            if(((style&3)==CBS_DROPDOWNLIST||(style&3)==CBS_DROPDOWN)&&!(style&(CBS_OWNERDRAWFIXED|CBS_OWNERDRAWVARIABLE))&&studio_i18n::className(GetParent(c))!=L"MoleculeStudioSettings")
+                SetWindowSubclass(c,dialogChoicePaint,0x66e,(style&3)==CBS_DROPDOWN?2:0);
         }
-        if(cls==L"ListBox"||cls==L"MoleculeStudioCalculatorCards")themeScrollFrame(c);
+        if(cls==L"MoleculeStudioTableGrid"||cls==L"MoleculeStudioCalculatorCards")themeScrollFrame(c);
         if(cls==L"Button"){
             styleNativeButton(c);
             int kind=GetWindowLongW(c,GWL_STYLE)&BS_TYPEMASK;

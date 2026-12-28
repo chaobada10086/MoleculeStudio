@@ -18,15 +18,16 @@
                 g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
                 g.ScaleTransform(dpi,dpi);
                 float width=bounds.right/dpi,height=bounds.bottom/dpi;
-                g.Clear(Color(255,247,253,249));
-                studio_ui::round(g,RectF(0,0,width,height),9,Color(255,145,189,171));
-                studio_ui::round(g,RectF(1,1,width-2,height-2),8,Color(255,247,253,249));
+                auto palette=studio_ui::dialogPalette();
+                g.Clear(palette.frame);
+                studio_ui::round(g,RectF(0,0,width,height),9,palette.border);
+                studio_ui::round(g,RectF(1,1,width-2,height-2),8,palette.panel);
                 float cy=height*.5f;
                 SolidBrush green(Color(255,18,128,79));g.FillEllipse(&green,10.f,cy-8,16.f,16.f);
                 PointF tick[]={{14,cy},{17,cy+3},{22,cy-3}};
                 Pen stroke(Color::White,1.8f);stroke.SetLineJoin(LineJoinRound);stroke.SetLineCap(LineCapRound,LineCapRound,DashCapRound);
                 g.DrawLines(&stroke,tick,3);
-                studio_ui::label(g,L"已复制到剪贴板",RectF(32,0,width-40,height),13,studio_ui::ink());
+                studio_ui::label(g,L"已复制到剪贴板",RectF(32,0,width-40,height),13,studio_ui::dialogInk());
             }
             if(msg==WM_PAINT)EndPaint(window,&ps);
             return 0;

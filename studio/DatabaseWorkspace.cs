@@ -53,9 +53,19 @@ namespace MoleculeStudioDatabase
                 int port = ReadConfiguredPort();
                 string baseUrl = "http://127.0.0.1:" + port;
 
+                // Keep an older running host alive until the next restart. The
+                // temporary upgraded service is strictly local, never advertised.
+                bool localUpgrade = IsServerAlive(baseUrl) && !SupportsFolderUpload(baseUrl);
+                if (localUpgrade)
+                {
+                    port = port == 65535 ? port - 1 : port + 1;
+                    baseUrl = "http://127.0.0.1:" + port;
+                    if (IsServerAlive(baseUrl) && !SupportsFolderUpload(baseUrl))
+                        throw new InvalidOperationException("Database upgrade port unavailable: " + port);
+                }
                 if (!IsServerAlive(baseUrl))
                 {
-                    StartWebServer(port);
+                    StartWebServer(port, localUpgrade);
                     if (daemonOnly) return;
                     bool ready = false;
                     for (int attempt = 0; attempt < 45; attempt++)
@@ -162,7 +172,20 @@ namespace MoleculeStudioDatabase
             }
         }
 
-        private static void StartWebServer(int port)
+        private static bool SupportsFolderUpload(string baseUrl)
+        {
+            var request = (HttpWebRequest)WebRequest.Create(baseUrl + "/api/client_info");
+            request.Proxy = null;
+            request.Timeout = 3500;
+            using (var response = request.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream()))
+            {
+                var info = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                return info.ContainsKey("attachment_upload_version");
+            }
+        }
+
+        private static void StartWebServer(int port, bool localUpgrade)
         {
             string exeDir = AppDomain.CurrentDomain.BaseDirectory;
             string pythonExe = ResolvePython(exeDir);
@@ -173,7 +196,7 @@ namespace MoleculeStudioDatabase
             var psi = new ProcessStartInfo
             {
                 FileName = pythonExe,
-                Arguments = "-X utf8 \"" + scriptPath + "\" --web-app --host 0.0.0.0 --port " + port,
+                Arguments = "-X utf8 \"" + scriptPath + "\" --web-app --host " + (localUpgrade ? "127.0.0.1" : "0.0.0.0") + " --port " + port,
                 WorkingDirectory = exeDir,
                 UseShellExecute = false,
                 CreateNoWindow = true,

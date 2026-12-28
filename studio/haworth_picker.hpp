@@ -266,15 +266,16 @@ struct Picker {
 
     void paintContent(Gdiplus::Graphics& g){
         using namespace Gdiplus;
-        const auto& colors=studio_ui::skinColors();
+        const auto colors=studio_ui::dialogPalette();
+        const Color ink=studio_ui::dialogInk(),muted=studio_ui::dialogMuted(),teal=colors.strong;
         g.SetSmoothingMode(SmoothingModeAntiAlias);
         g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-        SolidBrush bg(Color(255,255,255,255));
+        SolidBrush bg(colors.frame);
         g.FillRectangle(&bg,0.f,0.f,logicalW,logicalH);
 
         // Header strip
-        SolidBrush headerBg(Color(255,248,249,252));
+        SolidBrush headerBg(colors.panel);
         g.FillRectangle(&headerBg,0.f,0.f,logicalW,headerH);
         txt(g,"糖环投影",RectF(kPad,0.f,180.f,headerH),13.f,ink,true,false);
         txt(g,"平面 · Haworth · 椅式 · Fischer",RectF(logicalW-210.f,0.f,210.f-kPad,headerH),10.5f,muted,false,false);
@@ -288,7 +289,7 @@ struct Picker {
 
         txt(g,"糖环骨架",scaffoldSectionRect,11.f,muted,true,false);
         if(namedSectionRect.Height>0.f){
-            Pen secLine(Color(255,232,235,242),1.f);
+            Pen secLine(colors.border,1.f);
             g.DrawLine(&secLine,kPad,namedSectionRect.Y-4.f,logicalW-kPad,namedSectionRect.Y-4.f);
             txt(g,"单糖与投影",namedSectionRect,11.f,muted,true,false);
         }
@@ -300,7 +301,7 @@ struct Picker {
             const RectF& card=entry.cardRect;
             if(card.GetBottom()<scrollY-4.f||card.Y>scrollY+viewportRect.Height+4.f)continue;
 
-            const Color cardFill=isSel?colors.hover:(isHot?Color(255,248,250,254):Color(255,255,255,255));
+            const Color cardFill=isSel?colors.selected:(isHot?colors.hover:colors.panel);
             const Color cardBorder=isSel?colors.accent:(isHot?Color(255,176,193,222):colors.border);
             roundbox(g,card,6.f,cardFill);
             {
@@ -316,7 +317,7 @@ struct Picker {
             if(thumb){
                 thumb->paint(g,entry.thumbRect);
             }else{
-                txt(g,"预览不可用",entry.thumbRect,9.5f,muted,false,true);
+                txt(g,"预览不可用",entry.thumbRect,9.5f,studio_ui::muted(),false,true);
             }
 
             if(entry.isScaffold){

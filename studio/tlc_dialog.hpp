@@ -623,11 +623,11 @@ struct TlcDialog {
         GetClientRect(laneStrip, &rc);
         int w = int(rc.right), h = int(rc.bottom);
         if (w <= 0 || h <= 0) return;
-        paintOpaqueSurface(dc, 0, 0, w, h, Color(255, 255, 255, 255), [&](Graphics& g) {
-            const auto& skin = studio_ui::skinColors();
-            const Color accent = skin.accent;
-            const Color ink = studio_ui::ink();
-            const Color muted = studio_ui::muted();
+        paintOpaqueSurface(dc, 0, 0, w, h, studio_ui::dialogPalette().panel, [&](Graphics& g) {
+            const auto& skin = studio_ui::dialogPalette();
+            const Color accent = skin.strong;
+            const Color ink = studio_ui::dialogInk();
+            const Color muted = studio_ui::dialogMuted();
             Font* nameFont = studio_ui::cachedFont(pf(12), false);
             Font* nameFontBold = studio_ui::cachedFont(pf(12), true);
             Font* countFont = studio_ui::cachedFont(pf(11), false);
@@ -654,9 +654,9 @@ struct TlcDialog {
                     bool enabled = figure.lanes.size() < 12;
                     GraphicsPath p;
                     safeRoundPath(p, r, pf(6));
-                    Color fill = !enabled ? Color(255, 246, 247, 250)
+                    Color fill = !enabled ? skin.soft
                                : hovered  ? skin.hover
-                                          : Color(255, 255, 255, 255);
+                                          : studio_ui::dialogPalette().panel;
                     Color bd = !enabled ? Color(255, 228, 232, 238)
                              : hovered  ? accent
                                         : Color(255, 206, 213, 224);
@@ -672,7 +672,7 @@ struct TlcDialog {
                     safeRoundPath(p, r, pf(6));
                     Color fill = selected ? skin.selected
                                : hovered  ? skin.hover
-                                          : Color(255, 255, 255, 255);
+                                          : studio_ui::dialogPalette().panel;
                     Color bd = selected ? accent
                              : hovered  ? studio_ui::mix(Color(255, 205, 212, 222), accent, 0.45)
                                         : Color(255, 214, 220, 230);
@@ -919,9 +919,9 @@ struct TlcDialog {
             GetClientRect(h, &rc);
             int width = int(rc.right), height = int(rc.bottom);
             if (width <= 0 || height <= 0) return;
-            const Color cardBg(255, 248, 249, 252);
+            const auto skin=studio_ui::dialogPalette();
+            const Color cardBg=skin.soft;
             paintOpaqueSurface(dc, 0, 0, width, height, cardBg, [&](Graphics& g) {
-                const auto& skin = studio_ui::skinColors();
                 bool enabled = IsWindowEnabled(h) != FALSE;
                 float pad = d->pf(8);
                 float trackH = d->pf(4.5);
@@ -931,7 +931,7 @@ struct TlcDialog {
                 t = std::max(0.0, std::min(1.0, t));
                 float thumbX = pad + float(t * trackW);
 
-                Color trackCol = Color(255, 224, 229, 238);
+                Color trackCol = skin.border;
                 Color fillCol = (!enabled || st->muted) ? Color(255, 184, 192, 206) : skin.accent;
                 safeRoundFill(g, RectF(pad, cy - trackH * 0.5f, trackW, trackH), trackH * 0.5f, trackCol);
                 if (thumbX > pad + 1.f) {
@@ -1068,23 +1068,23 @@ struct TlcDialog {
                 int width = int(rc.right), height = int(rc.bottom);
                 if (width > 0 && height > 0) {
                     // Parent background behind rounded corners.
-                    Color bg = Color(255, 255, 255, 255);
+                    Color bg = studio_ui::dialogPalette().panel;
                     if (kind == BtnPrimary || kind == BtnSecondary) {
                         int cid = GetDlgCtrlID(h);
-                        if (cid == IDOK || cid == IDCANCEL) bg = Color(255, 250, 251, 253);
+                        if (cid == IDOK || cid == IDCANCEL) bg = studio_ui::dialogPalette().frame;
                     } else if (kind == BtnPillCheck) {
-                        bg = Color(255, 249, 250, 252);
+                        bg = studio_ui::dialogPalette().frame;
                     } else if (kind == BtnSegmentLeft || kind == BtnSegmentRight) {
-                        bg = Color(255, 236, 239, 246);
+                        bg = studio_ui::dialogPalette().soft;
                     } else if (kind == BtnSwitch || kind == BtnStepper) {
-                        bg = Color(255, 248, 249, 252);
+                        bg = studio_ui::dialogPalette().soft;
                     }
 
                     paintOpaqueSurface(dc, 0, 0, width, height, bg, [&](Graphics& g) {
-                        const auto& skin = studio_ui::skinColors();
+                        const auto& skin = studio_ui::dialogPalette();
                         const Color accent = skin.accent;
-                        const Color ink = studio_ui::ink();
-                        const Color muted = studio_ui::muted();
+                        const Color ink = studio_ui::dialogInk();
+                        const Color muted = studio_ui::dialogMuted();
                         const bool enabled = IsWindowEnabled(h) != FALSE;
                         const bool hovered = GetPropW(h, L"tlc.hot") != nullptr && enabled;
                         const LRESULT st = SendMessageW(h, BM_GETSTATE, 0, 0);
@@ -1122,9 +1122,9 @@ struct TlcDialog {
                             float rad = r.Height * 0.5f;
                             GraphicsPath path;
                             safeRoundPath(path, r, rad);
-                            Color fill = checked ? studio_ui::mix(Color(255, 255, 255, 255), accent, 0.11)
+                            Color fill = checked ? studio_ui::mix(studio_ui::dialogPalette().panel, accent, 0.11)
                                        : hovered ? skin.hover
-                                                 : Color(255, 255, 255, 255);
+                                                 : studio_ui::dialogPalette().panel;
                             Color bd = checked ? accent
                                      : hovered ? studio_ui::mix(Color(255, 204, 211, 222), accent, 0.45)
                                                : Color(255, 212, 218, 228);
@@ -1132,7 +1132,7 @@ struct TlcDialog {
                             Pen bp(bd, checked ? d->pf(1.2) : d->pf(1.0));
                             g.FillPath(&fb, &path);
                             g.DrawPath(&bp, &path);
-                            SolidBrush tb(checked ? accent : ink);
+                            SolidBrush tb(checked ? skin.strong : ink);
                             g.DrawString(localized.c_str(), int(localized.size()),
                                          studio_ui::cachedFont(d->pf(11.5), checked), r, &centerFmt, &tb);
                         } else if (kind == BtnSegmentLeft || kind == BtnSegmentRight) {
@@ -1141,7 +1141,7 @@ struct TlcDialog {
                             if (checked) {
                                 GraphicsPath path;
                                 safeRoundPath(path, inner, d->pf(5));
-                                SolidBrush fb(Color(255, 255, 255, 255));
+                                SolidBrush fb(studio_ui::dialogPalette().panel);
                                 Pen bp(Color(255, 218, 223, 232), d->pf(0.8));
                                 g.FillPath(&fb, &path);
                                 g.DrawPath(&bp, &path);
@@ -1154,10 +1154,10 @@ struct TlcDialog {
                         } else if (kind == BtnDashed) {
                             GraphicsPath path;
                             safeRoundPath(path, r, d->pf(7));
-                            Color fill = !enabled ? Color(255, 248, 249, 251)
+                            Color fill = !enabled ? studio_ui::dialogPalette().soft
                                        : pressed  ? skin.selected
                                        : hovered  ? skin.hover
-                                                  : Color(255, 255, 255, 255);
+                                                  : studio_ui::dialogPalette().panel;
                             Color bd = !enabled ? Color(255, 224, 228, 235)
                                      : hovered  ? accent
                                                 : Color(255, 198, 206, 218);
@@ -1175,7 +1175,7 @@ struct TlcDialog {
                             Color fill = !enabled ? Color(255, 244, 246, 250)
                                        : pressed  ? skin.selected
                                        : hovered  ? skin.hover
-                                                  : Color(255, 255, 255, 255);
+                                                  : studio_ui::dialogPalette().panel;
                             Color bd = !enabled ? Color(255, 226, 230, 236)
                                      : hovered  ? accent
                                                 : Color(255, 214, 220, 230);
@@ -1207,9 +1207,9 @@ struct TlcDialog {
                             bool primary = (kind == BtnPrimary);
                             GraphicsPath path;
                             safeRoundPath(path, r, d->pf(6.5));
-                            Color fill = !enabled ? Color(255, 240, 243, 247)
-                                       : primary  ? (pressed ? skin.strong : hovered ? studio_ui::mix(accent, Color(255, 0, 0, 0), 0.08) : accent)
-                                                  : (pressed ? skin.selected : hovered ? skin.hover : Color(255, 255, 255, 255));
+                            Color fill = !enabled ? studio_ui::dialogPalette().soft
+                                       : primary  ? (pressed ? studio_ui::mix(accent,Color(Color::Black),.18) : hovered ? studio_ui::mix(accent, Color(255, 0, 0, 0), 0.08) : accent)
+                                                  : (pressed ? skin.selected : hovered ? skin.hover : studio_ui::dialogPalette().panel);
                             Color bd = !enabled ? Color(255, 222, 226, 234)
                                      : primary  ? skin.strong
                                      : hovered  ? studio_ui::mix(Color(255, 200, 208, 220), accent, 0.45)
@@ -2022,21 +2022,21 @@ struct TlcDialog {
         GetClientRect(hwnd, &rc);
         int width = int(rc.right), height = int(rc.bottom);
         if (width <= 0 || height <= 0) return;
-        paintOpaqueSurface(dc, 0, 0, width, height, Color(255, 249, 250, 252), [&](Graphics& g) {
-            const auto& skin = studio_ui::skinColors();
+        paintOpaqueSurface(dc, 0, 0, width, height, studio_ui::dialogPalette().frame, [&](Graphics& g) {
+            const auto& skin = studio_ui::dialogPalette();
             const Color accent = skin.accent;
-            const Color ink = studio_ui::ink();
-            const Color muted = studio_ui::muted();
-            const Color divider(255, 230, 234, 241);
+            const Color ink = studio_ui::dialogInk();
+            const Color muted = studio_ui::dialogMuted();
+            const Color divider=skin.border;
 
             const int leftW = std::max(0, std::min(width, leftWidthPx));
             const int bodyH = std::max(0, std::min(height, bodyBottomPx));
             const int footTop = std::max(0, std::min(height, footerTopPx));
 
             // Surfaces: Left white panel, Right soft surface, Bottom footer bar.
-            SolidBrush leftBg(Color(255, 255, 255, 255));
-            SolidBrush rightBg(Color(255, 249, 250, 252));
-            SolidBrush footerBg(Color(255, 250, 251, 253));
+            SolidBrush leftBg(studio_ui::dialogPalette().panel);
+            SolidBrush rightBg(studio_ui::dialogPalette().frame);
+            SolidBrush footerBg(studio_ui::dialogPalette().frame);
             if (leftW > 0 && bodyH > 0) g.FillRectangle(&leftBg, 0, 0, leftW, bodyH);
             if (width > leftW && bodyH > 0) g.FillRectangle(&rightBg, leftW, 0, width - leftW, bodyH);
             if (height > footTop) g.FillRectangle(&footerBg, 0, footTop, width, height - footTop);
@@ -2066,7 +2066,7 @@ struct TlcDialog {
                          float(r.right - r.left) - 1.f, float(r.bottom - r.top) - 1.f);
                 GraphicsPath p;
                 safeRoundPath(p, rf, pf(6));
-                SolidBrush fb(enabled ? Color(255, 255, 255, 255) : Color(255, 245, 247, 250));
+                SolidBrush fb(enabled ? studio_ui::dialogPalette().panel : studio_ui::dialogPalette().soft);
                 Color bd = focused ? accent : Color(255, 212, 218, 228);
                 Pen bp(bd, focused ? pf(1.4) : pf(1.0));
                 g.FillPath(&fb, &p);
@@ -2096,7 +2096,7 @@ struct TlcDialog {
                          float(propsCardRect.bottom - propsCardRect.top) - 1.f);
                 GraphicsPath cp;
                 safeRoundPath(cp, cr, pf(10));
-                SolidBrush cb(Color(255, 248, 249, 252));
+                SolidBrush cb(studio_ui::dialogPalette().soft);
                 Pen cpen(Color(255, 226, 231, 240), pf(1.0));
                 g.FillPath(&cb, &cp);
                 g.DrawPath(&cpen, &cp);
@@ -2110,7 +2110,7 @@ struct TlcDialog {
                 safeRoundFill(g, RectF(float(segTrackRect.left), float(segTrackRect.top),
                                        float(segTrackRect.right - segTrackRect.left),
                                        float(segTrackRect.bottom - segTrackRect.top)),
-                              pf(6.5), Color(255, 236, 239, 246));
+                              pf(6.5), studio_ui::dialogPalette().soft);
 
                 const bool hasSpot = spotId != 0;
                 drawTxt(L"Rf", rfLabelRect, 12.5f, hasSpot ? ink : muted, false);
@@ -2201,18 +2201,18 @@ struct TlcDialog {
         int h = int(dis->rcItem.bottom - dis->rcItem.top);
         if (w <= 0 || h <= 0) return;
         paintOpaqueSurface(dis->hDC, int(dis->rcItem.left), int(dis->rcItem.top), w, h,
-                           Color(255, 255, 255, 255), [&](Graphics& g) {
-            const auto& skin = studio_ui::skinColors();
+                           studio_ui::dialogPalette().panel, [&](Graphics& g) {
+            const auto& skin = studio_ui::dialogPalette();
             const Color accent = skin.accent;
-            const Color ink = studio_ui::ink();
-            const Color muted = studio_ui::muted();
+            const Color ink = studio_ui::dialogInk();
+            const Color muted = studio_ui::dialogMuted();
             const bool selected = (dis->itemState & ODS_SELECTED) != 0;
 
             RectF r(1.f, pf(2), float(w) - 2.f, float(h) - pf(4));
             if (selected) {
                 GraphicsPath p;
                 safeRoundPath(p, r, pf(7));
-                SolidBrush fb(studio_ui::mix(Color(255, 255, 255, 255), accent, 0.11));
+                SolidBrush fb(studio_ui::mix(studio_ui::dialogPalette().panel, accent, 0.11));
                 Pen bp(accent, pf(1.15));
                 g.FillPath(&fb, &p);
                 g.DrawPath(&bp, &p);
@@ -2222,7 +2222,7 @@ struct TlcDialog {
             float dotD = pf(8.5);
             float dotX = r.X + pf(11);
             float dotY = r.Y + (r.Height - dotD) * 0.5f;
-            SolidBrush dotBr(Color(255, 48, 56, 68));
+            SolidBrush dotBr(ink);
             g.FillEllipse(&dotBr, dotX, dotY, dotD, dotD);
 
             wchar_t leftTxt[32] = {}, rightTxt[32] = {};
@@ -2242,8 +2242,8 @@ struct TlcDialog {
             rightFmt.SetLineAlignment(StringAlignmentCenter);
             rightFmt.SetFormatFlags(StringFormatFlagsNoWrap);
 
-            SolidBrush lb(selected ? ink : Color(255, 52, 62, 76));
-            SolidBrush rb(selected ? accent : muted);
+            SolidBrush lb(ink);
+            SolidBrush rb(selected ? skin.strong : muted);
             RectF lBox(dotX + dotD + pf(9), r.Y, std::max(pf(40), r.Width - pf(108)), r.Height);
             RectF rBox(r.GetRight() - pf(86), r.Y, pf(76), r.Height);
             g.DrawString(leftTxt, -1,

@@ -342,6 +342,7 @@ inline std::string knownSpelling(const std::string& label,bool inCaption=false){
     centerbranches::Branches branches;
     if(!inCaption&&centerbranches::parse(label,branches))return branches.spelling;
     auto group=condensed::parse(label);
+    if(!group.autoFormat)return {};
     if(inCaption&&label!=group.spelling&&label.find_first_of("0123456789(")==std::string::npos)return "";
     return group.spelling;
 }
@@ -380,8 +381,19 @@ inline std::string hyphenatedGroup(const std::string& label){
 inline std::string normalize(const std::string& label){return normalize(label,enabled());}
 // A caption (text object) is completed only when the WHOLE caption is one
 // chemical token; sentences and labels with spaces are never re-cased.
+// Lowercase mg in a measurement stays baseline, including one UTF-8 separator.
+inline bool milligramSuffix(const std::string& text,size_t end){
+    if(end<3||end>text.size()||text.compare(end-2,2,"mg"))return false;
+    auto digit=[](char c){return c>='0'&&c<='9';};
+    size_t p=end-3;
+    if(digit(text[p]))return true;
+    if(text[p]=='\r'||text[p]=='\n')return false;
+    while(p&&(static_cast<unsigned char>(text[p])&0xc0)==0x80)--p;
+    return p&&digit(text[p-1]);
+}
 inline std::string chemicalToken(const std::string& text,bool force=false){
     if((!force&&!enabled())||text.empty()||text.size()>64)return std::string();
+    if(milligramSuffix(text,text.size()))return {};
     if(!force)return knownSpelling(text,true);
     const auto known=knownSpelling(text);if(!known.empty())return known;
     int ionCharge=0;bool charged=false;

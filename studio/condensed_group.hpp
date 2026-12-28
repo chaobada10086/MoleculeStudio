@@ -11,7 +11,7 @@ namespace condensed {
 using Counts = std::map<std::string,int>;
 struct Result {
     std::string spelling, reversed, formula;
-    bool centerFirst=false, canOrient=false;
+    bool centerFirst=false, canOrient=false, autoFormat=true;
 };
 struct Unit {
     std::string spelling;
@@ -183,6 +183,10 @@ public:
             for(const auto& e:u.counts)counts[e.first]+=e.second;
         }
         if(!fragment&&!grouped&&input!=r.spelling)return Result();
+        // A plain hydrocarbon cannot have more H than its saturated acyclic
+        // counterpart. Keep the parse for explicit formatting and analysis.
+        if(!fragment&&!grouped&&counts.size()==2&&counts.count("C")&&counts.count("H"))
+            r.autoFormat=counts.at("H")<=2*counts.at("C")+2;
         for(auto it=units.rbegin();it!=units.rend();++it)r.reversed+=it->spelling;
         for(const auto& e:counts){
             if(e.second>100000)return Result();

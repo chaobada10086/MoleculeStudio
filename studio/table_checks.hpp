@@ -6,7 +6,7 @@
 void App::tableCheck(const std::string& dir){
     if(GetFileAttributesW(W(dir+"/hydrogen-defaults").c_str())!=INVALID_FILE_ATTRIBUTES){hydrideDefaultCheck(dir);return;}
     using namespace r62::graphics;auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
-    s.dirty=false;execute(Button("","","","@new"));require(ribbonTabs.size()==7,"seven ribbon tabs");switchTab(4);require(ribbonTab==4&&visibleGroups().size()==6,"table tab commands available");
+    s.dirty=false;execute(Button("","","","@new"));require(ribbonTabs.size()>4&&ribbonTabs[4].id=="tabTable","table tab available");switchTab(4);require(ribbonTab==4&&visibleGroups().size()==6,"table tab commands available");
     if(GetFileAttributesW(W(dir+"/drawing-regression").c_str())!=INVALID_FILE_ATTRIBUTES){
         // Drive the actual modal control and the truncation acknowledgement.
         bool integerInitial=false,acknowledged=false;

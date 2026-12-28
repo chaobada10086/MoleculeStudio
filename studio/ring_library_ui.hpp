@@ -107,18 +107,18 @@ struct RingLibraryPicker{
     static bool matches(int parent,const std::wstring& text){return ringLibraryModel().matches(parent,text);}
 
     // Palette: white & light gray surfaces with muted blue accent.
-    static Color colAccent(){return studio_ui::skinColors().accent;}
-    static Color colAccentSoft(){return studio_ui::skinColors().hover;}
+    static Color colAccent(){return studio_ui::night()?studio_ui::dialogPalette().strong:studio_ui::accent();}
+    static Color colAccentSoft(){return studio_ui::dialogPalette().hover;}
     static Color colAccentHover(){return studio_ui::mix(colSurface(),colAccent(),.14);}
-    static Color colSurface(){return Color(255,255,255,255);}
-    static Color colBgGray(){return Color(255,246,247,250);}
+    static Color colSurface(){return studio_ui::dialogPalette().panel;}
+    static Color colBgGray(){return studio_ui::dialogPalette().frame;}
     static Color colPreviewBg(){return Color(255,250,251,253);}
-    static Color colBorder(){return Color(255,224,228,236);}
+    static Color colBorder(){return studio_ui::dialogPalette().border;}
     static Color colBorderHover(){return studio_ui::mix(colSurface(),colAccent(),.74);}
-    static Color colDivider(){return Color(255,232,235,242);}
-    static Color colInk(){return Color(255,28,38,54);}
-    static Color colMuted(){return Color(255,95,108,128);}
-    static Color colSubtle(){return Color(255,134,146,164);}
+    static Color colDivider(){return colBorder();}
+    static Color colInk(){return studio_ui::dialogInk();}
+    static Color colMuted(){return studio_ui::dialogMuted();}
+    static Color colSubtle(){return studio_ui::mix(colMuted(),colSurface(),.18);}
 
     static void strokeRoundBox(Graphics& g,RectF r,float radius,Color c,float width=1.f){
         if(!g.IsVisible(r))return;
@@ -712,14 +712,15 @@ struct RingLibraryPicker{
                 if(isSel||isHot){
                     // Subtle muted-blue wash along caption strip + crisp selection border
                     RectF captionTint(box.X+1.f,box.GetBottom()-44.f,box.Width-2.f,43.f);
-                    roundbox(g,captionTint,7.f,isSel?studio_ui::skinColors().selected:colAccentSoft());
-                    SolidBrush capTop(isSel?studio_ui::skinColors().selected:colAccentSoft());
+                    roundbox(g,captionTint,7.f,isSel?studio_ui::dialogPalette().selected:colAccentSoft());
+                    SolidBrush capTop(isSel?studio_ui::dialogPalette().selected:colAccentSoft());
                     g.FillRectangle(&capTop,box.X+1.f,box.GetBottom()-44.f,box.Width-2.f,10.f);
                 }
                 strokeRoundBox(g,box,8.f,isSel?colAccent():(isHot?colBorderHover():colBorder()),isSel?2.f:(isHot?1.6f:1.f));
 
                 int vi=isSel?selected:p.firstVariant;
                 RectF thumbRect(box.X+8.f,box.Y+10.f,box.Width-16.f,box.Height-58.f);
+                roundbox(g,thumbRect,4.f,colPreviewBg());
                 m.paint(g,vi,thumbRect);
 
                 // Subtle top-left badge for multi-variant structures or cross-tab results (leaves top-right clear for star)
@@ -946,7 +947,7 @@ struct RingLibraryPicker{
             roundbox(g,RectF(8.f,2.f,w-16.f,h-4.f),6.f,colAccentSoft());
             roundbox(g,RectF(8.f,7.f,3.f,h-14.f),1.5f,colAccent());
         }else if(isHot){
-            roundbox(g,RectF(8.f,2.f,w-16.f,h-4.f),6.f,Color(255,235,238,245));
+            roundbox(g,RectF(8.f,2.f,w-16.f,h-4.f),6.f,colAccentSoft());
         }
         auto drawLbl=row.raw?rawTxt:txt;
         float textLeft=18.f;

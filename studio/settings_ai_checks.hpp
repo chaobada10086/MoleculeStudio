@@ -481,7 +481,7 @@ void App::settingsAiCheck(const std::string& dir){
             auto model=ctl(723),dock=ctl(721),hint=ctl(709),input=ctl(711),status=ctl(715),elapsed=ctl(729);
             require(model.right<=dock.left&&hint.bottom<=input.top&&status.right<=elapsed.left,"dock rows fit");
             require((GetWindowLongPtrW(GetDlgItem(ai.hwnd,723),GWL_STYLE)&SS_ENDELLIPSIS)!=0,"single-line model label");
-            HDC dc=GetDC(ai.hwnd);auto color=studio_ui::background();
+            HDC dc=GetDC(ai.hwnd);auto color=studio_ui::dialogPalette().frame;
             for(int id:{723,709,719,715,729}){
                 auto brush=SendMessageW(ai.hwnd,WM_CTLCOLORSTATIC,(WPARAM)dc,(LPARAM)GetDlgItem(ai.hwnd,id));
                 require(brush&&GetBkColor(dc)==RGB(color.GetR(),color.GetG(),color.GetB()),"native controls use pane background");
@@ -589,7 +589,7 @@ void App::settingsAiCheck(const std::string& dir){
         for(const auto& group:visibleGroups())for(const auto& button:group.items)if(button.cmd=="@customGroups"){
             require(!manager,"only one functional group manager entry");manager=&button;
         }
-        require(ribbonTabs.size()==7&&manager&&manager->enabled,"Templates owns the functional group manager");
+        require(ribbonTabs.size()>5&&ribbonTabs[5].id=="tabTemplates"&&manager&&manager->enabled,"Templates owns the functional group manager");
         const auto card=manager->r;
         auto point=MAKELPARAM(int((card.X+card.Width/2)*scale),int((card.Y+card.Height/2)*scale));
         SendMessageW(h,WM_LBUTTONUP,0,point);

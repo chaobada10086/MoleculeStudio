@@ -18,6 +18,10 @@ static void checkCompoundLibrary(App& app,const std::string& dir){
         if(atom){s.doc.addAtom(Vec2(70,70),6,&id);s.refresh();app.openText(kInvalidObjectId,id);ref=ObjectRef(ObjectKind::Atom,id);}
         else{s.doc.addText(Vec2(70,70),10,"",&id);s.refresh();app.openText(id);ref=ObjectRef(ObjectKind::Text,id);}
         app.textEditor.select(0,-1);auto text=W(input);SendMessageW(app.edit,EM_REPLACESEL,TRUE,LPARAM(text.c_str()));require(app.finishText(true),"commit through actual text editor");if(ref.kind==ObjectKind::Text&&!s.doc.texts().alive(ref.id)&&s.selected.size()==1)ref=s.selected.front();return ref;};
+    for(bool atom:{false,true}){
+        require(chemcompletion::knownSpelling("C100H202",!atom)=="C100H202","saturated hydrocarbon remains recognized");
+        require(chemcompletion::knownSpelling("C100H203",!atom).empty(),"excess hydrogen count stays plain");
+    }
     for(bool atom:{false,true})for(const auto& sample:std::vector<std::pair<std::string,std::string>>{
         {"co2","CO2"},{"cs2","CS2"},{"bu3snh","Bu3SnH"},{"Bu3Sn-H","Bu3Sn-H"},{"bu3sn-h","Bu3Sn-H"},
         {"Bu3Sn·","Bu3Sn·"},{"bu3sn•","Bu3Sn·"},{"bu3sn.","Bu3Sn·"},{"bu3sn*","Bu3Sn·"},{"Me3Sn·","Me3Sn·"},{"Et3Si*","Et3Si·"},
@@ -38,7 +42,7 @@ static void checkCompoundLibrary(App& app,const std::string& dir){
         }
         if(sample.first=="co2"||sample.first=="cs2"||sample.first=="bu3snh")require(subscript,"known chemical counts are explicit subscripts");
         if(sample.first=="nBuLi")require(italic,"known n- prefix becomes italic");
-        if(sample.first=="c100h800"||sample.first=="C100H800"||sample.first=="xq123")require(!subscript&&!italic,"unknown text receives no automatic typography");
+        if(sample.first=="c100h800"||sample.first=="C100H800"||sample.first=="xq123")require(!subscript&&!italic,"unknown text receives no automatic typography: "+sample.first+(atom?" (atom)":" (caption)"));
         if(sample.first=="cs2"||sample.first=="bu3snh"){
             s.selected={ref};app.updateInfo();require(app.info.valid&&app.info.averageMass>70,"caption and atom labels both report formula and mass");
             app.execute(Button("","","","@undoTextTidy"));

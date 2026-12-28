@@ -301,6 +301,10 @@ struct InlineTextEditor {
         std::vector<CaptionToken> matches;
         auto match=[&](size_t start,size_t end){
             if(start==end||end-start>64)return false;
+            if(end>=3&&input.compare(end-2,2,L"mg")==0){
+                auto tail=U(input.substr(end>5?end-5:0,std::min<size_t>(5,end)));
+                if(chemcompletion::milligramSuffix(tail,tail.size()))return false;
+            }
             auto spelling=chemcompletion::chemicalToken(U(input.substr(start,end-start)));
             if(spelling.empty())return false;
             matches.push_back({start,end,chemcompletion::hyphenatedGroup(spelling)});return true;

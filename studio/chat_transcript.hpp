@@ -66,7 +66,7 @@ struct ChatTranscript {
     }
     void render(const RECT& r){
         ensureCache(r.right,r.bottom);if(!mem)return;
-        {Graphics g(mem);g.Clear(studio_ui::background());g.ScaleTransform(scale,scale);g.TranslateTransform(0,-scroll/scale);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        {Graphics g(mem);g.Clear(studio_ui::dialogPalette().frame);g.ScaleTransform(scale,scale);g.TranslateTransform(0,-scroll/scale);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
         Font font(L"Microsoft YaHei UI",13,FontStyleRegular,UnitPixel);StringFormat format;format.SetFormatFlags(StringFormatFlagsLineLimit);
         for(const auto& item:items){if(item.bounds.GetBottom()*scale<scroll||item.bounds.Y*scale>scroll+r.bottom)continue;const auto& message=messages[item.index];bool user=message.role==L"你",status=message.role==L"状态";
             auto theme=studio_ui::dialogPalette();bool chosen=int(item.index)==selected;studio_ui::round(g,item.bounds,10,chosen?theme.hover:user?theme.selected:status?theme.soft:theme.panel);

@@ -314,6 +314,12 @@ void App::completionCheck(const std::string& dir){
     // abbreviation (cn -> CN is cyano; Cn stays copernicium).
     require(nickdata::count==functionalgroupsdoc::count,"functional group document matches the compiled catalogue");
     require(chemcompletion::normalize("Co")=="Co"&&chemcompletion::normalize("Cn")=="Cn"&&chemcompletion::normalize("N")=="N"&&chemcompletion::normalize("O")=="O","exactly typed element symbols keep their case");
+    for(auto text:{L"200mg",L"200 mg",L"2.5\u202fmg",L"20-mg",L"10,mg"}){
+        require(InlineTextEditor::captionTokens(text).empty(),"keep mg as a mass unit");
+        auto tidy=texttidy::tidy(U(text),true,{}, {},false);
+        require(!tidy.changed,"tidy keeps mg as a mass unit");
+    }
+    require(!chemcompletion::milligramSuffix("24Mg",4)&&!chemcompletion::milligramSuffix("mg",2),"preserve magnesium labels");
     require(chemcompletion::chemicalToken("Co")=="Co","captions keep exactly typed element symbols");
     require(chemcompletion::normalize("cn")=="CN"&&chemcompletion::normalize("li")=="Li"&&chemcompletion::normalize("bpin")=="Bpin","lower-case input completes to the reviewed abbreviation");
     require(chemcompletion::normalize("tbu")=="tBu"&&chemcompletion::normalize("boc")=="Boc"&&chemcompletion::normalize("mgbr")=="MgBr"&&chemcompletion::normalize("ns")=="Ns","new catalog entries complete in lower case");

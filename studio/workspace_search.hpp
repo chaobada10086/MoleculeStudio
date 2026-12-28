@@ -1112,7 +1112,8 @@ void App::showWorkspaceResults(){
 bool App::paintWorkspaceRow(const DRAWITEMSTRUCT& item){
     if(item.hwndItem!=workspaceList||item.itemID>=workspaceResults.size())return false;
     const auto& result=workspaceResults[item.itemID];
-    const auto p=studio_ui::skinColors();
+    const auto p=studio_ui::dialogPalette();
+    const Color ink=studio_ui::dialogInk(),muted=studio_ui::dialogMuted();
     const bool selected=(item.itemState&ODS_SELECTED)!=0;
     const bool hovered=!selected&&int(item.itemID)==workspaceHoverIndex;
     const auto& r=item.rcItem;
@@ -1124,7 +1125,7 @@ bool App::paintWorkspaceRow(const DRAWITEMSTRUCT& item){
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
 
-    SolidBrush whiteBg(Color::White);
+    SolidBrush whiteBg(p.panel);
     g.FillRectangle(&whiteBg,0,0,rowW,rowH);
 
     const bool rtl=studio_i18n::rtl();
@@ -1142,9 +1143,9 @@ bool App::paintWorkspaceRow(const DRAWITEMSTRUCT& item){
     const float padBottom=2.f*scale;
     RectF card(padX,cardTop,float(rowW)-padX*2.f,std::max(24.f*scale,float(rowH)-cardTop-padBottom));
     if(selected){
-        workspaceFillRound(g,card,7.f*scale,studio_ui::mix(Color::White,p.accent,0.12));
+        workspaceFillRound(g,card,7.f*scale,studio_ui::mix(p.panel,p.accent,0.12));
     }else if(hovered){
-        workspaceFillRound(g,card,7.f*scale,studio_ui::mix(Color::White,p.accent,0.055));
+        workspaceFillRound(g,card,7.f*scale,studio_ui::mix(p.panel,p.accent,0.055));
     }
 
     if(selected){
@@ -1227,7 +1228,7 @@ bool App::paintWorkspaceRow(const DRAWITEMSTRUCT& item){
     const float badgeH=std::min(card.Height-8.f*scale,20.f*scale);
     const float badgeX=rtl?(card.X+8.f*scale):(card.GetRight()-badgeW-8.f*scale);
     const float badgeY=card.Y+(card.Height-badgeH)*.5f;
-    const Color pillFill=selected?studio_ui::mix(Color::White,p.accent,0.18):Color(255,239,242,247);
+    const Color pillFill=selected?studio_ui::mix(p.panel,p.accent,0.18):p.soft;
     const Color pillInk=selected?p.strong:muted;
     workspaceFillRound(g,RectF(badgeX,badgeY,badgeW,badgeH),badgeH*.5f,pillFill);
     studio_ui::label(g,badgeText,RectF(badgeX+4.f*scale,badgeY,badgeW-8.f*scale,badgeH),badgeFont,pillInk,false,true,true);
@@ -1258,16 +1259,17 @@ bool App::paintWorkspaceRow(const DRAWITEMSTRUCT& item){
 void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
     g.SetSmoothingMode(SmoothingModeAntiAlias);
     g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    const auto p=studio_ui::skinColors();
+    const auto p=studio_ui::dialogPalette();
+    const Color ink=studio_ui::dialogInk(),muted=studio_ui::dialogMuted();
     const bool rtl=studio_i18n::rtl();
     const float w=float(panelW),hh=float(panelH);
     const float footerH=float(int(std::lround(30.f*scale)));
     const float bodyH=std::max(1.f,hh-footerH);
-    const Color detailBg=studio_ui::mix(Color::White,p.frame,0.55);
-    const Color footerBg=studio_ui::mix(Color::White,p.frame,0.82);
-    const Color hairline=studio_ui::mix(Color::White,p.border,0.78);
+    const Color detailBg=studio_ui::mix(p.panel,p.frame,0.55);
+    const Color footerBg=studio_ui::mix(p.panel,p.frame,0.82);
+    const Color hairline=studio_ui::mix(p.panel,p.border,0.78);
 
-    SolidBrush whiteBrush(Color::White);
+    SolidBrush whiteBrush(p.panel);
     g.FillRectangle(&whiteBrush,0.f,0.f,w,bodyH);
 
     if(workspaceTwoColumn){
@@ -1291,7 +1293,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
             const float cx=rtl?(10.f*scale):(w-10.f*scale-cw);
             workspaceClearHistoryRect=RectF(cx,5.f*scale,cw,hdrH-10.f*scale);
             if(workspaceHoverButton==4)
-                workspaceFillRound(g,workspaceClearHistoryRect,5.f*scale,Color(255,241,244,249));
+                workspaceFillRound(g,workspaceClearHistoryRect,5.f*scale,p.hover);
             studio_ui::label(g,clrText,workspaceClearHistoryRect,10.5f*scale,
                              workspaceHoverButton==4?p.accent:muted,false,true,true);
         }
@@ -1312,7 +1314,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
             const auto& pill=workspaceFilterPills[i];
             const bool active=(pill.key==workspaceActiveFilter);
             const bool hot=(!active&&int(i)==workspaceHoverFilter);
-            const Color fill=active?p.accent:(hot?studio_ui::mix(Color::White,p.accent,0.12):Color(255,240,243,248));
+            const Color fill=active?p.accent:(hot?studio_ui::mix(p.panel,p.accent,0.12):p.soft);
             const Color fg=active?Color::White:(hot?p.strong:ink);
             workspaceFillRound(g,pill.rect,pill.rect.Height*0.5f,fill);
             studio_ui::label(g,pill.label,pill.rect,11.f*scale,fg,active,true,true);
@@ -1367,7 +1369,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
 
             RectF previewCard(area.X,area.Y,area.Width,cardH);
             workspaceFillRound(g,previewCard,10.f*scale,Color::White);
-            workspaceStrokeRound(g,previewCard,10.f*scale,studio_ui::mix(Color::White,p.border,0.88),1.f);
+            workspaceStrokeRound(g,previewCard,10.f*scale,studio_ui::mix(p.panel,p.border,0.88),1.f);
 
             const float inset=10.f*scale;
             RectF inner(previewCard.X+inset,previewCard.Y+inset,
@@ -1431,8 +1433,8 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
 
             // Secondary Copy SMILES button
             if(workspaceCopySmilesRect.Width>0.f){
-                const Color smFill=(workspacePressedButton==2)?studio_ui::mix(Color::White,p.accent,0.14)
-                    :(workspaceHoverButton==2)?Color(255,245,247,251):Color::White;
+                const Color smFill=(workspacePressedButton==2)?studio_ui::mix(p.panel,p.accent,0.14)
+                    :(workspaceHoverButton==2)?p.hover:p.panel;
                 const Color smBorder=(workspaceHoverButton==2||workspacePressedButton==2)?p.accent:p.border;
                 workspaceFillRound(g,workspaceCopySmilesRect,7.f*scale,smFill);
                 workspaceStrokeRound(g,workspaceCopySmilesRect,7.f*scale,smBorder,1.f);
@@ -1444,7 +1446,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
                 const bool isFav=structure_store::isFavorite(result.stableKey);
                 const Color favFill=(workspacePressedButton==3)?Color(255,254,243,199)
                     :isFav?Color(255,255,250,235)
-                    :(workspaceHoverButton==3)?Color(255,245,247,251):Color::White;
+                    :(workspaceHoverButton==3)?p.hover:p.panel;
                 const Color favBorder=isFav?Color(255,217,169,56)
                     :(workspaceHoverButton==3?p.accent:p.border);
                 workspaceFillRound(g,workspaceFavoriteRect,7.f*scale,favFill);
@@ -1467,8 +1469,8 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
             const float tileSize=42.f*scale;
             const float tileX=rtl?(area.GetRight()-tileSize):area.X;
             RectF tile(tileX,area.Y+4.f*scale,tileSize,tileSize);
-            workspaceFillRound(g,tile,10.f*scale,studio_ui::mix(Color::White,p.accent,0.11));
-            workspaceStrokeRound(g,tile,10.f*scale,studio_ui::mix(Color::White,p.accent,0.22),1.f);
+            workspaceFillRound(g,tile,10.f*scale,studio_ui::mix(p.panel,p.accent,0.11));
+            workspaceStrokeRound(g,tile,10.f*scale,studio_ui::mix(p.panel,p.accent,0.22),1.f);
             if(result.kind==WorkspaceResult::Command&&!result.iconName.empty()){
                 const float gSide=22.f*scale;
                 icon(g,result.iconName,RectF(tile.X+(tile.Width-gSide)*.5f,tile.Y+(tile.Height-gSide)*.5f,gSide,gSide),p.accent);
@@ -1499,7 +1501,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
 
             if(result.kind==WorkspaceResult::Smiles||result.kind==WorkspaceResult::Name){
                 RectF queryBox(area.X,curY,area.Width,34.f*scale);
-                workspaceFillRound(g,queryBox,7.f*scale,Color::White);
+                workspaceFillRound(g,queryBox,7.f*scale,p.panel);
                 workspaceStrokeRound(g,queryBox,7.f*scale,hairline,1.f);
                 studio_ui::label(g,result.detail,RectF(queryBox.X+10.f*scale,queryBox.Y,queryBox.Width-20.f*scale,queryBox.Height),
                                  12.f*scale,p.strong,true,false,true);
@@ -1515,7 +1517,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
                 if(!result.subtitle.empty()&&result.subtitle!=result.sourceLabel){
                     const std::wstring keyLine=studio_i18n::tr(L"快捷键：")+result.subtitle;
                     RectF keyBox(area.X,curY,area.Width,28.f*scale);
-                    workspaceFillRound(g,keyBox,6.f*scale,Color::White);
+                    workspaceFillRound(g,keyBox,6.f*scale,p.panel);
                     workspaceStrokeRound(g,keyBox,6.f*scale,hairline,1.f);
                     studio_ui::label(g,keyLine,RectF(keyBox.X+10.f*scale,keyBox.Y,keyBox.Width-20.f*scale,keyBox.Height),
                                      11.f*scale,ink,false,false,true);
@@ -1569,7 +1571,7 @@ void App::paintWorkspacePanel(Graphics& g,int panelW,int panelH){
             const float lw=workspaceMeasureWidth(g,hItem.second,9.5f*scale,false)+4.f*scale;
             if(hx+kw+lw>maxHx)break;
             RectF chip(hx,chipY,kw,chipH);
-            workspaceFillRound(g,chip,4.f*scale,Color::White);
+            workspaceFillRound(g,chip,4.f*scale,p.panel);
             workspaceStrokeRound(g,chip,4.f*scale,hairline,1.f);
             studio_ui::label(g,hItem.first,chip,9.f*scale,ink,false,true,true);
             hx+=kw+4.f*scale;
@@ -1829,7 +1831,12 @@ LRESULT CALLBACK App::workspacePanelProc(HWND window,UINT message,WPARAM w,LPARA
     if(!app)return DefWindowProcW(window,message,w,l);
     switch(message){
         case WM_ERASEBKGND:return 1;
-        case WM_CTLCOLORLISTBOX:return reinterpret_cast<LRESULT>(GetStockObject(WHITE_BRUSH));
+        case WM_CTLCOLORLISTBOX:{
+            auto dc=reinterpret_cast<HDC>(w);
+            auto bg=studio_ui::nativeColor(studio_ui::dialogPalette().panel);
+            SetBkColor(dc,bg);SetDCBrushColor(dc,bg);SetTextColor(dc,studio_ui::nativeColor(studio_ui::dialogInk()));
+            return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+        }
         case WM_MEASUREITEM:{
             auto* mis=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
             if(mis&&mis->CtlID==461){

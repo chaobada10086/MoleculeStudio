@@ -51,13 +51,13 @@ struct SavePage {
             child(L"STATIC",L"模板名称",0,0,286,184,260,24);self->name=child(L"EDIT",L"",WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL,202,286,214,270,30);studio_i18n::sendMessage(self->name,EM_SETLIMITTEXT,120,0);studio_i18n::sendMessage(self->name,EM_SETCUEBANNER,TRUE,(LPARAM)L"例如：吡啶取代片段");
             self->errorLabel=child(L"STATIC",L"",0,205,24,312,532,40);self->saveButton=child(L"BUTTON",L"保存模板",WS_TABSTOP|BS_DEFPUSHBUTTON,IDOK,326,366,110,32);child(L"BUTTON",L"取消",WS_TABSTOP,IDCANCEL,448,366,108,32);self->validate();return 0;
         }
-        if(m==WM_PAINT){PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);Graphics g(dc);g.SetPageUnit(UnitPixel);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);g.Clear(Color(255,247,249,248));g.ScaleTransform(self->dpi,self->dpi);roundbox(g,RectF(24,124,238,176),6,white);self->thumbnail->paint(g,RectF(24,124,238,176));EndPaint(h,&ps);return 0;}
-        if(m==WM_CTLCOLORSTATIC){SetBkColor((HDC)w,RGB(247,249,248));SetTextColor((HDC)w,RGB(39,55,57));static HBRUSH background=CreateSolidBrush(RGB(247,249,248));return (LRESULT)background;}
+        if(m==WM_PAINT){PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);Graphics g(dc);g.SetPageUnit(UnitPixel);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);g.Clear(studio_ui::dialogPalette().frame);g.ScaleTransform(self->dpi,self->dpi);roundbox(g,RectF(24,124,238,176),6,white);self->thumbnail->paint(g,RectF(24,124,238,176));EndPaint(h,&ps);return 0;}
+        if(m==WM_ERASEBKGND)return 1;
         if(m==WM_COMMAND){int id=LOWORD(w),code=HIWORD(w);if(id==IDCANCEL)DestroyWindow(h);else if(id==IDOK)self->accept();else if((id==201&&(code==CBN_EDITCHANGE||code==CBN_SELCHANGE))||(id==202&&code==EN_CHANGE))self->validate();return 0;}
         if(m==WM_CLOSE){DestroyWindow(h);return 0;}return DefWindowProcW(h,m,w,l);
     }
-    bool show(HWND parent,std::shared_ptr<Session> selected){source=selected;auto preview=std::make_shared<Session>();preview->doc=source->doc;preview->refresh();thumbnail=std::make_shared<TemplateThumbnail>(preview);owner=GetAncestor(parent,GA_ROOT);dpi=GetDpiForWindow(owner)/96.f;WNDCLASSW wc={};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(0);wc.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));wc.hbrBackground=(HBRUSH)(COLOR_WINDOW+1);wc.lpszClassName=L"MoleculeStudioSaveTemplate";RegisterClassW(&wc);RECT r={0,0,int(580*dpi),int(420*dpi)};AdjustWindowRectEx(&r,WS_CAPTION|WS_SYSMENU,0,WS_EX_DLGMODALFRAME);RECT host;GetWindowRect(owner,&host);
-        studio_i18n::createWindowEx(WS_EX_DLGMODALFRAME,wc.lpszClassName,L"添加自定义模板",WS_POPUP|WS_CAPTION|WS_SYSMENU,(host.left+host.right-(r.right-r.left))/2,(host.top+host.bottom-(r.bottom-r.top))/2,r.right-r.left,r.bottom-r.top,owner,0,wc.hInstance,this);if(!hwnd)return false;EnableWindow(owner,FALSE);ShowWindow(hwnd,SW_SHOW);SetFocus(name);MSG msg={};while(IsWindow(hwnd)&&GetMessageW(&msg,0,0,0)>0)if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}if(msg.message==WM_QUIT)PostQuitMessage(int(msg.wParam));EnableWindow(owner,TRUE);SetForegroundWindow(owner);if(font)DeleteObject(font);return saved;
+    bool show(HWND parent,std::shared_ptr<Session> selected){source=selected;auto preview=std::make_shared<Session>();preview->doc=source->doc;preview->refresh();thumbnail=std::make_shared<TemplateThumbnail>(preview);owner=GetAncestor(parent,GA_ROOT);dpi=GetDpiForWindow(owner)/96.f;WNDCLASSW wc={};wc.lpfnWndProc=proc;wc.hInstance=GetModuleHandleW(0);wc.hCursor=LoadCursorW(0,MAKEINTRESOURCEW(32512));wc.lpszClassName=L"MoleculeStudioSaveTemplate";RegisterClassW(&wc);RECT r={0,0,int(580*dpi),int(420*dpi)};AdjustWindowRectEx(&r,WS_CAPTION|WS_SYSMENU,0,WS_EX_DLGMODALFRAME);RECT host;GetWindowRect(owner,&host);
+        studio_i18n::createWindowEx(WS_EX_DLGMODALFRAME,wc.lpszClassName,L"添加自定义模板",WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_CLIPCHILDREN,(host.left+host.right-(r.right-r.left))/2,(host.top+host.bottom-(r.bottom-r.top))/2,r.right-r.left,r.bottom-r.top,owner,0,wc.hInstance,this);if(!hwnd)return false;EnableWindow(owner,FALSE);ShowWindow(hwnd,SW_SHOW);SetFocus(name);MSG msg={};while(IsWindow(hwnd)&&GetMessageW(&msg,0,0,0)>0)if(!IsDialogMessageW(hwnd,&msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}if(msg.message==WM_QUIT)PostQuitMessage(int(msg.wParam));EnableWindow(owner,TRUE);SetForegroundWindow(owner);if(font)DeleteObject(font);return saved;
     }
 };
 }
@@ -83,9 +83,36 @@ void App::placeCustomTemplate(Vec2 center){
     auto box=source->scene.bounds();auto delta=center-(box.min+box.max)*.5;auto created=std::make_shared<std::vector<ObjectRef>>();
     auto e=s.submit(Command("插入自定义模板",kInvalidateStructure|kInvalidateGeometry|kInvalidateAppearance,[source,delta,created](CommandContext& c){auto e=studioio::append(source->doc,c.document,source->all(),delta,created.get());return e.ok()?CommandResult::success():CommandResult::fail(e.code,e.message);}),"插入自定义模板");if(!e.ok())error(e);else{s.activateCommand("chooseSelectionTool_Marquee");s.selected=*created;status=customPlacementName+" · 已插入，可继续编辑";}updateCanvasCursor();invalidate();
 }
+static std::string customCheckDir;
+static bool customSkinCheck=false;
+static void checkTemplateSkins(HWND dialog){
+    auto original=studio_ui::currentSkin();
+    studio_ui::SkinSettings settings;
+    bool ok=true;
+    for(size_t i=0;i<studio_ui::skinCount;++i){
+        settings.selected=i;
+        studio_ui::applySkin(settings);
+        RedrawWindow(dialog,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_ALLCHILDREN);
+        RECT r;GetClientRect(dialog,&r);
+        HDC dc=GetDC(dialog);
+        auto frame=studio_ui::nativeColor(studio_ui::dialogPalette().frame);
+        ok=ok&&GetPixel(dc,5,5)==frame;
+        if(i==0||studio_ui::night()){
+            Bitmap shot(r.right,r.bottom,PixelFormat32bppRGB);
+            {Graphics g(&shot);HDC dst=g.GetHDC();BitBlt(dst,0,0,r.right,r.bottom,dc,0,0,SRCCOPY);g.ReleaseHDC(dst);}
+            CLSID png={0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+            auto path=W(customCheckDir+(studio_ui::night()?"/save-dark.png":"/save-light.png"));
+            if(shot.Save(path.c_str(),&png,nullptr)!=Ok)ok=false;
+        }
+        ReleaseDC(dialog,dc);
+    }
+    studio_ui::applySkin(original);
+    customSkinCheck=ok;
+}
 static int customCheckMode=0;static bool customCheckSeen=false;
 static void CALLBACK exerciseCustomPage(HWND owner,UINT,UINT_PTR timer,DWORD){
     HWND dialog=FindWindowW(customCheckMode==2?L"MoleculeStudioCustomTemplates":L"MoleculeStudioSaveTemplate",nullptr);DWORD pid=0;if(dialog)GetWindowThreadProcessId(dialog,&pid);if(pid!=GetCurrentProcessId())return;KillTimer(owner,timer);customCheckSeen=true;
+    if(customCheckMode==0)checkTemplateSkins(dialog);
     if(customCheckMode==1){studio_i18n::setWindowText(GetDlgItem(dialog,201),L"中文分组");studio_i18n::setWindowText(GetDlgItem(dialog,202),L"局部苯环");PostMessageW(dialog,WM_COMMAND,IDOK,0);}else PostMessageW(dialog,WM_COMMAND,customCheckMode==2?IDOK:IDCANCEL,0);
 }
 void App::customTemplateCheck(const std::string& dir){
@@ -94,7 +121,8 @@ void App::customTemplateCheck(const std::string& dir){
     switchTab(5);invalidate();require(!templateGroups[1].items.back().enabled,"Add disabled without selection");
     s.activateCommand("chooseRingTool_Benzene");s.gesture(PointerPhase::Down,Vec2(),0);s.gesture(PointerPhase::Up,Vec2(),0);auto chosen=s.all();s.gesture(PointerPhase::Down,Vec2(180,100),0);s.gesture(PointerPhase::Up,Vec2(180,100),0);s.selected=chosen;s.refresh();invalidate();require(templateGroups[1].items.back().enabled,"Add enabled with selection");auto before=s.doc.digest();auto refs=s.selected;
     auto source=custom_templates::snapshot(s);require(source->doc.stats().aliveAtoms==6&&source->doc.stats().aliveBonds==6&&s.doc.stats().aliveAtoms==12,"snapshot includes only selected structure");
-    customCheckMode=0;customCheckSeen=false;SetTimer(h,11,80,exerciseCustomPage);addCustomTemplate();KillTimer(h,11);require(customCheckSeen&&custom_templates::entries().empty()&&s.doc.digest()==before&&s.selected==refs&&IsWindowEnabled(GetAncestor(h,GA_ROOT)),"cancel real save page preserves document and selection");
+    customCheckDir=dir;
+    customCheckMode=0;customCheckSeen=false;SetTimer(h,11,80,exerciseCustomPage);addCustomTemplate();KillTimer(h,11);require(customSkinCheck,"template background follows all skins");require(customCheckSeen&&custom_templates::entries().empty()&&s.doc.digest()==before&&s.selected==refs&&IsWindowEnabled(GetAncestor(h,GA_ROOT)),"cancel real save page preserves document and selection");
     customCheckMode=1;customCheckSeen=false;SetTimer(h,11,80,exerciseCustomPage);execute(Button("","添加自定义模板","","@addCustomTemplate"));KillTimer(h,11);require(customCheckSeen,"save page reached through ribbon command");auto items=custom_templates::entries();require(items.size()==1&&items[0].name=="局部苯环"&&items[0].group=="中文分组","Chinese group/name persisted");auto reopened=custom_templates::read(items[0].path);require(reopened->doc.stats().aliveAtoms==6&&reopened->doc.stats().aliveBonds==6,"saved selection reopens");bool duplicate=false;try{custom_templates::save(*source,"中文分组","局部苯环");}catch(...){duplicate=true;}require(duplicate&&custom_templates::entries().size()==1,"duplicate name cannot overwrite");auto exported=W(dir+"/exchange.mstemplate");require(reopened->save(U(exported),false).ok(),"export exchange file");auto imported=custom_templates::importFile(exported);auto exchanged=custom_templates::read(imported);require(exchanged->doc.stats().aliveAtoms==6&&custom_templates::entries().size()==2,"imported graph and duplicate rename");require(*exchanged->doc.documentExtensions().findValue("studio.template.group")=="中文分组","import preserves grouping");bool rejected=false;Session empty;empty.save(dir+"/invalid.mstemplate",false);try{custom_templates::importFile(W(dir+"/invalid.mstemplate"));}catch(...){rejected=true;}require(rejected,"reject non-template files");bool blank=false;try{custom_templates::save(*source," ","x");}catch(...){blank=true;}require(blank,"blank group rejected");require(s.doc.digest()==before&&s.selected==refs,"saving leaves drawing unchanged");
     customCheckMode=2;customCheckSeen=false;SetTimer(h,11,80,exerciseCustomPage);execute(Button("","我的模板","","@customTemplates"));KillTimer(h,11);require(customCheckSeen&&customPlacement&&bioPlacing&&s.doc.digest()==before,"picker arms placement without mutation");cancelBioPlacement();require(!customPlacement&&!bioPlacing&&s.doc.digest()==before,"Esc placement cancellation");
     bioSource=reopened;customPlacement=true;bioPlacing=true;customPlacementName="局部苯环";auto pixel=s.view().toDevice(Vec2(300,150));studio_i18n::sendMessage(canvas,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(int(pixel.x),int(pixel.y)));studio_i18n::sendMessage(canvas,WM_LBUTTONUP,0,MAKELPARAM(int(pixel.x),int(pixel.y)));require(s.doc.stats().aliveAtoms==18&&!bioPlacing,"canvas click inserts custom structure");auto after=s.doc.digest();require(s.undo().ok()&&s.doc.digest()==before,"one undo removes template");require(s.undo(true).ok()&&s.doc.digest()==after,"redo restores template");s.selected.clear();invalidate();require(!templateGroups[1].items.back().enabled,"Add disables after selection cleared");screenshot(dir+"/templates-disabled.png");s.selected=refs;invalidate();screenshot(dir+"/templates-enabled.png");

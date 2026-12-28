@@ -1371,7 +1371,7 @@ private:
         graphics.SetSmoothingMode(SmoothingModeAntiAlias);
         graphics.SetInterpolationMode(InterpolationModeHighQualityBicubic);
         graphics.SetPixelOffsetMode(PixelOffsetModeHighQuality);
-        SolidBrush background(studio_ui::background());
+        SolidBrush background(studio_ui::dialogPalette().frame);
         graphics.FillRectangle(&background, RectF(0.0f, 0.0f, (float)bufferWidth, (float)bufferHeight));
 
         drawPanel(graphics, previewPanel, L"识别审核（原图对照）");
@@ -1381,19 +1381,19 @@ private:
     }
 
     void drawPanel(Graphics& graphics, const RectF& rect, const std::wstring& title) {
-        SolidBrush white(Color(255, 255, 255, 255));
-        Pen border(studio_ui::skinColors().border, SF(1.f));
+        SolidBrush white(studio_ui::dialogPalette().panel);
+        Pen border(studio_ui::dialogPalette().border, SF(1.f));
         graphics.FillRectangle(&white, rect);
         graphics.DrawRectangle(&border, rect);
         Font titleFont(L"Microsoft YaHei UI", SF(13.0f), FontStyleBold, UnitPixel);
-        SolidBrush titleBrush(studio_ui::skinColors().strong);
+        SolidBrush titleBrush(studio_ui::dialogPalette().strong);
         studio_i18n::drawString(graphics,title.c_str(), -1, &titleFont, PointF(rect.X + SF(12.0f), rect.Y + SF(10.0f)), &titleBrush);
     }
 
     void drawPage(Graphics& graphics) {
         if (!pageBitmap || !pageLoaded) {
             Font font(L"Microsoft YaHei UI", SF(11.0f), FontStyleRegular, UnitPixel);
-            SolidBrush brush(Color(255, 117, 129, 129));
+            SolidBrush brush(studio_ui::dialogMuted());
             RectF area = pageRect;
             area.Y += area.Height * 0.42f;
             studio_i18n::drawString(graphics,L"打开 PDF 或图片，然后在页面上拖拽框选一个完整化学结构", -1,
@@ -1466,7 +1466,7 @@ private:
     void drawPreview(Graphics& graphics) {
         if (!hasResult || !cropBitmap) { return;
             Font font(L"Microsoft YaHei UI", SF(11.0f), FontStyleRegular, UnitPixel);
-            SolidBrush brush(Color(255, 117, 129, 129));
+            SolidBrush brush(studio_ui::dialogMuted());
             RectF area = previewRect;
             area.Y += area.Height * 0.40f;
             studio_i18n::drawString(graphics,L"打开或粘贴图片后，点击识别。\n在这里对照原图、检查立体信息。", -1,
@@ -1488,7 +1488,7 @@ private:
         wchar_t zoom[64]{};
         swprintf(zoom, 64, L"预览缩放 %.0f%%", previewZoom * 100.0);
         Font font(L"Microsoft YaHei UI", SF(9.0f), FontStyleRegular, UnitPixel);
-        SolidBrush brush(Color(255, 117, 129, 129));
+        SolidBrush brush(studio_ui::dialogMuted());
         studio_i18n::drawString(graphics,zoom, -1, &font, PointF(previewRect.GetRight() - 120.0f,
                                                     previewRect.GetBottom() - 20.0f), &brush);
     }
@@ -1505,7 +1505,7 @@ private:
     void drawImagePane(Graphics& graphics, Bitmap* bitmap, const RectF& rect, const std::wstring& title) {
         SolidBrush background(Color(255, 255, 255, 255));
         graphics.FillRectangle(&background, rect);
-        Pen border(studio_ui::skinColors().border, SF(1.f));
+        Pen border(studio_ui::dialogPalette().border, SF(1.f));
         graphics.DrawRectangle(&border, rect);
         Font font(L"Microsoft YaHei UI", SF(10.0f), FontStyleBold, UnitPixel);
         SolidBrush titleBrush(Color(255, 40, 52, 53));
@@ -1618,11 +1618,11 @@ private:
         bool enabled=IsWindowEnabled(item->hwndItem)!=FALSE;
         RectF r(float(item->rcItem.left),float(item->rcItem.top),float(item->rcItem.right-item->rcItem.left),float(item->rcItem.bottom-item->rcItem.top));
         bool over=enabled&&studio_ui::pointerOver(item->hwndItem);
-        const auto& skin=studio_ui::skinColors();
-        SolidBrush bg(active?skin.selected:over?skin.hover:Color(255,255,255,255));g.FillRectangle(&bg,r);
+        const auto& skin=studio_ui::dialogPalette();
+        SolidBrush bg(active?skin.selected:over?skin.hover:skin.panel);g.FillRectangle(&bg,r);
         Pen border(active||over?skin.accent:skin.border,active?SF(1.6f):SF(1.f));g.DrawRectangle(&border,r.X,r.Y,r.Width-1,r.Height-1);
         static const char* glyphs[]={"select","bond","wedge","hashed","bold","hash","double","erase","text"};
-        icon(g,glyphs[i],RectF(r.X+SF(3),r.Y+SF(2),r.Width-SF(6),r.Height-SF(6)),enabled?(active||over?skin.strong:ink):muted);
+        icon(g,glyphs[i],RectF(r.X+SF(3),r.Y+SF(2),r.Width-SF(6),r.Height-SF(6)),enabled?(active||over?skin.strong:studio_ui::dialogInk()):studio_ui::dialogMuted());
         if(active){Pen mark(teal,SF(2));g.DrawLine(&mark,r.X+SF(6),r.GetBottom()-SF(3),r.GetRight()-SF(6),r.GetBottom()-SF(3));}
         return true;
     }

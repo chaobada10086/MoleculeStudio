@@ -10,6 +10,7 @@ const UINT languageMessage=WM_APP+0x3d1;
 inline bool& refreshing(){static bool b=false;return b;}
 struct ControlText {
     std::wstring caption,cue;
+    bool cueOnFocus=false;
     std::vector<std::wstring> options;
     std::map<std::pair<int,int>,std::wstring> cells;
     std::map<int,std::wstring> columns,tabs;
@@ -98,7 +99,7 @@ inline LRESULT sendMessage(HWND h,UINT m,WPARAM w=0,LPARAM l=0){
     if(m==CB_DELETESTRING||m==LB_DELETESTRING){auto& v=controls()[h].options;if(size_t(w)<v.size())v.erase(v.begin()+w);return ::SendMessageW(h,m,w,l);}
     if(m==CB_FINDSTRING||m==CB_FINDSTRINGEXACT||m==CB_SELECTSTRING){if(l){auto value=tr((const wchar_t*)l);return ::SendMessageW(h,m,w,(LPARAM)value.c_str());}}
     if(m==CB_GETLBTEXTLEN||m==LB_GETTEXTLEN||m==CB_GETLBTEXT||m==LB_GETTEXT){auto it=controls().find(h);if(it!=controls().end()&&size_t(w)<it->second.options.size()){auto& s=it->second.options[size_t(w)];if((m==CB_GETLBTEXT||m==LB_GETTEXT)&&l)wcscpy((wchar_t*)l,s.c_str());return s.size();}}
-    if((m==EM_SETCUEBANNER||m==CB_SETCUEBANNER)&&l){controls()[h].cue=(const wchar_t*)l;track(h);auto text=tr((const wchar_t*)l);return ::SendMessageW(h,m,w,(LPARAM)text.c_str());}
+    if((m==EM_SETCUEBANNER||m==CB_SETCUEBANNER)&&l){controls()[h].cue=(const wchar_t*)l;controls()[h].cueOnFocus=w!=0;track(h);auto text=tr((const wchar_t*)l);return ::SendMessageW(h,m,w,(LPARAM)text.c_str());}
     if((m==TCM_INSERTITEMW||m==TCM_SETITEMW)&&l){auto c=*(TCITEMW*)l;if((c.mask&TCIF_TEXT)&&c.pszText&&ULONG_PTR(c.pszText)>65535){auto original=std::wstring(c.pszText),text=tr(original);c.pszText=&text[0];auto result=::SendMessageW(h,m,w,(LPARAM)&c);int index=m==TCM_INSERTITEMW?int(result):int(w);if(index>=0){controls()[h].tabs[index]=original;track(h);}return result;}}
     if((m==LVM_INSERTCOLUMNW||m==LVM_SETCOLUMNW)&&l){auto c=*(LVCOLUMNW*)l;if((c.mask&LVCF_TEXT)&&c.pszText&&ULONG_PTR(c.pszText)>65535){controls()[h].columns[int(w)]=c.pszText;track(h);auto text=tr(c.pszText);c.pszText=&text[0];return ::SendMessageW(h,m,w,(LPARAM)&c);}}
     if((m==LVM_INSERTITEMW||m==LVM_SETITEMW||m==LVM_SETITEMTEXTW)&&l){auto c=*(LVITEMW*)l;if((m==LVM_SETITEMTEXTW||(c.mask&LVIF_TEXT))&&c.pszText&&ULONG_PTR(c.pszText)>65535){auto text=tr(c.pszText);std::wstring original=c.pszText;c.pszText=&text[0];auto result=::SendMessageW(h,m,w,(LPARAM)&c);int row=m==LVM_INSERTITEMW?int(result):m==LVM_SETITEMTEXTW?int(w):c.iItem;if(row>=0){controls()[h].cells[{row,c.iSubItem}]=original;track(h);}return result;}}
@@ -144,7 +145,7 @@ inline void refreshAll(){
     refreshing()=true;auto snapshot=controls();
     for(auto& entry:snapshot){HWND h=entry.first;if(!IsWindow(h)||protectedText(h))continue;auto& c=entry.second;
         if(!c.caption.empty()&&!editable(h)&&!isCombo(h)&&className(h)!=L"MoleculeStudioShell"&&className(h)!=L"MoleculeStudioTabs"){auto text=tr(c.caption);::SetWindowTextW(h,text.c_str());}
-        if(!c.cue.empty()){auto text=tr(c.cue);::SendMessageW(h,isCombo(h)?CB_SETCUEBANNER:EM_SETCUEBANNER,TRUE,(LPARAM)text.c_str());}
+        if(!c.cue.empty()){auto text=tr(c.cue);::SendMessageW(h,isCombo(h)?CB_SETCUEBANNER:EM_SETCUEBANNER,c.cueOnFocus,(LPARAM)text.c_str());}
         if(!c.options.empty()){auto combo=isCombo(h);int selected=int(::SendMessageW(h,combo?CB_GETCURSEL:LB_GETCURSEL,0,0));bool visible=(GetWindowLongPtrW(h,GWL_STYLE)&WS_VISIBLE)!=0;if(visible)::SendMessageW(h,WM_SETREDRAW,FALSE,0);::SendMessageW(h,combo?CB_RESETCONTENT:LB_RESETCONTENT,0,0);for(auto& v:c.options){auto text=tr(v);::SendMessageW(h,combo?CB_ADDSTRING:LB_ADDSTRING,0,(LPARAM)text.c_str());}::SendMessageW(h,combo?CB_SETCURSEL:LB_SETCURSEL,selected,0);if(visible)::SendMessageW(h,WM_SETREDRAW,TRUE,0);}
         for(auto& tab:c.tabs){auto text=tr(tab.second);TCITEMW v={};v.mask=TCIF_TEXT;v.pszText=&text[0];::SendMessageW(h,TCM_SETITEMW,tab.first,(LPARAM)&v);}
         for(auto& column:c.columns){auto text=tr(column.second);LVCOLUMNW v={};v.mask=LVCF_TEXT;v.pszText=&text[0];::SendMessageW(h,LVM_SETCOLUMNW,column.first,(LPARAM)&v);}

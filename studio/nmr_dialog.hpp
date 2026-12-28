@@ -199,7 +199,7 @@ struct NmrDialog {
         return label;
     }
     void computeHeaderSegments(float width){
-        float rightLimit=width-16.f-28.f-6.f-68.f-6.f-78.f-6.f-76.f-12.f;
+        float rightLimit=width-16.f-28.f-6.f-68.f-6.f-78.f-6.f-76.f-6.f-96.f-12.f;
         float x=156.f,avail=std::max(150.f,rightLimit-x);
         float widths[3]={};float total=0;
         for(int i=0;i<3;++i){
@@ -236,7 +236,7 @@ struct NmrDialog {
         auto action=[&](int id,int width){
             right-=px(width);MoveWindow(GetDlgItem(h,id),right,px(9),px(width),px(28),TRUE);right-=px(6);
         };
-        action(748,28);action(740,68);action(742,78);action(738,76);
+        action(748,28);action(740,68);action(742,78);action(738,76);action(749,96);
         computeHeaderSegments(w*96.f/dpi);
         MoveWindow(tabs,m,px(9),std::max(1,right-m),px(28),FALSE);
         MoveWindow(GetDlgItem(h,720),m,px(44),std::max(1,w-2*m-px(165)),px(40),FALSE);
@@ -285,17 +285,17 @@ struct NmrDialog {
         Pen border(Color(255,224,230,238),1.f);g.DrawPath(&border,&path);
     }
     void drawHeader(Graphics& g,float width){
-        SolidBrush barBg(Color(255,255,255,255));g.FillRectangle(&barBg,0.f,0.f,width,45.f);
-        Pen hairline(Color(255,226,232,240),1.f);g.DrawLine(&hairline,0.f,45.f,width,45.f);
+        SolidBrush barBg(studio_ui::dialogPalette().panel);g.FillRectangle(&barBg,0.f,0.f,width,45.f);
+        Pen hairline(studio_ui::dialogPalette().border,1.f);g.DrawLine(&hairline,0.f,45.f,width,45.f);
         // Spectrum wave icon
         const Color acc=studio_ui::accent();
         Pen wavePen(acc,1.8f);wavePen.SetLineJoin(LineJoinRound);wavePen.SetStartCap(LineCapRound);wavePen.SetEndCap(LineCapRound);
         PointF wave[]={{16.f,25.f},{19.5f,25.f},{22.f,16.f},{25.f,29.f},{28.f,20.f},{30.5f,25.f},{34.f,25.f}};
         g.DrawLines(&wavePen,wave,7);
-        studio_ui::label(g,L"NMR 谱图预测",RectF(40.f,0.f,112.f,45.f),14.f,studio_ui::ink(),true,false,false);
+        studio_ui::label(g,L"NMR 谱图预测",RectF(40.f,0.f,112.f,45.f),14.f,studio_ui::dialogInk(),true,false,false);
         computeHeaderSegments(width);
         RectF track(segRects[0].X-3.f,6.f,segRects[2].GetRight()-segRects[0].X+6.f,34.f);
-        studio_ui::round(g,track,8.f,studio_ui::skinColors().soft);
+        studio_ui::round(g,track,8.f,studio_ui::dialogPalette().soft);
         const wchar_t* names[]={L"¹H 氢谱",L"¹³C 碳谱",L"¹⁹F 氟谱"};
         for(int i=0;i<3;++i){
             const RectF& sr=segRects[i];
@@ -306,17 +306,17 @@ struct NmrDialog {
             bool err=!failures[i].empty()&&!na;
             if(active){
                 GraphicsPath sp;studio_ui::roundPath(sp,sr,6.f);
-                SolidBrush sb(Color(255,255,255,255));g.FillPath(&sb,&sp);
+                SolidBrush sb(studio_ui::dialogPalette().panel);g.FillPath(&sb,&sp);
                 Pen sborder(acc,1.4f);g.DrawPath(&sborder,&sp);
             }else if(hot){
-                studio_ui::pointerTile(g,sr,false,6.f);
+                studio_ui::round(g,sr,6.f,studio_ui::dialogPalette().hover);
             }
             std::wstring text=names[i];
             if(busy)text+=L" …";
             else if(done)text+=L" ✓";
             else if(na)text+=L" · 不适用";
             else if(err)text+=L" !";
-            Color textColor=err?Color(255,185,28,28):na?studio_ui::muted():active?studio_ui::skinColors().strong:studio_ui::ink();
+            Color textColor=err?Color(255,185,28,28):na?studio_ui::dialogMuted():active?studio_ui::dialogPalette().strong:studio_ui::dialogInk();
             studio_ui::label(g,text,RectF(sr.X+4.f,sr.Y,std::max(1.f,sr.Width-8.f),sr.Height),12.5f,textColor,active,true,true);
         }
     }
@@ -362,8 +362,8 @@ struct NmrDialog {
             float cw=mb.Width+16.f;
             if(cx+cw>rightEdge)break;
             RectF chip(cx,bar.Y+6.f,cw,22.f);
-            studio_ui::round(g,chip,11.f,Color(255,243,246,251));
-            studio_ui::label(g,chips[i],chip,11.f,i==0?studio_ui::ink():Color(255,71,85,105),i==0,true,true);
+            studio_ui::round(g,chip,11.f,studio_ui::dialogPalette().soft);
+            studio_ui::label(g,chips[i],chip,11.f,i==0?studio_ui::dialogInk():studio_ui::dialogMuted(),i==0,true,true);
             cx+=cw+8.f;
         }
     }
@@ -374,9 +374,9 @@ struct NmrDialog {
             rx-=w;RectF r(rx,y,w,h);
             chartTools.push_back({id,r});
             bool hot=(hotChartTool==id);
-            Color fill=active?studio_ui::skinColors().selected:hot?Color(255,238,243,250):Color(255,248,250,252);
+            Color fill=active?studio_ui::dialogPalette().selected:hot?studio_ui::dialogPalette().hover:studio_ui::dialogPalette().soft;
             Color border=active?studio_ui::accent():Color(255,216,224,234);
-            Color inkColor=active?studio_ui::accent():studio_ui::ink();
+            Color inkColor=active?studio_ui::dialogPalette().strong:studio_ui::dialogInk();
             GraphicsPath p;studio_ui::roundPath(p,r,6.f);
             SolidBrush b(fill);g.FillPath(&b,&p);
             Pen pen(border,1.f);g.DrawPath(&pen,&p);
@@ -586,7 +586,7 @@ struct NmrDialog {
         RectF chartRect,moleculeRect;panes(pixelWidth/factor,pixelHeight/factor,chartRect,moleculeRect);
         auto preserve=[&](RectF r){g.ExcludeClip(RectF(r.X*factor,r.Y*factor,r.Width*factor,r.Height*factor));};
         if(keepChart)preserve(chartRect);if(keepStructure)preserve(moleculeRect);
-        SolidBrush background(studio_ui::background());g.FillRectangle(&background,0,0,pixelWidth,pixelHeight);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);auto saved=g.Save();g.ScaleTransform(float(dpi)/96,float(dpi)/96);float width=float(pixelWidth)*96/dpi,height=float(pixelHeight)*96/dpi;
+        SolidBrush background(studio_ui::dialogPalette().frame);g.FillRectangle(&background,0,0,pixelWidth,pixelHeight);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);auto saved=g.Save();g.ScaleTransform(float(dpi)/96,float(dpi)/96);float width=float(pixelWidth)*96/dpi,height=float(pixelHeight)*96/dpi;
         auto intersects=[&](RectF r){return !dirty||(r.X*dpi/96<dirty->right&&r.GetRight()*dpi/96>dirty->left&&r.Y*dpi/96<dirty->bottom&&r.GetBottom()*dpi/96>dirty->top);};
         if(intersects(RectF(0,0,width,46)))drawHeader(g,width);
         if(intersects(RectF(0,46,width,42)))drawStatusBar(g,width);
@@ -824,6 +824,7 @@ struct NmrDialog {
             solvent<1||solvent>=12||!std::isfinite(freq)||freq<40||freq>1500)return;
         solventIndex=solvent;protonMHz=freq;hzAxis=hz;simulate=spin;geminal=g;longRange=l;strongCoupling=strong;isotopeSplitting=iso;
     }
+    #include "nmr_solvent_table.inc"
     HWND settingsParent=nullptr;
     void showSettings(HWND h){
         settingsParent=h;if(DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(872),h,settingsProc,(LPARAM)this)!=IDOK)return;
@@ -907,7 +908,7 @@ struct NmrDialog {
         if(msg==WM_APP+286){d->updateSimulation(h);return 0;}
         if(msg==WM_CREATE){d->window=h;if(!d->source.empty()){d->loadDefaults(apppaths::dataFile(L"interface.ini"));if(d->simulate)PostMessageW(h,WM_APP+286,0,0);}for(int i=0;i<3;++i)d->fractions[i]=std::max(150,std::min(850,int(GetPrivateProfileIntW(L"NMR",dividerKey(i),d->fractions[i],apppaths::dataFile(L"interface.ini").c_str()))));SetWindowLongPtrW(h,GWL_STYLE,GetWindowLongPtrW(h,GWL_STYLE)|WS_CLIPCHILDREN);d->dpi=GetDpiForWindow(h);if(!d->dpi)d->dpi=96;d->font=CreateFontW(-MulDiv(10,d->dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Microsoft YaHei UI");
             auto child=[&](const wchar_t* kind,const wchar_t* text,DWORD style,int id){if(actionButton(id))style=(style&~BS_TYPEMASK)|BS_OWNERDRAW;HWND c=studio_i18n::createWindowEx(0,kind,text,WS_CHILD|WS_VISIBLE|style,0,0,10,10,h,(HMENU)(INT_PTR)id,GetModuleHandleW(0),0);if(actionButton(id))SetWindowSubclass(c,actionHover,1,reinterpret_cast<DWORD_PTR>(d));studio_i18n::sendMessage(c,WM_SETFONT,(WPARAM)d->font,TRUE);return c;};
-            d->tabs=child(WC_TABCONTROLW,L"",WS_TABSTOP,730);const wchar_t* tabNames[]={L"¹H 氢谱",L"¹³C 碳谱",L"¹⁹F 氟谱"};for(int i=0;i<3;++i){TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(tabNames[i]);studio_i18n::sendMessage(d->tabs,TCM_INSERTITEMW,i,(LPARAM)&item);}auto heading=W(d->nucleus()+" NMR 预测");child(L"STATIC",heading.c_str(),0,720);child(L"STATIC",L"",SS_RIGHT,739);child(L"STATIC",L"核磁预测仅供参考。",0,721);child(L"BUTTON",L"设置",WS_TABSTOP,740);child(L"BUTTON",L"二维谱 ▾",WS_TABSTOP,742);child(L"BUTTON",L"耦合模拟…",WS_TABSTOP,743);child(L"BUTTON",L"×",WS_TABSTOP,748);
+            d->tabs=child(WC_TABCONTROLW,L"",WS_TABSTOP,730);const wchar_t* tabNames[]={L"¹H 氢谱",L"¹³C 碳谱",L"¹⁹F 氟谱"};for(int i=0;i<3;++i){TCITEMW item={};item.mask=TCIF_TEXT;item.pszText=const_cast<wchar_t*>(tabNames[i]);studio_i18n::sendMessage(d->tabs,TCM_INSERTITEMW,i,(LPARAM)&item);}auto heading=W(d->nucleus()+" NMR 预测");child(L"STATIC",heading.c_str(),0,720);child(L"STATIC",L"",SS_RIGHT,739);child(L"STATIC",L"核磁预测仅供参考。",0,721);child(L"BUTTON",L"溶剂峰表",WS_TABSTOP,749);child(L"BUTTON",L"设置",WS_TABSTOP,740);child(L"BUTTON",L"二维谱 ▾",WS_TABSTOP,742);child(L"BUTTON",L"耦合模拟…",WS_TABSTOP,743);child(L"BUTTON",L"×",WS_TABSTOP,748);
             child(L"STATIC",L"溶剂",0,731);auto solvent=child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,732);for(int i=0;i<12;++i)studio_i18n::sendMessage(solvent,CB_ADDSTRING,0,(LPARAM)solventName(i));studio_i18n::sendMessage(solvent,CB_SETCURSEL,d->solventIndex,0);
             child(L"STATIC",L"仪器 ¹H 频率 / MHz",0,733);auto frequency=child(L"COMBOBOX",L"",WS_TABSTOP|CBS_DROPDOWN|WS_VSCROLL,734);for(auto value:{60,100,200,300,400,500,600,700,800,900,1000,1200}){auto text=std::to_wstring(value);studio_i18n::sendMessage(frequency,CB_ADDSTRING,0,(LPARAM)text.c_str());}studio_i18n::setWindowText(frequency,std::to_wstring(d->protonMHz).c_str());
             d->spaceCombo(solvent);d->spaceCombo(frequency);
@@ -1045,15 +1046,15 @@ struct NmrDialog {
                 }else if(item->CtlID==748){
                     Graphics g(item->hDC);g.SetSmoothingMode(SmoothingModeAntiAlias);
                     float s=d->dpi/96.f;RectF r(0,0,float(item->rcItem.right),float(item->rcItem.bottom));
-                    SolidBrush bg(Color(255,255,255,255));g.FillRectangle(&bg,r);
+                    SolidBrush bg(studio_ui::dialogPalette().panel);g.FillRectangle(&bg,r);
                     bool hot=item->hwndItem==d->hotAction,pressed=(item->itemState&ODS_SELECTED)!=0;
-                    if(hot||pressed)studio_ui::round(g,RectF(1,1,r.Width-2,r.Height-2),6*s,pressed?Color(255,226,232,240):Color(255,241,245,249));
-                    Pen xp(hot?studio_ui::ink():studio_ui::muted(),1.5f*s);xp.SetStartCap(LineCapRound);xp.SetEndCap(LineCapRound);
+                    if(hot||pressed)studio_ui::round(g,RectF(1,1,r.Width-2,r.Height-2),6*s,pressed?studio_ui::dialogPalette().border:Color(255,241,245,249));
+                    Pen xp(hot?studio_ui::dialogInk():studio_ui::dialogMuted(),1.5f*s);xp.SetStartCap(LineCapRound);xp.SetEndCap(LineCapRound);
                     float cx=r.Width*.5f,cy=r.Height*.5f,dxy=4.5f*s;
                     g.DrawLine(&xp,cx-dxy,cy-dxy,cx+dxy,cy+dxy);g.DrawLine(&xp,cx+dxy,cy-dxy,cx-dxy,cy+dxy);
                 }else{
                     bool primary=(item->CtlID==IDCANCEL);
-                    bool headerBtn=(item->CtlID==738||item->CtlID==740||item->CtlID==742);
+                    bool headerBtn=(item->CtlID==749||item->CtlID==738||item->CtlID==740||item->CtlID==742);
                     bool hot=item->hwndItem==d->hotAction&&!(item->itemState&ODS_DISABLED);
                     studio_ui::button(item,primary,hot,d->dpi/96.f,headerBtn);
                     if(headerBtn){
@@ -1073,7 +1074,7 @@ struct NmrDialog {
         }
         if(msg==WM_SIZE){d->dragPixels.clear();d->layout(h);return 0;}if(msg==WM_PAINT){PAINTSTRUCT ps;auto dc=BeginPaint(h,&ps);d->paint(h,dc,&ps.rcPaint);EndPaint(h,&ps);return 0;}
         if(msg==WM_GETMINMAXINFO){auto m=(MINMAXINFO*)l;m->ptMinTrackSize={d->px(850),d->px(610)};return 0;}
-        if(msg==WM_COMMAND){if(LOWORD(w)==743)d->couplingSettings(h);if(LOWORD(w)==742)d->exportCorrelation(h);if(LOWORD(w)==740){d->showSettings(h);}if(LOWORD(w)==735)d->applyConditions(h);if(LOWORD(w)==736){d->hzAxis=studio_i18n::sendMessage(GetDlgItem(h,736),BM_GETCHECK,0,0)==BST_CHECKED;d->invalidatePreview(h,1);}if(LOWORD(w)==738){d->resetChart();ListView_SetItemState(d->list,-1,0,LVIS_SELECTED);d->invalidatePreview(h,1);d->invalidatePreview(h,2);}if(LOWORD(w)==722)d->copy(h);if(LOWORD(w)==723)d->saveReport(h);if(LOWORD(w)==725)d->copyReport(h);if(LOWORD(w)==726)d->exportMenu(h);if(LOWORD(w)==748||LOWORD(w)==IDCANCEL){if(d->closePage)d->closePage();else DestroyWindow(h);}return 0;}
+        if(msg==WM_COMMAND){if(LOWORD(w)==749)DialogBoxParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(898),h,solventTableProc,d->solventIndex);if(LOWORD(w)==743)d->couplingSettings(h);if(LOWORD(w)==742)d->exportCorrelation(h);if(LOWORD(w)==740){d->showSettings(h);}if(LOWORD(w)==735)d->applyConditions(h);if(LOWORD(w)==736){d->hzAxis=studio_i18n::sendMessage(GetDlgItem(h,736),BM_GETCHECK,0,0)==BST_CHECKED;d->invalidatePreview(h,1);}if(LOWORD(w)==738){d->resetChart();ListView_SetItemState(d->list,-1,0,LVIS_SELECTED);d->invalidatePreview(h,1);d->invalidatePreview(h,2);}if(LOWORD(w)==722)d->copy(h);if(LOWORD(w)==723)d->saveReport(h);if(LOWORD(w)==725)d->copyReport(h);if(LOWORD(w)==726)d->exportMenu(h);if(LOWORD(w)==748||LOWORD(w)==IDCANCEL){if(d->closePage)d->closePage();else DestroyWindow(h);}return 0;}
         if(msg==WM_DESTROY){d->cancelPredictions();d->window=0;return 0;}if(msg==WM_CLOSE){if(d->closePage)d->closePage();else DestroyWindow(h);return 0;}return DefWindowProcW(h,msg,w,l);}
     static void applyAnnotations(Document& doc,const std::vector<Peak>& peaks,const std::map<int,ObjectId>& ids,bool carbon,bool fluorine=false){
         std::map<ObjectId,std::vector<Peak>> atoms;for(auto p:peaks){std::istringstream in(p.atom);std::string id;while(std::getline(in,id,',')){auto found=ids.find(atoi(id.c_str()));if(found!=ids.end())atoms[found->second].push_back(p);}}
@@ -1109,7 +1110,7 @@ struct NmrDialog {
     }
     HWND hotAction=nullptr;
     static bool actionButton(int id){
-        switch(id){case 722:case 723:case 725:case 726:case 738:case 740:case 742:case 748:case IDCANCEL:return true;default:return false;}
+        switch(id){case 722:case 723:case 725:case 726:case 738:case 740:case 742:case 749:case 748:case IDCANCEL:return true;default:return false;}
     }
     static LRESULT CALLBACK actionHover(HWND h,UINT msg,WPARAM w,LPARAM l,UINT_PTR id,DWORD_PTR data){
         auto d=reinterpret_cast<NmrDialog*>(data);

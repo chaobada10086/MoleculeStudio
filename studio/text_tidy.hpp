@@ -155,7 +155,7 @@ inline std::vector<std::pair<size_t,size_t>> formulaRanges(const std::string& te
         if(!start||(i>0&&std::isalnum((unsigned char)text[i-1]))){++i;continue;}
         size_t j=i;while(j<text.size()&&tokenChar((unsigned char)text[j]))++j;
         std::string token=text.substr(i,j-i);
-        if(formulaToken(token))ranges.push_back(std::make_pair(i,j));
+        if(!chemcompletion::milligramSuffix(text,j)&&formulaToken(token))ranges.push_back(std::make_pair(i,j));
         i=j;
     }
     return ranges;

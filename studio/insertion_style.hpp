@@ -50,7 +50,20 @@ inline void matchInsertedDocumentStyle(Document& source,const Document& canvas){
     }
     for(const auto& bond:source.bonds().records())if(bond.isAlive()){
         auto& bag=source.extensions(ObjectRef(ObjectKind::Bond,bond.id));
-        for(const char* key:{"pst.attr.LineWidth","pst.attr.BoldWidth","pst.attr.HashSpacing",
+        // Depth cues on projected rings use a narrower stroke than ordinary
+        // bold bonds. Keep their ratio to the line width on the destination.
+        const auto& doc=static_cast<const Document&>(source);
+        const auto* width=bag.findValue("pst.attr.BoldWidth");
+        if(width && bond.display==BondDisplay::Bold && source.defaultLineWidth()>0 &&
+           doc.extensions(ObjectRef(ObjectKind::Atom,bond.beginAtom)).findValue("studio.atom.z") &&
+           doc.extensions(ObjectRef(ObjectKind::Atom,bond.endAtom)).findValue("studio.atom.z")){
+            double scaled=std::atof(width->c_str())*canvas.defaultLineWidth()/source.defaultLineWidth();
+            if(std::isfinite(scaled)&&scaled>0){
+                std::ostringstream value;value<<std::setprecision(15)<<scaled;
+                bag.set("pst.attr.BoldWidth",value.str());
+            }else bag.erase("pst.attr.BoldWidth");
+        }else bag.erase("pst.attr.BoldWidth");
+        for(const char* key:{"pst.attr.LineWidth","pst.attr.HashSpacing",
                              "pst.attr.DoubleBondSpacing","studio.graphics.width"})bag.erase(key);
     }
     auto& style=source.documentExtensions();

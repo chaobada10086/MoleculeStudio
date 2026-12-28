@@ -252,7 +252,7 @@ struct AiWindow {
             bgOld=SelectObject(bgMem,bgDib);bgW=r.right;bgH=r.bottom;
         }
         float dpi=docked?dockScale:GetDpiForWindow(hwnd)/96.f;Graphics g(bgMem);g.ScaleTransform(dpi,dpi);g.SetSmoothingMode(SmoothingModeAntiAlias);g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-        float w=r.right/dpi,h=r.bottom/dpi;SolidBrush bg(studio_ui::background());g.FillRectangle(&bg,0.f,0.f,w,h);
+        float w=r.right/dpi,h=r.bottom/dpi;SolidBrush bg(studio_ui::dialogPalette().frame);g.FillRectangle(&bg,0.f,0.f,w,h);
         RectF title(12,7,std::max(70.f,w-200),29);if(g.IsVisible(title))studio_ui::label(g,L"AI 助手",title,15,studio_ui::dialogInk(),true);
         RECT box;GetWindowRect(GetDlgItem(hwnd,711),&box);MapWindowPoints(0,hwnd,(POINT*)&box,2);
         RectF prompt(box.left/dpi-2,box.top/dpi-2,(box.right-box.left)/dpi+4,(box.bottom-box.top)/dpi+4);
@@ -260,7 +260,7 @@ struct AiWindow {
             studio_ui::round(g,prompt,8,studio_ui::dialogPalette().panel);
             GraphicsPath path;studio_ui::roundPath(path,prompt,8);
             bool focused=GetFocus()==GetDlgItem(hwnd,711);
-            Pen edge(focused?studio_ui::accent():studio_ui::skinColors().border,focused?1.6f:1.f);
+            Pen edge(focused?studio_ui::accent():studio_ui::dialogPalette().border,focused?1.6f:1.f);
             g.DrawPath(&edge,&path);
         }
         GdiFlush();bgValid=true;
@@ -314,8 +314,8 @@ struct AiWindow {
         case WM_DESTROY:self->stop(false);self->hwnd=0;return 0;
         case WM_ERASEBKGND:return 1;case WM_PAINT:self->paint();return 0;
         case WM_DRAWITEM:if(studio_ui::button((DRAWITEMSTRUCT*)l,LOWORD(w)==712,false,self->docked?self->dockScale:GetDpiForWindow(h)/96.f))return TRUE;break;
-        case WM_CTLCOLORSTATIC:{auto control=(HWND)l;if(control&&GetDlgCtrlID(control)==configMessageId){SetTextColor((HDC)w,self->configurationAlert?RGB(176,32,32):RGB(133,84,16));auto color=self->configurationAlert?RGB(255,232,226):RGB(255,246,226);SetBkColor((HDC)w,color);static HBRUSH alert=CreateSolidBrush(RGB(255,232,226)),calm=CreateSolidBrush(RGB(255,246,226));return (LRESULT)(self->configurationAlert?alert:calm);}SetTextColor((HDC)w,RGB(105,121,133));auto bg=studio_ui::background();auto rgb=RGB(bg.GetR(),bg.GetG(),bg.GetB());SetBkColor((HDC)w,rgb);SetDCBrushColor((HDC)w,rgb);return (LRESULT)GetStockObject(DC_BRUSH);}
-        case WM_CTLCOLORBTN:{SetTextColor((HDC)w,RGB(105,121,133));auto bg=studio_ui::background();auto rgb=RGB(bg.GetR(),bg.GetG(),bg.GetB());SetBkColor((HDC)w,rgb);SetDCBrushColor((HDC)w,rgb);return (LRESULT)GetStockObject(DC_BRUSH);}
+        case WM_CTLCOLORSTATIC:{auto control=(HWND)l;if(control&&GetDlgCtrlID(control)==configMessageId){SetTextColor((HDC)w,self->configurationAlert?RGB(176,32,32):RGB(133,84,16));auto color=self->configurationAlert?RGB(255,232,226):RGB(255,246,226);SetBkColor((HDC)w,color);static HBRUSH alert=CreateSolidBrush(RGB(255,232,226)),calm=CreateSolidBrush(RGB(255,246,226));return (LRESULT)(self->configurationAlert?alert:calm);}SetTextColor((HDC)w,studio_ui::nativeColor(studio_ui::dialogMuted()));auto bg=studio_ui::dialogPalette().frame;auto rgb=RGB(bg.GetR(),bg.GetG(),bg.GetB());SetBkColor((HDC)w,rgb);SetDCBrushColor((HDC)w,rgb);return (LRESULT)GetStockObject(DC_BRUSH);}
+        case WM_CTLCOLORBTN:{SetTextColor((HDC)w,studio_ui::nativeColor(studio_ui::dialogMuted()));auto bg=studio_ui::dialogPalette().frame;auto rgb=RGB(bg.GetR(),bg.GetG(),bg.GetB());SetBkColor((HDC)w,rgb);SetDCBrushColor((HDC)w,rgb);return (LRESULT)GetStockObject(DC_BRUSH);}
         }
         return DefWindowProcW(h,m,w,l);
     }
