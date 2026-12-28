@@ -9,11 +9,18 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.16.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.16.0/MoleculeStudio-1.1.16.0-Setup-x64.exe)（约 859 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.16.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.16.0/MoleculeStudio-1.1.16.0-win64.zip)（约 863 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.20.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.20.0/MoleculeStudio-1.1.20.0-Setup-x64.exe)（约 910 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.20.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.20.0/MoleculeStudio-1.1.20.0-win64.zip)（约 909 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.16.0 更新说明](updates/v1.1.16.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.16.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.20.0 更新说明](updates/v1.1.20.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.20.0)
+
+## 1.1.20.0 更新亮点
+
+- 在数据库附件中预览 Bruker 已处理一维谱和未压缩等间距 JCAMP-DX 谱，支持定标、标峰、积分与归一化。滚轮缩放保持峰高，横轴和纵轴可分别调节。
+- 可整套上传核磁实验文件夹，查看上传进度或取消操作。附件保存在库所有者的主机上，同名文件分开归档。
+- 通过局域网访问数据库时，只列出当前主机托管的库。共享库主机请同步升级并重启数据库服务。
+- 核磁预测窗口增加溶剂峰与残留溶剂峰查询，改进 mg 单位识别、三苯基膦显示和界面排版。
 
 ## 1.1.16.0 更新亮点
 
