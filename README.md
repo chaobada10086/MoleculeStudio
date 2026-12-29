@@ -9,11 +9,17 @@ MoleculeStudio 是一款 Windows x64 分子结构绘图工具。你可以在画�
 | 方式 | 适用场景 | 安装方法 |
 | --- | --- | --- |
 | Microsoft Store | 希望由商店安装和更新 | 打开 [MoleculeStudio 商店页面](https://apps.microsoft.com/detail/9nc68npqh23x)，点击安装。 |
-| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.20.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.20.0/MoleculeStudio-1.1.20.0-Setup-x64.exe)（约 910 MiB）。 |
-| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.20.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.20.0/MoleculeStudio-1.1.20.0-win64.zip)（约 909 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
+| GitHub 离线安装包 | 希望直接安装，或带到离线电脑使用 | 下载并运行 [1.1.21.0 安装包 EXE](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.21.0/MoleculeStudio-1.1.21.0-Setup-x64.exe)（约 910 MiB）。 |
+| GitHub 绿色版 | 希望解压后直接运行 | 下载 [1.1.21.0 完整 ZIP](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.21.0/MoleculeStudio-1.1.21.0-win64.zip)（约 909 MiB），完整解压后运行 `MoleculeStudio/MoleculeStudio.exe`。 |
 | GitHub 下载器 | 希望在线安装或检查更新 | 运行 [MoleculeStudio-OnlineSetup.exe](https://github.com/chaobada10086/MoleculeStudio/releases/download/v1.1.9.0/MoleculeStudio-OnlineSetup.exe)。下载器获取最新版 ZIP，核对 SHA-256 后安装。 |
 
-**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.20.0 更新说明](updates/v1.1.20.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.20.0)
+**从旧版升级**　已有在线下载器的用户可直接检查更新。绿色版用户可把新包解压到新目录，直接打开已有的绘图文档。手里已有完整 ZIP 时，将它与下载器放在同一目录并保留原文件名，下载器就能复用本地文件。离线安装包和绿色版均包含离线 CAS 数据库。[查看 1.1.21.0 更新说明](updates/v1.1.21.0.md) · [发布页](https://github.com/chaobada10086/MoleculeStudio/releases/tag/v1.1.21.0)
+
+## 1.1.21.0 更新亮点
+
+- 左侧工具栏会显示当前选中的键型。切换到双键、虚线键或楔形键后，按钮图标会同步更新，再次点击会沿用所选键型。
+- 点击自定义键按钮时，只有该按钮高亮，上方工具组保留原来的键型。
+- 开启方向框选后，从左向右拖动蓝框即可选中完整落在框内的键和端点，伸出框外的相邻键不会被选中。从右向左拖动绿框仍按相交选择整个相连分子。
 
 ## 1.1.20.0 更新亮点
 
