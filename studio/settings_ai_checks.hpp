@@ -110,7 +110,11 @@ void App::settingsAiCheck(const std::string& dir){
             if(cad)require(s.ghost.items().back().style.colorRGBA==(b.x<a.x?0x00964AFFu:0x176AE6FFu),"direction color");
             s.gesture(PointerPhase::Up,b,0);return s.selected.size();
         };
-        require(drag({-10,-10},{50,50},true)==0,"window rejects partial molecule");
+        require(drag({-10,-10},{50,50},true)==3 &&
+                std::find(s.selected.begin(),s.selected.end(),ObjectRef(ObjectKind::Bond,edge))==s.selected.end() &&
+                std::find(s.selected.begin(),s.selected.end(),ObjectRef(ObjectKind::Atom,third))==s.selected.end(),
+                "window selects enclosed bond and endpoints without the neighboring bond");
+        require(drag({12,26},{28,14},true)==0,"window rejects a bond with both endpoints outside");
         require(drag({-10,-10},{95,50},true)==5,"window contains molecule");
         require(drag({28,14},{12,26},true)==5,"crossing middle of bond selects molecule");
         require(drag({35,3},{25,8},true)==0,"diagonal empty corner");

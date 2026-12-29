@@ -97,6 +97,8 @@ struct LeftQuickToolbar {
     float scale = 1.f;
 
     std::vector<Slot> slots;
+    // A pinned copy can share a command with a built-in tool.
+    int selectedCustomSlot = -1;
     int hoverSlot = -1;
     int hoverScroll = 0; // -1 up, +1 down
     int pressedSlot = -1;
@@ -397,6 +399,7 @@ struct LeftQuickToolbar {
     }
 
     void setCustomSidebarEntries(const std::vector<Entry>& customEntries) {
+        selectedCustomSlot = -1;
         if (slots.size() > builtInSlotCount) slots.resize(builtInSlotCount);
         for (size_t i = 0; i < customEntries.size(); ++i) {
             Slot s;
@@ -482,6 +485,17 @@ struct LeftQuickToolbar {
     }
 
     bool slotActive(size_t index, const HostState& st) const {
+        if (selectedCustomSlot >= 0 && slotMatchesState(size_t(selectedCustomSlot), st))
+            return index == size_t(selectedCustomSlot);
+        if (index >= slots.size() || !slotMatchesState(index, st)) return false;
+        if (!slots[index].isCustomSlot) return true;
+        // For tools selected outside the rail, prefer the built-in or first copy.
+        for (size_t i = 0; i < index; ++i)
+            if (slotMatchesState(i, st)) return false;
+        return true;
+    }
+
+    bool slotMatchesState(size_t index, const HostState& st) const {
         if (index >= slots.size()) return false;
         const auto& slot = slots[index];
         if (slot.isColorSlot || slot.isCustomizeSlot) return false;
@@ -512,9 +526,11 @@ struct LeftQuickToolbar {
     void syncFromHost(bool force = false) {
         if (!queryState) return;
         HostState st = queryState();
+        if (selectedCustomSlot >= 0 && !slotMatchesState(size_t(selectedCustomSlot), st))
+            selectedCustomSlot = -1;
         // Sync active flyout defaults when the user chooses a tool via top ribbon or shortcut.
         for (auto& slot : slots) {
-            if (!slot.isFlyout||slot.id=="left.bonds"||slot.id=="left.wedges") continue;
+            if (!slot.isFlyout || selectedCustomSlot >= 0) continue;
             if (slot.isArrowGroup) {
                 for (size_t i = 0; i < slot.items.size(); ++i) {
                     if (slot.items[i].arrowPresetId == st.arrowPreset) {
@@ -542,7 +558,7 @@ struct LeftQuickToolbar {
         cachedState = st;
 
         std::ostringstream key;
-        key << st.activeCommand << '|' << st.arrowPreset << '|' << st.activeColor << '|'
+        key << selectedCustomSlot << '|' << st.activeCommand << '|' << st.arrowPreset << '|' << st.activeColor << '|'
             << st.canUndo << '|' << st.canRedo << '|'
             << st.partialChargePlacement << '|' << st.radicalPlacing << '|' << st.ringPlacing << '|'
             << st.patternPlacing << '|' << st.patternShape << '|'
@@ -1005,6 +1021,8 @@ struct LeftQuickToolbar {
             if (onCustomize) onCustomize();
             return;
         }
+        if (slot.isCustomSlot || entry.cmd.compare(0, 6, "choose") == 0 || slot.isArrowGroup)
+            selectedCustomSlot = slot.isCustomSlot ? index : -1;
         if (slot.isCustomSlot && entry.arrowPresetId != 0) {
             if (onChooseArrow) onChooseArrow(entry.arrowPresetId);
             syncFromHost(true);
@@ -1055,7 +1073,8 @@ struct LeftQuickToolbar {
             return;
         }
 
-        if (entry.stickyDefault&&slot.id!="left.bonds"&&slot.id!="left.wedges") slot.activeItem = size_t(itemIndex);
+        selectedCustomSlot = -1;
+        if (entry.stickyDefault) slot.activeItem = size_t(itemIndex);
         closeFlyout(false);
 
         if (slot.isArrowGroup && entry.arrowPresetId) {

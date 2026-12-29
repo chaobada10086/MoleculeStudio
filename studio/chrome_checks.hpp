@@ -498,6 +498,32 @@ void App::chromeCheck(const std::string& dir){
         };
         const auto active=[&](const std::string& cmd){return s.entries[s.activeIndex].command==cmd;};
         UpdateWindow(rail.hwnd);
+        {
+            const int bonds = int(&slot("left.bonds") - rail.slots.data());
+            const int wedges = int(&slot("left.wedges") - rail.slots.data());
+            rail.executeFlyoutItem(bonds, 1);
+            require(active("chooseMultipleBondsTool_DoubleBond") && rail.slots[bonds].current().icon=="double",
+                    "double bond updates the rail icon");
+            rail.executeFlyoutItem(wedges, 1);
+            require(rail.slots[wedges].current().icon=="hashed", "wedge icon follows the flyout");
+            rail.executeSlotDefault(bonds);
+            require(active("chooseMultipleBondsTool_DoubleBond"), "bond button remembers double bond");
+            auto pinned = rail.slots[bonds].items.at(5);
+            pinned.id = "left.custom.0";
+            rail.setCustomSidebarEntries({pinned});
+            const int custom = int(rail.builtInSlotCount);
+            rail.executeSlotDefault(custom);
+            require(active(pinned.cmd) && rail.slotActive(custom,rail.cachedState) &&
+                    !rail.slotActive(bonds,rail.cachedState) && rail.slots[bonds].current().icon=="double",
+                    "pinned bond alone is selected and preserves the built-in default");
+            rail.executeFlyoutItem(bonds, 5);
+            require(rail.slotActive(bonds,rail.cachedState) && !rail.slotActive(custom,rail.cachedState) &&
+                    rail.slots[bonds].current().icon==pinned.icon, "same command can return to built-in button");
+            rail.executeFlyoutItem(bonds, 0);
+            rail.executeFlyoutItem(wedges, 0);
+            applyCustomToolbarConfig(false);
+            std::ofstream(dir+"/bond-toolbar-ok.txt")<<"PASS";
+        }
         click("left.lasso");require(active("chooseSelectionTool_Lasso"),"toolbar switches to free lasso");
         click("left.marquee");require(active("chooseSelectionTool_Marquee"),"toolbar switches to marquee");
         click("left.eraser");require(active("chooseEdittingTool_Eraser"),"toolbar switches to eraser");

@@ -1111,21 +1111,31 @@ static bool arrowGeometryCrossesMarquee(const arrows::ArrowGeometry& g,const Box
     return false;
 }
 
-// Each connected molecule and each explicit group behaves as one CAD object.
+// Keep explicit groups intact. Only crossing selection expands to a whole
+// molecule. A window can enclose a fragment of a larger structure.
 // Build connectivity only on release, never in the pointer-move preview.
 static std::vector<ObjectRef> cadSelection(const Session& s,const Box& region,bool crossing){
     std::map<ObjectRef,std::vector<ObjectRef>> links;
     auto link=[&](ObjectRef a,ObjectRef b){links[a].push_back(b);links[b].push_back(a);};
+    std::set<ObjectRef> decisive;
     for(const auto& bond:s.doc.bonds().records())if(bond.isAlive()){
         ObjectRef edge(ObjectKind::Bond,bond.id);
-        link(edge,ObjectRef(ObjectKind::Atom,bond.beginAtom));
-        link(edge,ObjectRef(ObjectKind::Atom,bond.endAtom));
+        if(crossing){
+            link(edge,ObjectRef(ObjectKind::Atom,bond.beginAtom));
+            link(edge,ObjectRef(ObjectKind::Atom,bond.endAtom));
+        }else{
+            // Label clipping can put the visible stroke inside the window
+            // while one of the two atoms is still outside it.
+            const auto* a=s.doc.atoms().alive(bond.beginAtom);
+            const auto* b=s.doc.atoms().alive(bond.endAtom);
+            if(!a||!b||!region.contains(a->position)||!region.contains(b->position))
+                decisive.insert(edge);
+        }
     }
     for(const auto& group:s.doc.groups().records())if(group.isAlive())
         for(auto member:group.members)link(ObjectRef(ObjectKind::Group,group.id),member);
     // For window selection a single outside primitive disqualifies the component.
     // For crossing selection a single touched primitive qualifies it.
-    std::set<ObjectRef> decisive;
     for(const auto& atom:s.doc.atoms().records())if(atom.isAlive()&&region.contains(atom.position)==crossing)
         decisive.insert(ObjectRef(ObjectKind::Atom,atom.id));
     for(const auto& item:s.scene.primitives()){
